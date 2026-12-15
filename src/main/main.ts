@@ -8,7 +8,6 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as https from 'https';
 import { isDeepStrictEqual } from 'util';
-import { pathToFileURL } from 'url';
 // Heavy modules will be lazy-imported after splash is visible
 import type { ItemParser } from './item-parser';
 import type { ModifierDatabase } from './modifier-database';
@@ -43,7 +42,7 @@ import { registerDataIpc } from './ipc/dataHandlers.js';
 import { registerHistoryPopoutIpc } from './ipc/historyPopoutHandlers.js';
 import { PoeSessionHelper } from './network/poeSession.js';
 import { ImageCacheService } from './services/imageCache.js';
-import { resolveLocalImage, resolveByNameOrSlug, getImageIndexMeta } from './services/imageResolver.js';
+import { createBundledImageResolver, resolveLocalImage, resolveByNameOrSlug, getImageIndexMeta } from './services/imageResolver.js';
 import { rateLimiter } from './services/rateLimiter.js';
 import { POE1_SOFTCORE_LEAGUE, resolvePoe1Preference } from '../shared/poe1Leagues.js';
 import { POE2_SOFTCORE_LEAGUE, resolvePoe2Preference } from '../shared/poe2Leagues.js';
@@ -268,6 +267,9 @@ class OverlayApp {
     private keyboardMonitor: KeyboardMonitor | null = null;
     private dataDirCache: Partial<Record<OverlayVersion, string>> = {};
     private imageCache = new ImageCacheService();
+    private readonly bundledImageUrl = createBundledImageResolver(
+        () => this.getDataDir(), () => this.overlayVersion
+    );
     private poeSession = new PoeSessionHelper(
         () => this.poeAccountName,
         (n) => { this.poeAccountName = n; },
@@ -330,59 +332,16 @@ class OverlayApp {
 
     constructor() {
         app.whenReady().then(async () => {
-            // Register local-image:// protocol handler for bundled images
-            const { protocol } = await import('electron');
-            const resPath = (process as any).resourcesPath || path.join(__dirname, '..', '..');
-            const resolveRoots = () => {
-                const roots: string[] = [];
-                const seen = new Set<string>();
-                const pushRoot = (candidate: string | null | undefined) => {
-                    if (!candidate) return;
-                    const resolved = path.resolve(candidate);
-                    if (seen.has(resolved)) return;
-                    seen.add(resolved);
-                    roots.push(resolved);
-                };
-
-                pushRoot(path.join(resPath, 'bundled-images'));
-                pushRoot(app.getAppPath ? path.join(app.getAppPath(), 'bundled-images') : undefined);
-                pushRoot(path.join(__dirname, '../../bundled-images'));
-                pushRoot(path.join(__dirname, '../../../bundled-images'));
-                pushRoot(path.join(process.cwd(), 'bundled-images'));
-                pushRoot(path.join(process.cwd(), '..', 'bundled-images'));
-                pushRoot(path.join(process.cwd(), '../..', 'bundled-images'));
-
-                const dataDir = typeof this.getDataDir === 'function' ? this.getDataDir() : null;
-                pushRoot(dataDir);
-                pushRoot(dataDir ? path.join(dataDir, 'images') : undefined);
-                if (dataDir) {
-                    pushRoot(path.join(path.dirname(dataDir), 'images'));
-                }
-
-                const collectorTmp = path.join(process.cwd(), 'tmp', 'collector-images', this.overlayVersion === 'poe1' ? 'poe1' : 'poe2');
-                pushRoot(collectorTmp);
-
-                return roots;
-            };
-            
             protocol.handle('local-image', async (request) => {
                 try {
-                    const rel = request.url.replace('local-image:///', '').replace(/^\/+/, '');
-                    const roots = resolveRoots();
-                    for (const root of roots) {
-                        const filePath = path.join(root, rel);
-                        if (fs.existsSync(filePath)) {
-                            const { net } = await import('electron');
-                            return net.fetch(pathToFileURL(filePath).toString());
-                        }
-                    }
-                    throw new Error('not_found');
+                    const url = this.bundledImageUrl(decodeURIComponent(new URL(request.url).pathname));
+                    if (url) return await net.fetch(url);
                 } catch (error) {
-                    console.error('[local-image protocol] Failed to load:', request.url, error);
-                    return new Response('Not found', { status: 404 });
+                    console.warn('[local-image] Could not load image', error);
                 }
+                return new Response('Not found', { status: 404 });
             });
-            
+
             // Set app user model ID for Windows tray balloons
             try {
                 if (process.platform === 'win32') {
@@ -948,7 +907,8 @@ class OverlayApp {
                 // PoE2: require presence of core modifier files to differentiate from leveling payloads
                 try {
                     const files = fs.readdirSync(normalized);
-                    const jsonFiles = files.filter(f => f.toLowerCase().endsWith('.json'));
+                    const jsonFiles = files.map(file => file.replace(/\.br$/, ''))
+                        .filter(file => file.toLowerCase().endsWith('.json'));
                     if (jsonFiles.length === 0) {
                         return { valid: false, reason: 'poe2_missing_json_files' };
                     }
@@ -1087,7 +1047,7 @@ class OverlayApp {
         
         if (version === 'poe2') {
             // PoE2 modifiers and items are in the same directory
-            return this.resolveInitialDataPath();
+            return this.getDataDir();
         }
         
         // PoE1: modifiers are in PoE1Modifiers, items/gems are in PoE1Modules
@@ -1123,7 +1083,7 @@ class OverlayApp {
         } catch {}
         
         // Fallback to same as items dir
-        return this.resolveInitialDataPath();
+        return this.getDataDir();
     }
 
     /**
@@ -1700,57 +1660,7 @@ class OverlayApp {
                 } catch (e:any) { return { local: null, error: e?.message||'resolve_failed' }; }
             });
             
-            // NEW: Get bundled image path from imageLocal field (no URL resolution needed)
-            ipcMain.handle('get-bundled-image-path', (_e, localPath: string) => {
-                try {
-                    if (!localPath) return null;
-                    const normalizedLocal = localPath.replace(/^\/+/, '');
-                    const roots: string[] = [];
-                    const seen = new Set<string>();
-
-                    const pushRoot = (candidate: string | null | undefined) => {
-                        if (!candidate) return;
-                        const resolved = path.resolve(candidate);
-                        if (seen.has(resolved)) return;
-                        seen.add(resolved);
-                        roots.push(resolved);
-                    };
-
-                    // Production paths (packaged app)
-                    pushRoot((process as any).resourcesPath ? path.join((process as any).resourcesPath, 'bundled-images') : undefined);
-                    pushRoot(app.getAppPath ? path.join(app.getAppPath(), 'bundled-images') : undefined);
-                    
-                    // Development paths (npm start from packages/overlay)
-                    pushRoot(path.join(__dirname, '../../bundled-images'));
-                    pushRoot(path.join(__dirname, '../../../bundled-images'));
-                    pushRoot(path.join(process.cwd(), 'bundled-images'));
-                    pushRoot(path.join(process.cwd(), '..', 'bundled-images'));
-                    pushRoot(path.join(process.cwd(), '../..', 'bundled-images'));
-
-                    // Data directory images (PoE1 modules, custom data dir overrides, etc.)
-                    const dataDir = typeof this.getDataDir === 'function' ? this.getDataDir() : null;
-                    pushRoot(dataDir);
-                    pushRoot(dataDir ? path.join(dataDir, 'images') : undefined);
-                    if (dataDir) {
-                        pushRoot(path.join(path.dirname(dataDir), 'images'));
-                    }
-
-                    // Temporary collector image staging (during development or manual scrape)
-                    const collectorTmp = path.join(process.cwd(), 'tmp', 'collector-images', this.overlayVersion === 'poe1' ? 'poe1' : 'poe2');
-                    pushRoot(collectorTmp);
-
-                    for (const root of roots) {
-                        const fullPath = path.resolve(root, normalizedLocal);
-                        if (fs.existsSync(fullPath)) {
-                            return pathToFileURL(fullPath).toString();
-                        }
-                    }
-                    return null;
-                } catch (e) {
-                    console.error('[getBundledImagePath] Error:', e);
-                    return null;
-                }
-            });
+            ipcMain.handle('get-bundled-image-path', (_event, localPath: string) => this.bundledImageUrl(localPath));
         } catch (e) {
             console.warn('Image diagnostics setup failed', e);
         }
@@ -2617,7 +2527,7 @@ class OverlayApp {
         });
 
         // Register bulk data handlers
-        registerDataIpc({
+        const catalogs = registerDataIpc({
             modifierDatabase: this.modifierDatabase,
             getDataDir: () => this.getDataDir(),
             invalidateDataDir: () => { this.dataDirCache = {}; },
@@ -2625,6 +2535,7 @@ class OverlayApp {
             getOverlayVersion: () => this.overlayVersion,
             validateDataDir: (dirPath) => this.validateDataDirCandidate(dirPath, this.overlayVersion)
         });
+        if (this.overlayVersion === 'poe1') this.itemParser.setPoe1CurrencyLookup(catalogs.hasPoe1Currency);
 
         // Feature configuration IPC handlers
         ipcMain.handle('get-enabled-features', () => {

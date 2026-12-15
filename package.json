@@ -1,6 +1,6 @@
 {
   "name": "@xilehud/overlay",
-  "version": "0.6.12",
+  "version": "0.6.18",
   "description": "XileHUD",
   "main": "dist/main/main.js",
   "scripts": {
@@ -29,6 +29,7 @@
   "author": "XileHUD",
   "license": "GPL-3.0-only",
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@types/node": "^20.0.0",
     "concurrently": "^8.0.0",
     "cross-env": "^7.0.3",
@@ -40,8 +41,6 @@
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.8.11",
-    "clipboardy": "^4.0.0",
-    "electron-forge": "^5.2.4",
     "electron-updater": "^6.3.5",
     "koffi": "2.16.4",
     "uiohook-napi": "^1.5.4"
@@ -54,6 +53,7 @@
       "output": "dist_electron",
       "buildResources": "build"
     },
+    "beforePack": "./build/prepareResources.cjs",
     "files": [
       "dist/**",
       "!dist/packed/**",
@@ -72,25 +72,8 @@
     "asarUnpack": ["node_modules/uiohook-napi/prebuilds/**/*.node", "node_modules/koffi/build/koffi/**/*.node"],
     "extraResources": [
       {
-        "from": "data/poe1",
-        "to": "data/poe1",
-        "filter": [
-          "**/*.json"
-        ]
-      },
-      {
-        "from": "data/poe2",
-        "to": "data/poe2",
-        "filter": [
-          "**/*.json"
-        ]
-      },
-      {
-        "from": "bundled-images",
-        "to": "bundled-images",
-        "filter": [
-          "**/*"
-        ]
+        "from": "dist/packed",
+        "to": "."
       }
     ],
     "publish": [
@@ -114,6 +97,7 @@
       ]
     },
     "nsis": {
+      "preCompressedFileExtensions": [".art.asar"],
       "oneClick": true,
       "perMachine": false,
       "allowElevation": true,
