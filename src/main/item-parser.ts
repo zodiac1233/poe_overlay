@@ -482,17 +482,28 @@ export class ItemParser {
             // Headers like: { Prefix Modifier "Coursing" (Tier: 3) — Damage, Elemental, Lightning }
             return /^\{.*\bModifier\b.*\}$/i.test(s);
         };
+        let inPoe2Affix = false;
         for (const raw of lines) {
             const line = raw.trim();
-            if (!line || line === '--------') continue;
+            if (!line) continue;
+            if (line === '--------') {
+                inPoe2Affix = false;
+                continue;
+            }
+            if (isModHeader(line)) {
+                inPoe2Affix = this.game === 'poe2' && /\b(?:prefix|suffix) modifier\b/i.test(line);
+                modifiers.push(line);
+                continue;
+            }
             if (skipExact.has(line)) continue;
             if (skipStarts.some(p => line.startsWith(p))) continue;
             // Skip catalyst quality metadata lines like "Quality (Lightning Modifiers): +20% (augmented)"
             if (/^Quality \(/.test(line)) continue;
             // Ignore section headers like "Implicit", "Explicit", etc.
             if (/^(implicit|explicit|enchanted|prefixes|suffixes)[:]?$/i.test(line)) continue;
-            // Preserve mod headers (for whittling tier extraction) AND actual mods
-            if (isModHeader(line) || looksLikeMod(line)) {
+            // Keep the complete affix, including effects like "Mark of the Abyssal Lord"
+            // that have no numeric cues. Parenthesised reminder text isn't another effect.
+            if (inPoe2Affix ? !/^\([^()]*\)$/.test(line) : looksLikeMod(line)) {
                 modifiers.push(line);
             }
         }

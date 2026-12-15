@@ -1,4 +1,5 @@
 import { translateStats } from './statText';
+import { POE2_ESSENCES } from '../../../shared/poe2Domains';
 import { escapeHtml, applyFilterChipChrome, type ChipChrome } from '../utils';
 import { buildPoe2ChipChrome, buildPoe2ExcludeChrome } from '../shared/filterChips';
 import { getDomainToggles, isBaseDomain, type OverlayGameVersion } from './versionConfig';
@@ -20,6 +21,8 @@ export type ModifierData = {
     isCorrupted?: boolean;
     sanctified?: boolean;
     isSanctified?: boolean;
+    mirrored?: boolean;
+    isMirrored?: boolean;
     fractured?: boolean;
     isFractured?: boolean;
   };
@@ -862,20 +865,15 @@ type ParsedItemMod = {
 };
 
 type TierCandidate = {
-  canonical: string;
   tierName: string | null;
-  tierNumber?: number | null;
+  tierNumber: number | null;
   tierLevel: number | null;
   side: string | null;
   domain: string | null;
   tierText: string;
-  modText: string;
 };
 
-type TierIndex = {
-  byCanonical: Map<string, TierCandidate[]>;
-  byTierName: Map<string, TierCandidate[]>;
-};
+type TierIndex = Map<string, TierCandidate[]>;
 
 type WhittlingMod = {
   id: string;
@@ -897,11 +895,17 @@ type WhittlingMod = {
   isLocked: boolean;
 };
 
-type WhittlingResult = {
+type WhittlingPool = {
   lowestIlvl: number | null;
   lowestMods: WhittlingMod[];
+  uncertain: boolean;
+};
+
+type WhittlingResult = WhittlingPool & {
+  prefix: WhittlingPool;
+  suffix: WhittlingPool;
   allMods: WhittlingMod[];
-  blockedReason: 'corrupted' | 'sanctified' | 'fractured' | null;
+  blockedReason: 'corrupted' | 'sanctified' | 'mirrored' | 'fractured' | null;
 };
 
 type ItemModCatalog = {
@@ -921,15 +925,6 @@ function pushToMap<T>(map: Map<string, T[]>, key: string | null | undefined, val
 function normalizeTierName(name: string | null | undefined): string {
   if (!name) return '';
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
-}
-
-function tierNameTokens(name: string | null | undefined): string[] {
-  if (!name) return [];
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]+/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
 }
 
 function titleCase(input: string | null | undefined): string {
@@ -1176,16 +1171,17 @@ function parseHeaderInfo(header: string | null | undefined): {
   if (!header) {
     return { tierName: null, tierNumber: null, side: null, isFractured: false, isRune: false, isVeiled: false, skip: false };
   }
-  const tierNameMatch = header.match(/["“”'‘’]([^"“”'‘’]+)["“”'‘’]/);
-  const tierName = tierNameMatch ? tierNameMatch[1] : null;
+  // A possessive apostrophe is part of the affix name, e.g. "Ranger's".
+  const tierNameMatch = header.match(/["“]([^"”]+)["”]/) ?? header.match(/['‘](.+)['’]/);
+  const tierName = tierNameMatch?.[1] ?? null;
   const tierNumberMatch = header.match(/Tier:\s*(\d+)/i);
   const tierNumber = tierNumberMatch ? Number(tierNumberMatch[1]) : null;
   const lower = header.toLowerCase();
   const side = lower.includes('suffix modifier') ? 'suffix' : (lower.includes('prefix modifier') ? 'prefix' : null);
   const isFractured = lower.includes('fractured');
-  const isRune = lower.includes('rune');
+  const isRune = /\brune modifier\b/.test(lower);
   const isVeiled = lower.includes('veiled') || (tierName !== null && tierName.toLowerCase() === 'veiled');
-  const skip = lower.includes('implicit modifier') || lower.includes(' implicit ') || lower.includes('enchant');
+  const skip = /\b(?:implicit|enchant(?:ment|ed)?)\b/.test(lower.split(/["“'‘]/, 1)[0]);
   return { tierName, tierNumber, side, isFractured, isRune, isVeiled, skip };
 }
 
@@ -1200,7 +1196,7 @@ function parseValueMarkers(value: string): {
   const isFractured = /\(fractured\)/i.test(value);
   const isRune = /\(rune\)/i.test(value);
   const isDesecrated = /\(desecrated\)/i.test(value);
-  const isSanctified = /\(sanctified\)/i.test(value) || /\bsanctified\b/i.test(value);
+  const isSanctified = /\(sanctified\)/i.test(value);
   const isVeiled = /\b(desecrated|consecrated|veiled)\s+(prefix|suffix)\b/i.test(value);
   const skip = /\(crafted\)/i.test(value) || /\(implicit\)/i.test(value) || /\(enchant(?:ed)?\)/i.test(value) || /\(corrupted\)/i.test(value);
   return { isFractured, isRune, isDesecrated, isSanctified, isVeiled, skip };
@@ -1277,7 +1273,7 @@ function createParsedMod(header: string | null, value: string): ParsedItemMod | 
     value,
     tierName: headerInfo.tierName,
     tierNumber: headerInfo.tierNumber,
-    side: headerInfo.side,
+    side: headerInfo.side ?? (isVeiled ? value.match(/\b(prefix|suffix)\b/i)?.[1].toLowerCase() : null),
     isFractured: headerInfo.isFractured || markerInfo.isFractured,
     isRune: headerInfo.isRune || markerInfo.isRune,
     isDesecrated: markerInfo.isDesecrated,
@@ -1287,281 +1283,253 @@ function createParsedMod(header: string | null, value: string): ParsedItemMod | 
 }
 
 function parseItemModifiers(lines: string[] | undefined): ParsedItemMod[] {
-  if (!Array.isArray(lines) || !lines.length) return [];
+  if (!Array.isArray(lines)) return [];
   const entries: ParsedItemMod[] = [];
-  let currentHeader: string | null = null;
+  let header: string | null = null;
+  let active: ParsedItemMod | undefined;
   for (const raw of lines) {
-    if (raw == null) continue;
-    const trimmed = String(raw).trim();
-    if (!trimmed) continue;
-    if (/^[-=]{2,}$/.test(trimmed)) continue;
-    if (/^\{/.test(trimmed)) {
-      currentHeader = trimmed;
+    const line = String(raw ?? '').trim();
+    if (!line) continue;
+    if (line.startsWith('{') || /^[-=]{2,}$/.test(line)) {
+      header = line.startsWith('{') ? line : null;
+      active = undefined;
       continue;
     }
-  if (!currentHeader) continue;
-    if (/^socketed\s+(?:gems|attacks|spells)\s+are\s+supported/i.test(trimmed)) {
-      currentHeader = null;
+    // An unrevealed affix can appear on its own, without a modifier header.
+    if ((!header || active) && /^(?:veiled|desecrated|consecrated)\s+(?:prefix|suffix)\b/i.test(line)) {
+      const veiled = createParsedMod(null, line);
+      if (veiled) entries.push(veiled);
+      header = null;
+      active = undefined;
       continue;
     }
-    const entry = createParsedMod(currentHeader, trimmed);
-    if (!entry && currentHeader) {
-      // Allow non-numeric descriptive lines to clear current header gracefully
-      currentHeader = null;
+    if (!header) continue;
+    const entry = createParsedMod(header, line);
+    if (!entry || /^socketed\s+(?:gems|attacks|spells)\s+are\s+supported/i.test(line)) {
+      header = null;
+      active = undefined;
+    } else if (!active) {
+      entries.push(entry);
+      active = entry;
+    } else {
+      // Only lines under the same header belong to a hybrid. Consecutive
+      // affixes can legitimately have identical headers (e.g. "Essences").
+      active.value += '\n' + entry.value;
+      active.isFractured ||= entry.isFractured;
+      active.isRune ||= entry.isRune;
+      active.isDesecrated ||= entry.isDesecrated;
+      active.isSanctified ||= entry.isSanctified;
+      active.isVeiled ||= entry.isVeiled;
     }
-    if (entry) entries.push(entry);
   }
-  return mergeHybridEntries(entries);
+  return entries;
 }
 
-function mergeHybridEntries(entries: ParsedItemMod[]): ParsedItemMod[] {
-  if (!entries.length) return entries;
-  const merged: ParsedItemMod[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const current = entries[i];
-    if (!current.header) {
-      merged.push(current);
-      continue;
+function determineBlockedReason(item: any, lines: string[]): WhittlingResult['blockedReason'] {
+  // Test item flags and standalone status lines. "Sanctified" is also the name
+  // of a normal Armour/Energy Shield prefix.
+  const statuses = new Set<string>();
+  for (const field of ['status', 'state', 'flags', 'tags', 'keywords']) {
+    const value = item?.[field];
+    for (const status of Array.isArray(value) ? value : [value]) {
+      if (typeof status === 'string') statuses.add(status.toLowerCase());
     }
-    const combined: ParsedItemMod = { ...current };
-    while (i + 1 < entries.length && entries[i + 1]?.header === current.header) {
-      const next = entries[i + 1];
-      combined.value = `${combined.value}\n${next.value}`;
-      combined.isFractured = Boolean(combined.isFractured || next.isFractured);
-      combined.isRune = Boolean(combined.isRune || next.isRune);
-      combined.isDesecrated = Boolean(combined.isDesecrated || next.isDesecrated);
-      combined.isSanctified = Boolean(combined.isSanctified || next.isSanctified);
-      combined.isVeiled = Boolean(combined.isVeiled || next.isVeiled);
-      i++;
-    }
-    merged.push(combined);
   }
-  return merged;
-}
-
-function determineBlockedReason(itemMeta: any, lines: string[] | undefined): 'corrupted' | 'sanctified' | 'fractured' | null {
-  const reasons: Array<'corrupted' | 'sanctified' | 'fractured'> = ['corrupted', 'sanctified', 'fractured'];
-  const boolFields = {
-    corrupted: ['corrupted', 'isCorrupted'],
-    sanctified: ['sanctified', 'isSanctified'],
-    fractured: ['fractured', 'isFractured'],
-  } as const;
-  const normalizedLines = Array.isArray(lines)
-    ? lines
-        .map((entry) => (entry == null ? '' : String(entry).trim().toLowerCase()))
-        .filter(Boolean)
-    : [];
-  const matchesLine = (needle: string, exact = false) => {
-    if (!needle) return false;
-    return normalizedLines.some((line) => (exact ? line === needle : line.includes(needle)));
-  };
-
-  for (const reason of reasons) {
-    const fields = boolFields[reason];
-    if (fields.some((field) => itemMeta && Boolean(itemMeta[field]))) return reason;
-    if (reason === 'fractured') {
-      if (matchesLine('fractured item', true)) return reason;
-      continue;
-    }
-    if (matchesLine(reason, reason === 'corrupted')) return reason;
+  for (const line of lines) {
+    const status = String(line).trim().toLowerCase();
+    if (status === 'fractured item') statuses.add('fractured');
+    else if (/^(corrupted|sanctified|mirrored)$/.test(status)) statuses.add(status);
+    else if (status.endsWith(' (sanctified)')) statuses.add('sanctified');
+    else if (status.endsWith(' (corrupted)')) statuses.add('corrupted');
+  }
+  for (const reason of ['corrupted', 'sanctified', 'mirrored', 'fractured'] as const) {
+    if (statuses.has(reason) || item?.[reason] || item?.[`is${titleCase(reason)}`]) return reason;
   }
   return null;
 }
 
-function buildTierIndex(sections: any[] | undefined): TierIndex {
-  const byCanonical = new Map<string, TierCandidate[]>();
-  const byTierName = new Map<string, TierCandidate[]>();
-  if (!Array.isArray(sections)) return { byCanonical, byTierName };
-  const allowedDomains = new Set(['normal', 'essence', 'desecrated']);
+// The clipboard has rolled numbers and separate lines for a hybrid. The database
+// has ranges, an optional level column and " / " between the two effects.
+function whittlingStatKey(canonical: string): string {
+  return canonical.replace(/\(#-#\)/g, '#').replace(/\s*\/\s*/g, ' ').replace(/\s*\+\s*/g, ' ').trim();
+}
+
+function modifierLevel(value: unknown): number | null {
+  const level = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+  return Number.isInteger(level) && level > 0 ? level : null;
+}
+
+function buildTierIndex(sections: any[]): TierIndex {
+  const index: TierIndex = new Map();
   for (const section of sections) {
-    if (!section) continue;
-    const side = typeof section.side === 'string'
-      ? section.side.toLowerCase()
-      : (typeof section.type === 'string' ? section.type.toLowerCase() : null);
-    const domain = typeof section.domain === 'string' ? section.domain.toLowerCase() : null;
-    if (domain && !allowedDomains.has(domain)) continue;
-    const mods = Array.isArray(section.mods) ? section.mods : [];
-    for (const mod of mods) {
+    const side = String(section?.side ?? section?.type ?? '').toLowerCase() || null;
+    const domain = String(section?.domain ?? '').toLowerCase() || null;
+    // Include special sources such as Perfect Essences when they supply actual
+    // prefixes/suffixes. Implicits, augments and corruption pools aren't affixes.
+    if (side !== 'prefix' && side !== 'suffix' && domain && domain !== 'normal'
+        && domain !== 'desecrated' && !POE2_ESSENCES.includes(domain)) continue;
+    if (!Array.isArray(section?.mods)) continue;
+    for (const mod of section.mods) {
       if (!mod) continue;
-      const modText = (mod.text_plain || mod.text || mod.text_html || '').toString();
-      const modLevel = Number(mod.ilvl ?? mod.level ?? 0) || null;
-      if (Array.isArray(mod.tiers) && mod.tiers.length) {
-        const tiers = mod.tiers;
-        tiers.forEach((tier: any, idx: number) => {
-          if (!tier) return;
-          const tierText = (tier.text_plain || tier.text || tier.text_html || modText || '').toString();
-          const canonical = canonicalizeDatabaseText(tierText);
-          if (!canonical) return;
-          const tierName = (tier.tier_name || tier.name || '').toString() || null;
-          const tierLevel = Number(tier.tier_level ?? tier.ilvl ?? modLevel ?? 0) || null;
-          const tierNumber = tiers.length - idx;
-          const candidate: TierCandidate = {
-            canonical,
-            tierName,
-            tierNumber,
-            tierLevel,
-            side,
-            domain,
-            tierText,
-            modText
-          };
-          pushToMap(byCanonical, canonical, candidate);
-          if (tierName) pushToMap(byTierName, normalizeTierName(tierName), candidate);
+      const modText = String(mod.text_plain || mod.text || mod.text_html || '');
+      const tiers = Array.isArray(mod.tiers) ? mod.tiers : [];
+      if (!tiers.length) {
+        pushToMap(index, whittlingStatKey(canonicalizeItemText(modText)), {
+          tierName: mod.tier_name || mod.name || mod.family_name || null,
+          tierNumber: null, tierLevel: modifierLevel(mod.ilvl ?? mod.level), side, domain, tierText: modText
         });
-      } else {
-        const canonical = canonicalizeDatabaseText(modText);
-        if (!canonical) continue;
-        const tierName = (mod.tier_name || mod.name || mod.family_name || '').toString() || null;
-        const candidate: TierCandidate = {
-          canonical,
-          tierName,
-          tierNumber: null,
-          tierLevel: modLevel,
-          side,
-          domain,
-          tierText: modText,
-          modText
-        };
-        pushToMap(byCanonical, canonical, candidate);
-        if (tierName) pushToMap(byTierName, normalizeTierName(tierName), candidate);
+        continue;
       }
+      tiers.forEach((tier: any, idx: number) => {
+        if (!tier) return;
+        // mod.ilvl is the family's highest level, not a fallback for a missing tier.
+        const tierLevel = modifierLevel(tier.tier_level ?? tier.ilvl);
+        const tierText = String(tier.text_plain || tier.text || tier.text_html || modText);
+        const effect = tierLevel && tierText.startsWith(`${tierLevel} `)
+          ? tierText.slice(String(tierLevel).length + 1) : tierText;
+        pushToMap(index, whittlingStatKey(canonicalizeItemText(effect)), {
+          tierName: tier.tier_name || tier.name || null, tierNumber: tiers.length - idx,
+          tierLevel, side, domain, tierText: effect
+        });
+      });
     }
   }
-  return { byCanonical, byTierName };
+  return index;
 }
 
 function selectCandidate(entry: ParsedItemMod, canonical: string, index: TierIndex): TierCandidate | null {
-  if (!canonical) return null;
-  let candidates = (index.byCanonical.get(canonical) || []).slice();
-  if (entry.tierName) {
-    const byName = index.byTierName.get(normalizeTierName(entry.tierName)) || [];
-    if (byName.length) {
-      const nameSet = new Set(byName);
-      const overlap = candidates.filter(candidate => nameSet.has(candidate));
-      candidates = overlap.length ? overlap.slice() : byName.slice();
-    }
-    if (!candidates.length) {
-      const entryTokens = tierNameTokens(entry.tierName);
-      if (entryTokens.length) {
-        candidates = (index.byCanonical.get(canonical) || []).filter(candidate => {
-          const candTokens = tierNameTokens(candidate.tierName);
-          return candTokens.some(token => entryTokens.includes(token));
-        });
-      }
-    }
-    if (!candidates.length) {
-      const lowered = entry.tierName.toLowerCase();
-      if (lowered.includes('essence')) {
-        const canonMatches = index.byCanonical.get(canonical) || [];
-        const essenceMatches = canonMatches.filter(candidate => candidate.domain === 'essence');
-        if (essenceMatches.length) candidates = essenceMatches;
-      }
+  const bucket = index.get(whittlingStatKey(canonical));
+  if (!bucket?.length) return null;
+  let candidates = bucket.filter(c => !entry.side || !c.side || c.side === entry.side);
+  const name = normalizeTierName(entry.tierName);
+  if (name) {
+    const named = candidates.filter(c => normalizeTierName(c.tierName) === name);
+    if (named.length) candidates = named;
+    else if (name.includes('essence')) candidates = candidates.filter(c => POE2_ESSENCES.includes(c.domain ?? ''));
+    else candidates = candidates.filter(c => !c.tierName);
+  }
+  if (entry.isDesecrated) candidates = candidates.filter(c => c.domain === 'desecrated');
+  if (candidates.length > 1 && entry.tierNumber != null) {
+    candidates = candidates.filter(c => c.tierNumber === entry.tierNumber);
+  }
+  if (candidates.length > 1) {
+    const ranges = entry.value.match(/\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)/g);
+    if (ranges) candidates = candidates.filter(c => ranges.every(range => c.tierText.includes(range)));
+    else {
+      // Some tiers have fixed rolls and share a name (e.g. "of the Hunt" +1 vs +2).
+      const value = formatWhittlingDisplay(entry.value).toLowerCase();
+      const exact = candidates.filter(c => c.tierText.toLowerCase() === value);
+      if (exact.length) candidates = exact;
     }
   }
-  if (entry.tierNumber != null && candidates.length > 1) {
-    const exact = candidates.filter(candidate => candidate.tierNumber === entry.tierNumber);
-    if (exact.length) candidates = exact;
+  // Several sources can have the same effect. Never use catalog order to
+  // decide which level or side will be removed.
+  const first = candidates[0];
+  if (!first || candidates.some(c => c.tierLevel !== first.tierLevel || c.side !== first.side)) return null;
+  return first;
+}
+
+function whittlingPool(removable: WhittlingMod[], side?: 'prefix' | 'suffix'): WhittlingPool {
+  const pool = side ? removable.filter(mod => mod.side === side) : removable;
+  if (side && removable.some(mod => mod.side !== 'prefix' && mod.side !== 'suffix')) {
+    return { lowestIlvl: null, lowestMods: [], uncertain: true };
   }
-  if (entry.side && entry.side !== 'none' && candidates.length > 1) {
-    const sideMatches = candidates.filter(candidate => !candidate.side || candidate.side === entry.side);
-    if (sideMatches.length) candidates = sideMatches;
+  const veiled = pool.filter(mod => mod.isVeiled);
+  if (veiled.length) return { lowestIlvl: null, lowestMods: veiled, uncertain: false };
+  let lowestIlvl: number | null = null;
+  const lowestMods: WhittlingMod[] = [];
+  for (const mod of pool) {
+    if (mod.ilvl == null) return { lowestIlvl: null, lowestMods: [], uncertain: true };
+    if (lowestIlvl == null || mod.ilvl < lowestIlvl) {
+      lowestIlvl = mod.ilvl;
+      lowestMods.length = 0;
+    }
+    if (mod.ilvl === lowestIlvl) lowestMods.push(mod);
   }
-  const preferredDomains = new Set(['', 'normal', 'essence', 'desecrated', 'none']);
-  const domainFiltered = candidates.filter(candidate => !candidate.domain || preferredDomains.has(candidate.domain));
-  if (domainFiltered.length) candidates = domainFiltered;
-  if (!candidates.length) return null;
-  if (candidates.length === 1) return candidates[0];
-  const domainRank = (domain: string | null | undefined) => {
-    if (!domain || domain === 'normal' || domain === 'none') return 0;
-    if (domain === 'essence') return 1;
-    if (domain === 'desecrated') return 2;
-    return 99;
-  };
-  candidates.sort((a, b) => {
-    const rankDiff = domainRank(a.domain) - domainRank(b.domain);
-    if (rankDiff !== 0) return rankDiff;
-    const tierA = typeof a.tierNumber === 'number' ? a.tierNumber : Infinity;
-    const tierB = typeof b.tierNumber === 'number' ? b.tierNumber : Infinity;
-    if (tierA !== tierB) return tierA - tierB;
-    const levelA = typeof a.tierLevel === 'number' ? a.tierLevel : -Infinity;
-    const levelB = typeof b.tierLevel === 'number' ? b.tierLevel : -Infinity;
-    if (levelA !== levelB) return levelB - levelA;
-    return a.modText.localeCompare(b.modText);
-  });
-  return candidates[0] || null;
+  return { lowestIlvl, lowestMods, uncertain: false };
 }
 
 function buildWhittlingMeta(mod: WhittlingMod): string {
   const meta: string[] = [];
   if (mod.tierName) meta.push(formatTierName(mod.tierName));
-  const tierForDisplay = mod.headerTierNumber ?? mod.tierNumber;
-  if (tierForDisplay != null) meta.push(`T${tierForDisplay}`);
-  if (typeof mod.ilvl === 'number' && Number.isFinite(mod.ilvl)) meta.push(`iLvl ${mod.ilvl}`);
-  if (mod.side && mod.side !== 'none') meta.push(titleCase(mod.side));
-  if (mod.domain && mod.domain !== 'normal' && mod.domain !== 'none') meta.push(formatDomainName(mod.domain));
+  if (mod.tierNumber != null) meta.push(`T${mod.tierNumber}`);
+  if (mod.ilvl != null) meta.push(`iLvl ${mod.ilvl}`);
+  else if (!mod.isVeiled) meta.push('iLvl unknown');
+  if (mod.domain && mod.domain !== 'normal' && mod.domain !== 'none') {
+    meta.push(mod.domain === 'perfect_essence' && mod.tierName === 'Essences' ? 'Perfect Essence' : formatDomainName(mod.domain));
+  }
   if (mod.isVeiled) meta.push('Veiled');
   if (mod.isDesecrated) meta.push('Desecrated');
   if (mod.isSanctified) meta.push('Sanctified');
   if (mod.isFractured) meta.push('Fractured');
   if (mod.isRune) meta.push('Rune');
-  return meta.length ? meta.join(' · ') : 'No tier metadata';
+  return [...new Set(meta)].join(' · ');
+}
+
+function whittlingOutcome(pool: WhittlingPool, showSide = false): string {
+  if (pool.uncertain) return 'Uncertain';
+  const [target] = pool.lowestMods;
+  if (!target) return 'No target';
+  const parts: string[] = [];
+  if (pool.lowestMods.length > 1) parts.push(`${pool.lowestMods.length} tied`);
+  else if (showSide && (target.side === 'prefix' || target.side === 'suffix')) parts.push(titleCase(target.side));
+  parts.push(target.isVeiled ? 'Veiled' : `iLvl ${pool.lowestIlvl}`);
+  return parts.join(' · ');
 }
 
 function buildWhittlingBadge(result: WhittlingResult): string {
-  let summary: string;
-  // Check if any of the lowest mods are veiled
-  const hasVeiledTarget = result.lowestMods.some(mod => mod.isVeiled);
-  if (hasVeiledTarget) {
-    const modCount = result.lowestMods.length === 1 ? '1 mod' : `${result.lowestMods.length} mods`;
-    summary = `VEILED · ${modCount}`;
-  } else if (result.blockedReason) {
-    const reasonText = result.blockedReason === 'fractured' ? 'FRACTURED' : result.blockedReason.toUpperCase();
-    if (result.blockedReason === 'corrupted' || result.blockedReason === 'sanctified') {
-      summary = reasonText;
-    } else {
-      const modCount = result.lowestMods.length === 1 ? '1 mod' : `${result.lowestMods.length} mods`;
-      summary = `${reasonText} · ${modCount}`;
-    }
-  } else if (result.lowestMods.length === 1) {
-    summary = '1 mod';
-  } else {
-    summary = `${result.lowestMods.length} mods`;
+  const blocked = result.blockedReason === 'fractured' ? null : result.blockedReason;
+  const uncertainSide = result.allMods.some(mod => !mod.isLocked && mod.side !== 'prefix' && mod.side !== 'suffix');
+  const count = result.lowestMods.length;
+  let summary = count === 1 ? '1 mod' : count ? `${count} tied` : 'No target';
+  if (blocked) summary = blocked.toUpperCase();
+  else if (result.uncertain) summary = '⚠ Unknown iLvl';
+  else if (uncertainSide) summary = '⚠ Unknown side';
+  else if (result.lowestMods.some(mod => mod.isVeiled)) summary = `VEILED · ${summary}`;
+  else if (result.blockedReason === 'fractured') summary = `FRACTURED · ${summary}`;
+
+  const warnings: string[] = [];
+  if (blocked) warnings.push(`This item is ${result.blockedReason} and cannot be whittled.`);
+  else {
+    if (result.uncertain) warnings.push('Unknown iLvl. Whittling alone is uncertain.');
+    if (uncertainSide) warnings.push('An unidentified affix could be a prefix or suffix. Both Erasure targets are uncertain.');
   }
-  const sorted = [...result.allMods].sort((a, b) => {
-    const aIlvl = typeof a.ilvl === 'number' ? a.ilvl : -Infinity;
-    const bIlvl = typeof b.ilvl === 'number' ? b.ilvl : -Infinity;
-    if (aIlvl !== bIlvl) return bIlvl - aIlvl;
-    if (a.isLocked !== b.isLocked) return a.isLocked ? 1 : -1;
-    return a.display.localeCompare(b.display);
-  });
-  const highlightIds = new Set(result.lowestMods.map(mod => mod.id));
-  const warningNote = (() => {
-    if (!result.blockedReason) return '';
-    // Fractured items CAN be whittled (just not the fractured mod), so only warn for sanctified/corrupted
-    if (result.blockedReason === 'fractured') return '';
-    const label = result.blockedReason === 'sanctified'
-      ? 'Item is sanctified and cannot be whittled'
-      : 'Item is corrupted and cannot be whittled';
-    return `<div class="whittling-tooltip-warning">${escapeHtml(label)}</div>`;
-  })();
-  const rows = sorted.map(mod => {
-    const classes = ['whittling-tooltip-row'];
-    if (highlightIds.has(mod.id)) classes.push('whittling-remove');
-    if (mod.isLocked) classes.push('whittling-locked');
-    return `<div class="${classes.join(' ')}">
+
+  const sorted = [...result.allMods].sort((a, b) => (b.ilvl ?? -1) - (a.ilvl ?? -1));
+  function group(side: 'prefix' | 'suffix' | null): string {
+    const mods = sorted.filter(mod => side ? mod.side === side : mod.side !== 'prefix' && mod.side !== 'suffix');
+    if (!mods.length && (!side || blocked)) return '';
+    const pool = side ? result[side] : null;
+    const title = side === 'prefix' ? 'Prefixes' : side === 'suffix' ? 'Suffixes' : 'Unknown side';
+    const omen = side === 'prefix' ? 'Sinistral Erasure' : 'Dextral Erasure';
+    const rows = mods.map(mod => {
+      const classes = ['whittling-tooltip-row'];
+      if (mod.isLocked) classes.push('whittling-locked');
+      else if (result.lowestMods.includes(mod)) classes.push('whittling-remove');
+      else if (pool?.lowestMods.includes(mod)) classes.push('whittling-combo');
+      if (!mod.isVeiled && mod.ilvl == null) classes.push('whittling-unknown');
+      return `<div class="${classes.join(' ')}">
         <div class="whittling-mod-text">${escapeHtml(mod.display)}</div>
         <div class="whittling-mod-meta">${escapeHtml(buildWhittlingMeta(mod))}</div>
       </div>`;
-  }).join('');
-  return `<div class="whittling-badge">
+    }).join('');
+    return `<div class="whittling-tooltip-header">
+      <span>${title}</span>
+      ${pool && !blocked ? `<span class="whittling-omen">+ ${omen} · ${whittlingOutcome(pool)}</span>` : ''}
+    </div>${rows}`;
+  }
+
+  return `<div class="whittling-badge" tabindex="0" aria-describedby="whittling-tooltip">
     <div class="whittling-label">WHITTLING</div>
-      <div class="whittling-value">${escapeHtml(summary)}</div>
-      <div class="whittling-tooltip">
-        <div class="whittling-tooltip-header">Explicit modifiers</div>
-        ${warningNote}
-        ${rows || '<div class="whittling-tooltip-row whittling-empty">No explicit modifiers detected</div>'}
+    <div class="whittling-value">${escapeHtml(summary)}</div>
+    <div class="whittling-flyout" data-no-drag="true">
+      <div class="whittling-tooltip" id="whittling-tooltip" role="tooltip">
+        ${!blocked && !result.uncertain ? `<div class="whittling-overall">Whittling alone<span>${whittlingOutcome(result, true)}</span></div>` : ''}
+        ${warnings.map(warning => `<div class="whittling-tooltip-warning">${escapeHtml(warning)}</div>`).join('')}
+        ${group('prefix')}${group('suffix')}${group(null)}
       </div>
-    </div>`;
+    </div>
+  </div>`;
 }
 
 export function buildWhittlingBadgeForTest(result: WhittlingResult): string {
@@ -1580,7 +1548,6 @@ function applyWhittlingMetadataToOverlayMods(data: ModifierData | null | undefin
       });
     });
     if (!result || !Array.isArray(result.allMods) || !result.allMods.length) return;
-    console.log('[Whittling] Applying metadata from', result.allMods.length, 'clipboard mods to database');
     const buckets = new Map<string, WhittlingMod[]>();
     result.allMods.forEach(mod => {
       if (!mod || !mod.canonical) return;
@@ -1588,7 +1555,6 @@ function applyWhittlingMetadataToOverlayMods(data: ModifierData | null | undefin
       list.push(mod);
       buckets.set(mod.canonical, list);
     });
-    console.log('[Whittling] Built', buckets.size, 'canonical buckets');
     (data.modifiers as any[]).forEach(section => {
       if (!section || !Array.isArray(section.mods)) return;
       section.mods.forEach((mod: any) => {
@@ -1597,12 +1563,7 @@ function applyWhittlingMetadataToOverlayMods(data: ModifierData | null | undefin
         const canonical = canonicalizeItemText(rawText);
         if (!canonical) return;
         const bucket = buckets.get(canonical);
-        if (!bucket || !bucket.length) {
-          console.log('[Whittling] No match for database mod:', rawText.substring(0, 50));
-          return;
-        }
-        console.log('[Whittling] Found', bucket.length, 'clipboard match(es) for:', rawText.substring(0, 50));
-        console.log('[Whittling] Found', bucket.length, 'clipboard match(es) for:', rawText.substring(0, 50));
+        if (!bucket?.length) return;
         let match: WhittlingMod | undefined;
         if (bucket.length === 1) {
           match = bucket[0];
@@ -1620,7 +1581,6 @@ function applyWhittlingMetadataToOverlayMods(data: ModifierData | null | undefin
           }
         }
         if (!match) return;
-        console.log('[Whittling] Match headerTier:', match.headerTierNumber, 'fallbackTier:', match.tierNumber);
         const bucketIndex = bucket.indexOf(match);
         if (bucketIndex >= 0) bucket.splice(bucketIndex, 1);
         if (!bucket.length) buckets.delete(canonical);
@@ -1629,7 +1589,6 @@ function applyWhittlingMetadataToOverlayMods(data: ModifierData | null | undefin
         if (headerTier != null || fallbackTier != null) {
           mod.headerTierNumber = headerTier;
           mod.whittlingTierNumber = fallbackTier;
-          console.log('[Whittling] Set metadata on database mod - headerTier:', headerTier, 'fallbackTier:', fallbackTier);
         }
       });
     });
@@ -1652,127 +1611,43 @@ function renderWhittlingInfo(result: WhittlingResult | null): void {
 
 export function computeWhittling(data: ModifierData): WhittlingResult | null {
   try {
-    if (!data || !Array.isArray((data as any).item?.modifiers) || !Array.isArray(data.modifiers)) return null;
-    const itemMeta: any = (data as any).item ?? {};
-    const rawLines = Array.isArray((data as any).item?.modifiers)
-      ? ((data as any).item?.modifiers as string[]).slice()
-      : [];
-    console.log('[Whittling] Raw clipboard lines:', rawLines);
+    const itemMeta = data?.item;
+    const rawLines = itemMeta?.modifiers;
+    if (!Array.isArray(rawLines)) return null;
     const entries = parseItemModifiers(rawLines);
-    console.log('[Whittling] Parsed', entries.length, 'entries from clipboard');
     if (!entries.length) return null;
-    const tierIndex = buildTierIndex(data.modifiers as any[]);
-    const allMods: WhittlingMod[] = [];
-    entries.forEach((entry, index) => {
-      const headerDetails = entry.header ? parseHeaderInfo(entry.header) : { tierName: null, tierNumber: null, side: null, isFractured: false, isRune: false, isVeiled: false, skip: false };
-      console.log('[Whittling] Entry', index, 'header:', entry.header, '→ tierNumber:', headerDetails.tierNumber);
+    const tierIndex = buildTierIndex(Array.isArray(data.modifiers) ? data.modifiers : []);
+    const allMods: WhittlingMod[] = entries.map((entry, index) => {
       const canonical = canonicalizeItemText(entry.value);
-      let candidate = selectCandidate(entry, canonical, tierIndex);
-      const canonicalBucket = canonical ? (tierIndex.byCanonical.get(canonical) || []).slice() : [];
-      if (!candidate && canonicalBucket.length) {
-        const desiredTier = headerDetails.tierNumber ?? entry.tierNumber ?? null;
-        if (desiredTier != null) {
-          const tierMatch = canonicalBucket.find(c => c.tierNumber === desiredTier);
-          if (tierMatch) candidate = tierMatch;
-        }
-        if (!candidate && (headerDetails.tierName || entry.tierName)) {
-          const desiredName = normalizeTierName(headerDetails.tierName ?? entry.tierName);
-          if (desiredName) {
-            const nameMatch = canonicalBucket.find(c => normalizeTierName(c.tierName) === desiredName);
-            if (nameMatch) candidate = nameMatch;
-          }
-        }
-        if (!candidate) {
-          candidate = canonicalBucket[0] || null;
-        }
-      }
-      const tierName = headerDetails.tierName ?? entry.tierName ?? candidate?.tierName ?? null;
-      const tierNumber = headerDetails.tierNumber ?? entry.tierNumber ?? candidate?.tierNumber ?? null;
-      const ilvl = candidate?.tierLevel ?? null;
-      const side = headerDetails.side ?? entry.side ?? candidate?.side ?? null;
-      const domain = candidate?.domain ?? null;
-      const mod: WhittlingMod = {
+      const candidate = selectCandidate(entry, canonical, tierIndex);
+      return {
         id: `whittling-${index}`,
         header: entry.header,
         value: entry.value,
         display: formatWhittlingDisplay(entry.value),
         canonical,
-        tierName,
-        tierNumber: typeof tierNumber === 'number' && Number.isFinite(tierNumber) ? tierNumber : null,
-        headerTierNumber: typeof headerDetails.tierNumber === 'number' && Number.isFinite(headerDetails.tierNumber) ? headerDetails.tierNumber : null,
-        ilvl: typeof ilvl === 'number' && Number.isFinite(ilvl) ? ilvl : null,
-        side,
-        domain,
-        isFractured: Boolean(headerDetails.isFractured || entry.isFractured),
-        isRune: Boolean(headerDetails.isRune || entry.isRune),
+        tierName: entry.tierName ?? candidate?.tierName ?? null,
+        tierNumber: entry.tierNumber ?? candidate?.tierNumber ?? null,
+        headerTierNumber: entry.tierNumber ?? null,
+        ilvl: candidate?.tierLevel ?? null,
+        side: entry.side ?? candidate?.side ?? null,
+        domain: candidate?.domain ?? null,
+        isFractured: Boolean(entry.isFractured),
+        isRune: Boolean(entry.isRune),
         isDesecrated: Boolean(entry.isDesecrated),
         isSanctified: Boolean(entry.isSanctified),
-        isVeiled: Boolean(headerDetails.isVeiled || entry.isVeiled),
+        isVeiled: Boolean(entry.isVeiled),
         isLocked: Boolean(entry.isFractured || entry.isRune || entry.isSanctified)
       };
-      allMods.push(mod);
     });
-    // Check for veiled mods first - they should always be whittled if present
-    const veiledMods = allMods.filter(mod => mod.isVeiled);
-    if (veiledMods.length > 0) {
-      // Veiled mods are always the whittling target
-      return {
-        lowestIlvl: null,
-        lowestMods: veiledMods,
-        allMods,
-        blockedReason: null
-      };
-    }
-    // Filter to only removable mods (exclude fractured, rune, sanctified) for whittling consideration
-    const removable = allMods.filter(mod => !mod.isLocked && typeof mod.ilvl === 'number' && Number.isFinite(mod.ilvl));
-    // Find lowest ilvl ONLY among removable mods (fractured mods cannot be whittled)
-    const lowestIlvl = removable.length ? removable.reduce((min, mod) => Math.min(min, mod.ilvl as number), Infinity) : null;
-    const lowestMods = removable.length && lowestIlvl != null
-      ? removable.filter(mod => (mod.ilvl as number) === lowestIlvl)
-      : [];
-    let blockedReason = determineBlockedReason(itemMeta, rawLines);
-    if (!blockedReason) {
-      try {
-        const serialized = JSON.stringify(itemMeta ?? {}).toLowerCase();
-        const flagMatch = (needle: string) => {
-          if (!needle) return false;
-          const capitalized = needle.charAt(0).toUpperCase() + needle.slice(1);
-          const tokens = [
-            `"${needle}":true`,
-            `"${needle}":1`,
-            `"${needle}":"true"`,
-            `"${needle}":"1"`,
-            `"is${capitalized}":true`,
-            `"is${capitalized}":1`,
-            `"is${capitalized}":"true"`,
-            `"status":"${needle}"`,
-            `"state":"${needle}"`,
-            `"flags":["${needle}"`,
-            `"tags":["${needle}"`,
-            `"keywords":["${needle}"`
-          ];
-          return tokens.some(token => serialized.includes(token));
-        };
-        if (flagMatch('sanctified')) blockedReason = 'sanctified';
-        else if (flagMatch('corrupted')) blockedReason = 'corrupted';
-        else if (flagMatch('fractured')) blockedReason = 'fractured';
-      } catch {}
-    }
-    if (!blockedReason && rawLines.length) {
-      const combined = rawLines.join('\n').toLowerCase();
-      if (combined.includes('\nsanctified') || combined.includes(' (sanctified)')) blockedReason = 'sanctified';
-      else if (combined.includes('\ncorrupted') || combined.includes(' (corrupted)')) blockedReason = 'corrupted';
-      else if (combined.includes('fractured item')) blockedReason = 'fractured';
-    }
-    if (!blockedReason) {
-      const hasSanctified = allMods.some(mod => mod.isSanctified);
-      const hasFractured = allMods.some(mod => mod.isFractured);
-      if (hasSanctified && removable.length === 0) blockedReason = 'sanctified';
-      else if (hasFractured && removable.length === 0) blockedReason = 'fractured';
-    }
+    const blockedReason = determineBlockedReason(itemMeta, rawLines)
+      ?? (allMods.some(mod => mod.isFractured) ? 'fractured' : null);
+    const removable = blockedReason && blockedReason !== 'fractured'
+      ? [] : allMods.filter(mod => !mod.isLocked);
     return {
-      lowestIlvl,
-      lowestMods,
+      ...whittlingPool(removable),
+      prefix: whittlingPool(removable, 'prefix'),
+      suffix: whittlingPool(removable, 'suffix'),
       allMods,
       blockedReason
     };

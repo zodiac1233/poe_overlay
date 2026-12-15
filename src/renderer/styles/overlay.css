@@ -367,36 +367,78 @@ body {
 }
 
 .whittling-value {
+    white-space: nowrap;
     font-weight: 600;
     color: var(--accent-orange);
 }
 
-.whittling-tooltip {
+/* The padding keeps the hover area continuous across the draggable header. */
+.whittling-flyout {
     position: absolute;
-    top: calc(100% + 6px);
+    top: 100%;
     right: 0;
-    min-width: 280px;
-    max-width: 360px;
+    width: min(344px, calc(100vw - 100px));
+    padding-top: 6px;
+    z-index: 400;
     display: none;
+}
+
+.whittling-badge:hover .whittling-flyout,
+.whittling-badge:focus-visible .whittling-flyout {
+    display: block;
+}
+
+.whittling-tooltip {
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     padding: 10px;
     border-radius: 8px;
     background: var(--bg-card);
     border: 1px solid var(--border-color);
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-    z-index: 400;
 }
 
-.whittling-badge:hover .whittling-tooltip {
+.whittling-tooltip > * {
+    flex-shrink: 0;
+}
+
+.whittling-overall,
+.whittling-tooltip-header {
     display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    font-weight: 600;
+}
+
+.whittling-overall {
+    padding: 0 2px 8px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-primary);
+}
+
+.whittling-overall span {
+    color: var(--accent-orange);
 }
 
 .whittling-tooltip-header {
+    padding: 3px 2px 0;
     font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.whittling-tooltip-header > :first-child {
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: var(--text-secondary);
+}
+
+.whittling-omen {
+    color: #a7c8ed;
+    text-align: right;
 }
 
 .whittling-tooltip-warning {
@@ -414,13 +456,23 @@ body {
     flex-direction: column;
     gap: 2px;
     padding: 6px 8px;
+    border-left: 3px solid transparent;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.02);
 }
 
 .whittling-tooltip-row.whittling-remove {
-    border-left: 3px solid var(--accent-orange);
+    border-left-color: var(--accent-orange);
     background: rgba(240, 173, 78, 0.18);
+}
+
+.whittling-tooltip-row.whittling-combo {
+    border-left-color: #83abd5;
+    background: rgba(110, 166, 226, 0.10);
+}
+
+.whittling-unknown .whittling-mod-meta {
+    color: #f2bf82;
 }
 
 .whittling-tooltip-row.whittling-locked {

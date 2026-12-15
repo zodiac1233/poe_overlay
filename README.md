@@ -75,7 +75,12 @@ Supports influences, new league crafting mechanics, and essentially everything i
 
 **PoE2:**
 
-With the new Whittling Helper, you can continue your hotkey workflow exactly as before, but now the header gains a dedicated "Whittling" label. Hovering over it reveals every affix the overlay parsed—including their tiers, item level requirements, and which modifier would be whittled. The target line is highlighted in orange so you know precisely what you're locking in.
+Press **Ctrl+Q** over an item and hover over **Whittling**. The helper groups prefixes above suffixes and shows the lowest eligible modifier level for each option.
+
+- **Whittling alone** highlights the target in orange. If several modifiers tie, each is highlighted.
+- **Whittling + Sinistral Erasure** considers only prefixes. **Whittling + Dextral Erasure** considers only suffixes. A different target gets a softer blue highlight.
+
+Fractured modifiers stay dimmed. If the helper can't identify a modifier's level, it marks it **iLvl unknown** and withholds any prediction that depends on it. You can still see the target on the other side when its levels are known.
 
 ![PoE2 Modifiers](./screenshots/PoE2/Modifiers/Modifiers.gif)
 
