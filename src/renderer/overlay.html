@@ -2907,8 +2907,6 @@
             applyOverlayVersionMode(modeToApply);
             pendingOverlayVersionMode = null;
 
-            // Notify main process that overlay is ready (this will trigger pinned state sync)
-            try { window.electronAPI?.overlayReady?.(); } catch {}
             setTimeout(()=>{ try { triggerStartupUpdateCheck(); } catch {} }, 1200);
             
             // Font size management - robust scaling for all inline px fonts
@@ -3447,6 +3445,9 @@
                     } catch (e) { console.warn('onItemData handling failed', e); }
                 });
             }
+
+            // The main process can now deliver an item captured during startup.
+            try { window.electronAPI?.overlayReady?.(); } catch {}
         });
             if (tabMod) {
                 tabMod.addEventListener('click', () => {
@@ -4610,8 +4611,7 @@ window.openModifiersCategory = openModifiersCategory;
                                     if (!featureAvailability.modifiers) return;
                                     const modTab = document.getElementById('tabModifier');
                                     if (!modTab || window.getComputedStyle(modTab).display === 'none') return;
-                                    setActiveTab('tabModifier');
-                                    setView('modifiers');
+                                    modTab.click();
                                 }
                                 if (tab === 'crafting' || tab === 'character') {
                                     if (!featureAvailability.crafting) return;
@@ -4622,9 +4622,7 @@ window.openModifiersCategory = openModifiersCategory;
                                     if (!featureAvailability.history) return;
                                     const histTab = document.getElementById('tabHistory');
                                     if (!histTab || window.getComputedStyle(histTab).display === 'none') return;
-                                    setActiveTab('tabHistory');
-                                    setView('history');
-                                    try { setHeader('Merchant History'); } catch {}
+                                    histTab.click();
                                 }
                             });
                             window.electronAPI.onInvokeAction?.(async (action)=>{
