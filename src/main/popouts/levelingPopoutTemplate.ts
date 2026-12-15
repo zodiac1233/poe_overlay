@@ -3405,24 +3405,21 @@ ipcRenderer.on('hotkey-action', (event, action) => {
 
 // --- Update badge wiring (mirrors main overlay) ---
 try {
-  const UPDATE_RELEASE_URL = 'https://github.com/XileHUD/poe_overlay/releases/latest';
   const updateBadgeBtn = document.getElementById('updateBadge');
   let startupUpdateCheckTriggered = false;
 
+  let updateReady = false;
   function showUpdateBadge(info) {
     if (!updateBadgeBtn) return;
     updateBadgeBtn.style.display = 'inline-flex';
-  if (updateBadgeBtn) updateBadgeBtn.dataset.version = info?.version ? String(info.version) : '';
-    const normalized = info?.version ? String(info.version).replace(/^v/i, '') : '';
-    const message = info?.message || 'A new update is available. Click to open the latest release.';
-  if (updateBadgeBtn) updateBadgeBtn.title = normalized ? (message + "\\n(v" + normalized + ")") : message;
+    const version = info?.version ? 'v' + String(info.version).replace(/^v/i, '') : 'update';
+    updateBadgeBtn.title = updateReady ? 'Install ' + version + ' and restart XileHUD' : 'View ' + version + ' on GitHub';
   }
 
   function hideUpdateBadge() {
-    if (!updateBadgeBtn) return;
+    if (!updateBadgeBtn || updateReady) return;
     updateBadgeBtn.style.display = 'none';
-  try { delete updateBadgeBtn.dataset.version; } catch {}
-  updateBadgeBtn.title = '';
+    updateBadgeBtn.title = '';
   }
 
   async function triggerStartupUpdateCheck() {
@@ -3435,6 +3432,7 @@ try {
     startupUpdateCheckTriggered = true;
     try {
       const result = await ipcRenderer.invoke('check-updates');
+      if (updateReady) return;
 
       if (result && typeof result === 'object' && result.available) {
         showUpdateBadge(result);
@@ -3450,9 +3448,9 @@ try {
   if (updateBadgeBtn) {
     updateBadgeBtn?.addEventListener('click', () => {
       try {
-        ipcRenderer.send('settings-install-update-now');
+        ipcRenderer.send(updateReady ? 'settings-install-update-now' : 'open-releases-page');
       } catch (err) {
-        console.error('[Leveling] Failed to trigger update installation:', err);
+        console.error('[Leveling] Could not open the update:', err);
       }
     });
   }
@@ -3490,6 +3488,7 @@ try {
     ipcRenderer.on('auto-update-ready', (_event, info) => {
 
       console.log('[Leveling] Auto-update ready:', info);
+      updateReady = true;
       showUpdateBadge(info);
       // Show persistent notification
       const readyNotif = document.createElement('div');

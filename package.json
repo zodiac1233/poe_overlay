@@ -1,6 +1,7 @@
 {
   "name": "@xilehud/overlay",
-  "version": "0.6.18",
+  "version": "0.6.19",
+  "homepage": "https://github.com/zodiac1233/poe_overlay",
   "description": "XileHUD",
   "main": "dist/main/main.js",
   "scripts": {
@@ -79,7 +80,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "XileHUD",
+        "owner": "zodiac1233",
         "repo": "poe_overlay",
         "private": false
       }

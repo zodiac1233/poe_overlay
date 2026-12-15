@@ -1,14 +1,14 @@
 <div align="center">
 
-<h1>XileHUD (Beta)</h1>
+<h1>XileHUD · Community fork</h1>
 
-Lightweight PoE1 and PoE2 item & modifier overlay – copy an item, see the data instantly.<br/>
-<a href="https://github.com/XileHUD/poe_overlay/releases/latest">⬇ Download the Latest Release</a><br/>
-<sub>Windows x64 • Installer + Auto‑Update • Local-First • Privacy Focused</sub>
+Item lookup, Merchant History and leveling guides for Path of Exile 1 and 2.<br/>
+Maintained by <a href="https://github.com/zodiac1233/poe_overlay">zodiac1233</a> on <code>main</code>, based on <a href="https://github.com/XileHUD/poe_overlay">the original XileHUD</a>.<br/>
+<a href="https://github.com/zodiac1233/poe_overlay/releases">Windows x64 releases</a> · <a href="https://github.com/zodiac1233/poe_overlay/commits/main/">Changes on main</a>
 
 <br />
 
-<a href="https://discord.gg/ePVpA95ReW">💬 Join our Discord</a> • <a href="https://www.reddit.com/r/PathOfExile2/comments/1o1ed0n/i_was_frustrated_with_the_limited_merch_history/">Reddit Discussion</a>
+<a href="https://discord.gg/ePVpA95ReW">💬 Original project Discord</a> • <a href="https://www.reddit.com/r/PathOfExile2/comments/1o1ed0n/i_was_frustrated_with_the_limited_merch_history/">Reddit Discussion</a>
 
 <br />
 
@@ -30,7 +30,9 @@ Lightweight PoE1 and PoE2 item & modifier overlay – copy an item, see the data
 
 ## What is XileHUD?
 
-I initially created this HUD for my personal use. As a self-employed trader, I spend a lot of time on the PC, and Path of Exile is the perfect game for that. I've been coding as a hobby for some years now, mainly building tools that help me get things done faster. A friend saw the overlay and told me I should release it to the public, so here we are. I hope you find it as useful as I do!
+Hover over an item in either game and press `Ctrl+Q` to see its modifiers. Use the same overlay to look up equipment, track sales and follow a leveling guide.
+
+This repository combines the PoE2 1.0 and PoE1 3.30 work on `main`. Pull requests to the original project are tracked separately. The screenshots and showcase videos below come from the original project.
 
 ---
 
@@ -58,8 +60,6 @@ _Images coming soon_
 One of the core motivations for this project. In-game, the vendor history is capped at the last 100 items and doesn't show the items themselves. XileHUD provides a local, searchable, and filterable history of your merchant interactions, allowing you to save and analyze more than just the last 100 transactions. Over recent versions, more filter options and quality-of-life features have been continuously added.
 
 ![Merchant History](./screenshots/PoE2/Merchant%20History/Merchant.gif)
-
-<sub>*Note: At the time of writing, the new PoE1 league has not yet started, but Merchant History will be fully supported from day one.*</sub>
 
 ### Merchant History Insights
 Merchant history filters power more than just the table: currency totals, trade counts, and the earnings graph now rebuild from the filtered dataset, keeping every stat perfectly aligned with the data slice you're studying.
@@ -151,7 +151,10 @@ Most features are fully local and can be used offline. An internet connection an
 
 ## 🚀 Quick Start
 
-Download the installer (`XileHUD-Setup-x.y.z.exe`) from the [Releases](https://github.com/XileHUD/poe_overlay/releases/latest) page and run it (first run of an unsigned build: Windows SmartScreen → “More info → Run anyway”). Then:
+Close XileHUD from the system tray, then run `XileHUD-Setup-x.y.z.exe` from [this fork's releases](https://github.com/zodiac1233/poe_overlay/releases). GitHub's source archives contain code only.
+
+**Switching from an earlier build**
+Install the fork once by hand. Earlier installations check the original project for releases. Version 0.6.19 and later check `zodiac1233/poe_overlay` and use the existing XileHUD settings and history folders. In **Settings → About**, look for the community fork name.
 
 **Select Game Version**  
 On first launch, choose whether you want to use the PoE1 or PoE2 version. You can always change your selection in Settings later. The overlay only loads features for the selected version to maximize performance, but you can easily switch between both on the fly.
@@ -175,7 +178,7 @@ Right-click the tray icon to spawn a draggable on-screen button. Place it anywhe
 - Open **Settings** from here (or `Ctrl+,`) to access the feature selector, hotkey tweaks, and overlay preferences.
 
 **Updates**  
-Future versions auto-download silently and apply when you exit the app; your settings and merchant history remain intact.
+Use **Settings** to check for a release. With automatic updates enabled, XileHUD downloads available updates and installs them when you quit. With automatic updates off, you can open the releases page and download the installer yourself.
 
 ---
 
@@ -185,112 +188,20 @@ No telemetry or tracking is implemented. Account authentication is only required
 
 ---
 
-## 🗺️ Roadmap
+## Project history
 
-I usually add features that I personally think would help me save time, so when you see an update, it's likely something I'm actively using myself.
-
-**New / High-Priority Ideas:**
-- **Unique Drop Source Tags:** Display where each Unique item drops (boss, encounter, league mechanic) to support target-farming and planning.
-- **Leveling Overlay:** Route planner with act/zone splits, boss prep tips, and automatic progress detection (so you never miss a quest reward or passive point while rushing).
-- **Speedrun Timer:** Lightweight in-overlay timer with segment splits (acts, key bosses) and auto-split hooks planned when reliable triggers are identified.
-- **"Today I Learned" Knowledge Base:** Curated micro-tips (e.g., how to cheaply get a level 21 gem)—community aggregated, surfaced contextually later.
-
-**Existing / Ongoing:**
-- **Spectre Database:** A comprehensive list of spectres and their abilities.
-- **Shareable Crafting Recipes:** Create and share crafting processes with the community.
-- **Expanded Regex Tool:** Add more categories for deeper customization.
-- **And much more!** Many other ideas are in development to continue making our lives in Wraeclast easier.
-
-**Future / Exploratory:**
-- **Exchange Prices Integration:** Optional toggleable pricing data (overlay remains fully functional offline if disabled).
-- **Top Builds Browser:** View popular builds for each class directly in the overlay for build inspiration.
-- **Mobile Companion App:** Primarily for Merchant History on-the-go; also useful for console players to browse their trade data.
-
-**Technical Improvements** (moved to bottom for clarity):
-- ✅ ~~Modularize history module~~ (Complete: reduced from 1,279 → 215 lines, 11 focused modules)
-- Modularize overlay.html more
-- Further refactor main.ts: Continue code cleanup and organization
-
----
-
-## ❓ WIP FAQ (Work in Progress)
-
-<sub>Early, evolving list. Content will expand as common questions come up. Nothing here is marketing fluff – just straight answers.</sub>
-
-<details>
-<summary><strong>Is this all within GGG's ToS?</strong></summary>
-<p>
-XileHUD is basically just a visual wrapper for official data—think of it as a nice-looking browser. All the modifier data and subpages are local JSON files I curated, so nothing is ever read from the game itself. It's basically 100% the same as opening PoEDB in your browser while playing.
-
-The only online part is the Merchant History. It’s the same data you get when you open the trade history website (trade2/history); we just display the official API data in a cleaner, more usable format. There is no extra data beyond what the site provides.
-
-Item detection is built on GGG's own copy feature. When you press Ctrl+(Alt)+C on an item, the game copies its data to your clipboard—XileHUD just reads that text, like all price checkers (Exiled Exchange, Awakened PoE, Sidekick, etc.) do.
-
-So nothing in XileHUD violates GGG's ToS. I've read them many times and made sure everything stays fully compliant. The tool was originally made for my own use. GGG will never officially endorse third-party tools since developers could change the code at any time, but they do check for ToS compliance. I also contacted them directly by email to let them know XileHUD exists, and the Reddit thread about it reached over 500 upvotes, so I'm quite certain they're aware of it.
-
-Keep in mind that I'm not GGG, so like with any third-party tool, you always use it at your own risk. That applies to every external tool out there. I personally won't add any feature unless I'm absolutely certain it's allowed—I'm not interested in touching any grey areas. I love my account too much.
-</p>
-</details>
-
-<details>
-<summary><strong>Why don't you integrate a price check?</strong></summary>
-<p>
-I considered it. In my private version, there is one because I don't like waiting on features I personally need. I left it out publicly because there are already overlays that do price checking very well. I personally recommend <em>Exiled Exchange</em> (and <em>Awakened PoE</em> for PoE1)—in my opinion, the best option: slim and feature-complete.
-</p>
-</details>
-
-<details>
-<summary><strong>Any other features planned?</strong></summary>
-<p>
-Check the roadmap. I have many ideas because I actively play every day. The current version is a beta—I'll keep adding things I personally find useful over time.
-</p>
-</details>
-
-<details>
-<summary><strong>How long have you played PoE?</strong></summary>
-<p>
-Over a decade. I started a bit after beginning my self-employed work. My job involves a lot of "observing", which makes it perfect to play games alongside. I think GGG is the best gaming company in the industry; I love their games and don't see myself switching to anything else as a main game.
-</p>
-</details>
-
-<details>
-<summary><strong>Do you have any socials for updates?</strong></summary>
-<p>
-Yes! You can find us on Discord: https://discord.gg/eRY6UMg4
-</p>
-</details>
-
-<details>
-<summary><strong>Are you open to improvements?</strong></summary>
-<p>
-For sure—performance or new features. I have an open mind; if I think it genuinely improves the overlay, I'll add it.
-</p>
-</details>
-
-<details>
-<summary><strong>Where to contact?</strong></summary>
-<p>
-Open an issue here on GitHub, or even better, message me on Discord: https://discord.gg/eRY6UMg4
-</p>
-</details>
-
----
+XileHUD began as a personal project by [XileHUD](https://github.com/XileHUD/poe_overlay). The [original README](https://github.com/XileHUD/poe_overlay/blob/179c514ccda908ae96faa2d611768907d0f744f5/README.md) includes the author's background, roadmap and FAQ.
 
 ## 🐞 Reporting Issues
 
-If you encounter a bug or have a suggestion, please create an issue on the **[GitHub Issues page](https://github.com/XileHUD/poe_overlay/issues)**. You can also report issues on Discord: https://discord.gg/eRY6UMg4
-
-When reporting, please include:
+Before reporting an issue, check the build and repository in **Settings → About**. For this fork, use the [maintained repository](https://github.com/zodiac1233/poe_overlay). Include the following information.
 
 - The application version.
 - Steps to reproduce the issue.
 - The item text (if it's an item parsing issue).
-- Any relevant output from the console.
+- Any relevant error message with account details removed.
 
 ---
-<!-- Build & Contributing sections intentionally removed -->
----
-
 ## 📜 License
 
 Licensed under **GNU GPLv3** (see [`LICENSE`](./LICENSE)).
@@ -326,6 +237,9 @@ npm install
 # Build the application
 npm run build
 
+# Verify the release source and update behavior
+node --test tests/releases.test.cjs
+
 # Start the overlay
 npm run start
 
@@ -333,7 +247,7 @@ npm run start
 npm run dist:unsigned
 ```
 
-All required data JSON files reside under `data/poe2/<League>/` inside this repository so no external folders are needed.
+The catalogs for both games are in `data/poe1/` and `data/poe2/`. Leveling resources are also included in `src/data/leveling-data/`.
 
 Environment override (optional): set `XILEHUD_DATA_DIR` to point to an alternate league directory at runtime.
 

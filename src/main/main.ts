@@ -6,7 +6,8 @@ try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
 import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn } from './ui/windowsOverlay.js';
 import * as path from 'path';
 import * as fs from 'fs';
-import * as https from 'https';
+import { checkOverlayUpdateStatus, normalizeVersionString, RELEASES_URL, type OverlayUpdateCheckResult } from './services/releases.js';
+export type { OverlayUpdateCheckResult } from './services/releases.js';
 import { isDeepStrictEqual } from 'util';
 // Heavy modules will be lazy-imported after splash is visible
 import type { ItemParser } from './item-parser';
@@ -48,21 +49,6 @@ import { POE1_SOFTCORE_LEAGUE, resolvePoe1Preference } from '../shared/poe1Leagu
 import { POE2_SOFTCORE_LEAGUE, resolvePoe2Preference } from '../shared/poe2Leagues.js';
 import { isOverlayVersion, type OverlayVersion } from '../types/overlayVersion.js';
 
-const OVERLAY_RELEASE_URL = 'https://github.com/XileHUD/poe_overlay/releases/latest';
-
-interface GithubReleaseInfo {
-    version: string | null;
-    url?: string;
-}
-
-export interface OverlayUpdateCheckResult {
-    available: boolean;
-    version: string | null;
-    message: string;
-    url?: string;
-    error?: boolean;
-}
-
 const CATALOG_CATEGORIES = new Set([
     'Currency', 'Stackable_Currency', 'Essences', 'Catalysts', 'Augments', 'Liquid_Emotions',
     'Omens', 'Divination_Cards', 'Embers', 'Scarabs', 'Runegrafts', 'Fossils', 'Tattoos', 'Annoints', 'Horticrafting', 'Bestiary'
@@ -71,61 +57,6 @@ const CATALOG_CATEGORIES = new Set([
 type OverlaySnapshot =
     | { kind: 'item' | 'unique' | 'gems'; sourceText?: string | null; payload: { item: any; modifiers?: any[]; isUnique?: boolean } }
     | { kind: 'default'; sourceText?: string | null; payload?: Record<string, unknown> };
-
-function normalizeVersionString(version: string | null | undefined): string | null {
-    if (!version) return null;
-    return version.trim().replace(/^v/i, '');
-}
-
-function compareSemanticVersions(a: string, b: string): number {
-    const segA = a.split('.').map((n) => parseInt(n, 10) || 0);
-    const segB = b.split('.').map((n) => parseInt(n, 10) || 0);
-    const len = Math.max(segA.length, segB.length);
-    for (let i = 0; i < len; i++) {
-        const diff = (segA[i] || 0) - (segB[i] || 0);
-        if (diff !== 0) return diff;
-    }
-    return 0;
-}
-
-function fetchLatestReleaseInfo(): Promise<GithubReleaseInfo> {
-    return new Promise((resolve, reject) => {
-        const options: https.RequestOptions = {
-            hostname: 'api.github.com',
-            path: '/repos/XileHUD/poe_overlay/releases/latest',
-            method: 'GET',
-            headers: {
-                'User-Agent': 'XileHUD-Updater',
-                'Accept': 'application/vnd.github+json'
-            }
-        };
-
-        const req = https.request(options, (res) => {
-            if (res.statusCode && res.statusCode >= 400) {
-                res.resume();
-                reject(new Error(`GitHub API responded with ${res.statusCode}`));
-                return;
-            }
-            const chunks: Buffer[] = [];
-            res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-            res.on('end', () => {
-                try {
-                    const body = Buffer.concat(chunks).toString('utf-8');
-                    const data = JSON.parse(body);
-                    resolve({
-                        version: typeof data?.tag_name === 'string' ? data.tag_name : null,
-                        url: typeof data?.html_url === 'string' ? data.html_url : undefined
-                    });
-                } catch (err) {
-                    reject(err);
-                }
-            });
-        });
-
-        req.on('error', reject);
-        req.end();
-    });
-}
 
 function getOverlayAppVersion(): string {
     try {
@@ -136,58 +67,6 @@ function getOverlayAppVersion(): string {
         }
     } catch {}
     try { return app.getVersion(); } catch { return '0.0.0'; }
-}
-
-async function checkOverlayUpdateStatus(currentVersion: string): Promise<OverlayUpdateCheckResult> {
-    const currentNorm = normalizeVersionString(currentVersion) || '0.0.0';
-    try {
-        const release = await fetchLatestReleaseInfo();
-        if (!release.version) {
-            return {
-                available: false,
-                version: null,
-                message: 'Unable to determine the latest version from GitHub.',
-                error: true,
-                url: OVERLAY_RELEASE_URL
-            };
-        }
-
-        const remoteNorm = normalizeVersionString(release.version);
-        if (!remoteNorm) {
-            return {
-                available: false,
-                version: release.version,
-                message: 'Received an invalid version from GitHub releases.',
-                error: true,
-                url: release.url || OVERLAY_RELEASE_URL
-            };
-        }
-
-        const comparison = compareSemanticVersions(remoteNorm, currentNorm);
-        if (comparison > 0) {
-            return {
-                available: true,
-                version: release.version,
-                message: `New version available: ${release.version}. Click to download the latest release.`,
-                url: release.url || OVERLAY_RELEASE_URL
-            };
-        }
-
-        return {
-            available: false,
-            version: release.version,
-            message: `You're already on the latest version (v${currentNorm}).`,
-            url: release.url || OVERLAY_RELEASE_URL
-        };
-    } catch (error: any) {
-        return {
-            available: false,
-            version: currentNorm,
-            message: 'Failed to check for updates. Please try again later.',
-            error: true,
-            url: OVERLAY_RELEASE_URL
-        };
-    }
 }
 
 // Chromium scales and fades translucent windows independently of Windows DWM.
@@ -292,6 +171,7 @@ class OverlayApp {
     private currentRegisteredHotkey: string | null = null; // Track currently registered hotkey to avoid re-registration
     private clickOutsideCheckInterval: NodeJS.Timeout | null = null; // Polling interval for click-outside detection
     private lastMousePosition: { x: number; y: number } | null = null; // Track mouse position for click detection
+    private updateDownloaded = false;
     private overlayUpdateCache: { timestamp: number; result: OverlayUpdateCheckResult } | null = null;
     private endGameReturn?: (restore: boolean) => void;
     private targetIndicatorWindow: BrowserWindow | null = null;
@@ -634,7 +514,7 @@ class OverlayApp {
                                 
                                 // Set up one-time click handler to open GitHub releases
                                 const balloonClickHandler = () => {
-                                    shell.openExternal('https://github.com/XileHUD/poe_overlay/releases').catch(err => 
+                                    shell.openExternal(RELEASES_URL).catch(err =>
                                         console.error('[AutoUpdater] Failed to open releases page:', err)
                                     );
                                     this.tray?.off('balloon-click', balloonClickHandler);
@@ -702,11 +582,12 @@ class OverlayApp {
                     });
                     
                     autoUpdater.on('update-downloaded', (info: any) => {
+                        this.updateDownloaded = true;
                         console.log('[AutoUpdater] Update downloaded, will install on quit');
                         try { 
                             this.tray?.displayBalloon?.({ 
                                 title: 'XileHUD Update Ready', 
-                                content: 'Version ' + info.version + ' will install when you close the overlay.\n\nYour settings and history will be preserved.' 
+                                content: 'Version ' + info.version + ' will install when you quit XileHUD.\n\nYour settings and history will be preserved.'
                             }); 
                         } catch {}
                         
@@ -2504,6 +2385,7 @@ class OverlayApp {
     private setupIPC() {
         // Shared by the overlay, guide and settings. Register once per app.
         ipcMain.on('settings-install-update-now', () => {
+            if (!this.updateDownloaded) return;
             try {
                 autoUpdater?.quitAndInstall(false, true);
             } catch (error) {
@@ -2517,7 +2399,7 @@ class OverlayApp {
 
         ipcMain.on('open-releases-page', () => {
             try {
-                const promise = shell.openExternal(OVERLAY_RELEASE_URL);
+                const promise = shell.openExternal(RELEASES_URL);
                 if (promise && typeof (promise as Promise<void>).catch === 'function') {
                     (promise as Promise<void>).catch((err) => console.error('[IPC:open-releases-page] Error:', err));
                 }
@@ -2620,12 +2502,12 @@ class OverlayApp {
 
         ipcMain.handle('check-updates', async () => {
             try {
-                if (this.overlayUpdateCache) {
+                if (this.overlayUpdateCache && Date.now() - this.overlayUpdateCache.timestamp < 15 * 60_000) {
                     return this.overlayUpdateCache.result;
                 }
                 const currentVersion = getOverlayAppVersion();
                 const result = await checkOverlayUpdateStatus(currentVersion);
-                this.overlayUpdateCache = { timestamp: Date.now(), result };
+                if (!result.error) this.overlayUpdateCache = { timestamp: Date.now(), result };
                 return result;
             } catch (err: any) {
                 return {
@@ -2633,7 +2515,7 @@ class OverlayApp {
                     version: null,
                     message: err?.message || 'Failed to check for updates.',
                     error: true,
-                    url: OVERLAY_RELEASE_URL
+                    url: RELEASES_URL
                 } as OverlayUpdateCheckResult;
             }
         });

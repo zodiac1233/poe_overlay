@@ -6,6 +6,10 @@ declare global {
       hideOverlay: () => void;
       openSettings: () => void;
       openReleasesPage: () => void;
+      onUpdateDownloading: (callback: (info: { message: string }) => void) => void;
+      onUpdateProgress: (callback: (info: { message: string; percent: number }) => void) => void;
+      onUpdateReady: (callback: (info: { version: string }) => void) => void;
+      installUpdate: () => void;
       checkUpdates: () => Promise<{
         available: boolean;
         version?: string | null;

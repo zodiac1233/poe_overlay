@@ -563,7 +563,6 @@
     let firstSelectableCategory = null;
     let categoryDropdownFilter = '';
 
-    const UPDATE_RELEASE_URL = 'https://github.com/XileHUD/poe_overlay/releases/latest';
     let startupUpdateCheckTriggered = false;
     
     // Read overlay version from query parameter BEFORE modules load
@@ -595,8 +594,7 @@
         updateBadgeBtn.style.display = 'inline-flex';
         updateBadgeBtn.dataset.version = info?.version ? String(info.version) : '';
         const normalized = info?.version ? String(info.version).replace(/^v/i, '') : '';
-        const message = info?.message || 'A new update is available. Click to open the latest release.';
-        updateBadgeBtn.title = normalized ? `${message}\n(v${normalized})` : message;
+        updateBadgeBtn.title = normalized ? `View v${normalized} on GitHub` : 'View releases on GitHub';
     }
 
     function hideUpdateBadge() {
@@ -2897,9 +2895,9 @@
             });
             if (updateBadgeBtn) updateBadgeBtn.addEventListener('click', ()=>{
                 try {
-                    ipcRenderer.send('settings-install-update-now');
+                    window.electronAPI?.openReleasesPage();
                 } catch (err) {
-                    console.error('[Overlay] Failed to trigger update installation:', err);
+                    console.error('[Overlay] Could not open the releases page:', err);
                 }
             });
             

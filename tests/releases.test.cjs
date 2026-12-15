@@ -1,0 +1,77 @@
+// Run with node --test tests/releases.test.cjs after npm run build:main.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const pkg = require('../package.json');
+const {
+  PROJECT_URL, RELEASES_URL, checkOverlayUpdateStatus, checkSettingsUpdate,
+} = require('../dist/main/services/releases.js');
+
+const repo = 'zodiac1233/poe_overlay';
+const expectedApi = 'https://api.github.com/repos/' + repo + '/releases/latest';
+
+test('release links, API and electron-builder resolve to the maintained fork', () => {
+  const [feed] = pkg.build.publish;
+  assert.equal(feed.provider, 'github');
+  assert.equal(feed.owner + '/' + feed.repo, repo);
+  assert.equal(PROJECT_URL, 'https://github.com/' + repo);
+  assert.equal(RELEASES_URL, PROJECT_URL + '/releases');
+  for (const name of ['main/main.ts', 'main/ui/settingsSplash.ts', 'main/popouts/levelingPopoutTemplate.ts', 'renderer/overlay.html']) {
+    const text = fs.readFileSync(__dirname + '/../src/' + name, 'utf8');
+    assert.doesNotMatch(text, /XileHUD\/poe_overlay/i);
+  }
+});
+
+test('no release is different from an offline check or an invalid tag', async t => {
+  let response;
+  t.mock.method(global, 'fetch', async url => {
+    assert.equal(url, expectedApi);
+    return response;
+  });
+  response = new Response(null, { status: 404 });
+  const empty = await checkOverlayUpdateStatus('0.6.19');
+  assert.equal(empty.available, false);
+  assert.equal(empty.version, null);
+  assert.ok(!empty.error);
+  assert.match(empty.message, /No published release/);
+  for (response of [new Response(null, { status: 403 }), Response.json({ tag_name: 'not-a-version' }), null]) {
+    assert.equal((await checkOverlayUpdateStatus('0.6.19')).error, true);
+  }
+});
+
+test('numeric comparison respects v tags and installed build metadata', async t => {
+  let tag;
+  t.mock.method(global, 'fetch', async url => {
+    assert.equal(url, expectedApi);
+    return Response.json({ tag_name: tag });
+  });
+  for (const [latest, expected] of [['v0.6.9', false], ['v0.6.18', false], ['0.6.19', true], ['v1.0.0', true]]) {
+    tag = latest;
+    const check = await checkOverlayUpdateStatus('0.6.18+poe2.1.0.r10');
+    assert.equal(check.error, undefined);
+    assert.equal(check.available, expected);
+    assert.equal(check.url, RELEASES_URL);
+  }
+});
+
+test('Settings uses one check, reports downloads accurately, and falls back to the same repository', async t => {
+  const api = t.mock.method(global, 'fetch', async url => {
+    assert.equal(url, expectedApi);
+    return Response.json({ tag_name: 'v0.6.20' });
+  });
+  const result = { isUpdateAvailable: true, updateInfo: { version: '0.6.20' } };
+  const updater = { checkForUpdates: async () => result };
+  assert.doesNotMatch((await checkSettingsUpdate('0.6.19', updater)).message, /Downloading/);
+  result.downloadPromise = Promise.resolve([]);
+  assert.match((await checkSettingsUpdate('0.6.19', updater)).message, /Downloading/);
+  result.isUpdateAvailable = false;
+  assert.equal((await checkSettingsUpdate('0.6.20', updater)).available, false);
+  assert.equal(api.mock.callCount(), 0);
+  const missingFile = { checkForUpdates: async () => { throw Error('No latest.yml'); } };
+  for (const source of [null, missingFile]) {
+    const check = await checkSettingsUpdate('0.6.19', source);
+    assert.equal(check.version, '0.6.20');
+    assert.equal(check.available, true);
+  }
+  assert.equal(api.mock.callCount(), 2);
+});

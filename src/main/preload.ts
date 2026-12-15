@@ -82,6 +82,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     reloadData: () => ipcRenderer.invoke('reload-data'),
     openDataDir: () => ipcRenderer.invoke('open-data-dir'),
     checkUpdates: () => ipcRenderer.invoke('check-updates'),
+    onUpdateDownloading: (callback: (info: { message: string }) => void) =>
+        { ipcRenderer.on('auto-update-downloading', (_event, info) => callback(info)); },
+    onUpdateProgress: (callback: (info: { message: string; percent: number }) => void) =>
+        { ipcRenderer.on('auto-update-progress', (_event, info) => callback(info)); },
+    onUpdateReady: (callback: (info: { version: string }) => void) =>
+        { ipcRenderer.on('auto-update-ready', (_event, info) => callback(info)); },
+    installUpdate: () => ipcRenderer.send('settings-install-update-now'),
     // Uniques auto-open
     onShowUniqueItem: (callback: (data: { name: string; baseType: string }) => void) => {
         ipcRenderer.on('show-unique-item', (_event, data) => callback(data));

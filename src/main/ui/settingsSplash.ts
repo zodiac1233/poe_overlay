@@ -8,7 +8,7 @@ import { createPassiveTreeWindow, sendTreeData, isTreeWindowOpen } from '../wind
 import { LATEST_POE1_TREE, LATEST_POE2_TREE } from '../../shared/pob/treeLoader.js';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import * as https from 'https';
+import { checkSettingsUpdate, PROJECT_URL } from '../services/releases.js';
 import { fitToWorkArea } from './windowBounds.js';
 import { registerOverlayWindow, bringToFront, withOverlayDialog } from './windowZManager.js';
 import type { SettingsService } from '../services/settingsService.js';
@@ -44,98 +44,6 @@ function getAppVersion(): string {
     return packageJson.version || '0.1.1';
   } catch {
     return app.getVersion();
-  }
-}
-
-function normalizeVersion(version: string | null | undefined): string | null {
-  if (!version) return null;
-  return version.trim().replace(/^v/i, '');
-}
-
-function compareVersions(a: string, b: string): number {
-  const segA = a.split('.').map(n => parseInt(n, 10) || 0);
-  const segB = b.split('.').map(n => parseInt(n, 10) || 0);
-  const len = Math.max(segA.length, segB.length);
-  for (let i = 0; i < len; i++) {
-    const diff = (segA[i] || 0) - (segB[i] || 0);
-    if (diff !== 0) return diff > 0 ? 1 : -1;
-  }
-  return 0;
-}
-
-interface GithubReleaseInfo {
-  version: string | null;
-  url?: string;
-}
-
-function fetchLatestGithubRelease(): Promise<GithubReleaseInfo> {
-  return new Promise((resolve, reject) => {
-    const options: https.RequestOptions = {
-      hostname: 'api.github.com',
-      path: '/repos/XileHUD/poe_overlay/releases/latest',
-      method: 'GET',
-      headers: {
-        'User-Agent': 'XileHUD-Updater',
-        'Accept': 'application/vnd.github+json'
-      }
-    };
-
-    const req = https.request(options, (res) => {
-      if (res.statusCode && res.statusCode >= 400) {
-        res.resume();
-        reject(new Error(`GitHub API responded with ${res.statusCode}`));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-      res.on('end', () => {
-        try {
-          const body = Buffer.concat(chunks).toString('utf-8');
-          const data = JSON.parse(body);
-          resolve({
-            version: typeof data?.tag_name === 'string' ? data.tag_name : null,
-            url: typeof data?.html_url === 'string' ? data.html_url : undefined
-          });
-        } catch (err) {
-          reject(err as Error);
-        }
-      });
-    });
-
-    req.on('error', reject);
-    req.end();
-  });
-}
-
-async function handleMissingLatestYaml(event: Electron.IpcMainEvent, currentVersion: string): Promise<boolean> {
-  try {
-    const github = await fetchLatestGithubRelease();
-    if (!github.version) {
-      return false;
-    }
-    const remoteNorm = normalizeVersion(github.version);
-    const currentNorm = normalizeVersion(currentVersion);
-    if (!remoteNorm || !currentNorm) {
-      return false;
-    }
-    const comparison = compareVersions(remoteNorm, currentNorm);
-    if (comparison > 0) {
-      event.reply('settings-update-result', {
-        available: true,
-        version: github.version,
-        message: `New version available: v${remoteNorm}. Download it from the releases page.`
-      });
-    } else {
-      event.reply('settings-update-result', {
-        available: false,
-        version: github.version,
-        message: `You're already on the latest version (v${currentNorm}).`
-      });
-    }
-    return true;
-  } catch (err) {
-    console.warn('[Settings] GitHub release lookup failed:', err);
-    return false;
   }
 }
 
@@ -338,128 +246,10 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
       resolve();
     });
 
-    // Handle check for updates
+    // The main process broadcasts completed downloads to all open windows.
     window.webContents.ipc.on('settings-check-updates', async (event) => {
-      try {
-        if (autoUpdater) {
-          // Check for updates with real feedback
-          let hasUpdate = false;
-          let updateInfo: any = null;
-
-          const checkPromise = new Promise<void>((checkResolve) => {
-            const timeoutId = setTimeout(() => {
-              if (!hasUpdate) {
-                event.reply('settings-update-result', { 
-                  available: false,
-                  version: getAppVersion(),
-                  message: 'You are using the latest version!' 
-                });
-                checkResolve();
-              }
-            }, 5000); // 5 second timeout
-
-            autoUpdater.once('update-available', (info: any) => {
-              clearTimeout(timeoutId);
-              hasUpdate = true;
-              updateInfo = info;
-              event.reply('settings-update-result', { 
-                available: true, 
-                version: info.version,
-                message: `Update available: v${normalizeVersion(info.version) ?? info.version}\nDownloading...` 
-              });
-              checkResolve();
-            });
-
-            autoUpdater.once('update-not-available', (info: any) => {
-              clearTimeout(timeoutId);
-              event.reply('settings-update-result', { 
-                available: false,
-                version: info?.version || getAppVersion(),
-                message: 'You are using the latest version!' 
-              });
-              checkResolve();
-            });
-            
-            autoUpdater.once('update-downloaded', (info: any) => {
-              event.reply('settings-update-result', {
-                available: true,
-                downloaded: true,
-                version: info.version,
-                message: `Update ready to install: v${normalizeVersion(info.version) ?? info.version}`
-              });
-              event.reply('settings-update-downloaded', info);
-            });
-
-            autoUpdater.once('error', async (err: any) => {
-              clearTimeout(timeoutId);
-              const rawMessage = err?.message || String(err || 'unknown error');
-              const missingLatest = /latest\.yml/i.test(rawMessage);
-              if (missingLatest) {
-                const handled = await handleMissingLatestYaml(event, getAppVersion());
-                if (!handled) {
-                  event.reply('settings-update-result', {
-                    available: false,
-                    error: true,
-                    message: 'Automatic updater is disabled for this local build. Visit GitHub releases to download updates.'
-                  });
-                  try { await shell.openExternal('https://github.com/XileHUD/poe_overlay/releases'); } catch {}
-                }
-              } else {
-                event.reply('settings-update-result', {
-                  available: false,
-                  error: true,
-                  message: 'Failed to check for updates. Please try again later.'
-                });
-              }
-              checkResolve();
-            });
-          });
-
-          try {
-            await autoUpdater.checkForUpdates();
-          } catch (err: any) {
-            const rawMessage = err?.message || String(err || 'unknown error');
-            const missingLatest = /latest\.yml/i.test(rawMessage);
-            if (missingLatest) {
-              const handled = await handleMissingLatestYaml(event, getAppVersion());
-              if (!handled) {
-                event.reply('settings-update-result', {
-                  available: false,
-                  error: true,
-                  message: 'Automatic updater is disabled for this local build. Visit GitHub releases to download updates.'
-                });
-                try { await shell.openExternal('https://github.com/XileHUD/poe_overlay/releases'); } catch {}
-              }
-            } else {
-              event.reply('settings-update-result', {
-                available: false,
-                error: true,
-                message: 'Failed to check for updates. Please try again later.'
-              });
-            }
-            return;
-          }
-          await checkPromise;
-        } else {
-          // No auto-updater available, provide option to check GitHub
-          const handled = await handleMissingLatestYaml(event, getAppVersion());
-          if (!handled) {
-            event.reply('settings-update-result', { 
-              available: false,
-              version: getAppVersion(),
-              message: 'Check GitHub for the latest release (opening browser...)' 
-            });
-            await shell.openExternal('https://github.com/XileHUD/poe_overlay/releases');
-          }
-        }
-      } catch (error) {
-        console.error('[Settings] Update check failed:', error);
-        event.reply('settings-update-result', { 
-          available: false, 
-          error: true,
-          message: 'Failed to check for updates. Please try again later.' 
-        });
-      }
+      const result = await checkSettingsUpdate(appVersion, app.isPackaged ? autoUpdater : null);
+      if (!event.sender.isDestroyed()) event.reply('settings-update-result', result);
     });
 
     // Handle hotkey save
@@ -1811,7 +1601,7 @@ function buildSettingsSplashHtml(
   <!-- About Section -->
   <div class="section">
     <div class="section-title">💡 About XileHUD</div>
-    <div class="section-desc">Version ${getAppVersion()}</div>
+    <div class="section-desc">Version ${getAppVersion()} · Community fork maintained by zodiac1233</div>
     
     <div style="margin-top: 20px; display: flex; flex-direction: column; gap: 16px;">
       
@@ -1819,7 +1609,7 @@ function buildSettingsSplashHtml(
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
         
         <!-- GitHub -->
-        <a href="https://github.com/XileHUD/poe_overlay" class="social-link" id="githubLink" style="text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-color); border-radius: 8px; transition: all 0.2s ease; cursor: pointer;">
+        <a href="${PROJECT_URL}" class="social-link" id="githubLink" style="text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-color); border-radius: 8px; transition: all 0.2s ease; cursor: pointer;">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.17 6.839 9.49.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.34-3.369-1.34-.454-1.156-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0112 6.836c.85.004 1.705.114 2.504.336 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.138 20.167 22 16.418 22 12c0-5.523-4.477-10-10-10z" fill="currentColor"/>
           </svg>
@@ -1960,7 +1750,9 @@ function buildSettingsSplashHtml(
         const downloadUpdateBtn = document.getElementById('downloadUpdateBtn');
         const installNowBtn = document.getElementById('installNowBtn');
         
-        if (result.version && latestVersionDisplay) {
+        if (latestVersionDisplay && !result.version) {
+          latestVersionDisplay.textContent = '';
+        } else if (latestVersionDisplay) {
           latestVersionDisplay.textContent = 'Latest: v' + String(result.version).replace(/^v/i, '');
           latestVersionDisplay.style.color = result.available ? 'var(--accent-orange)' : 'var(--accent-green)';
         }
@@ -2016,8 +1808,7 @@ function buildSettingsSplashHtml(
       
       // Download update button
       document.getElementById('downloadUpdateBtn').addEventListener('click', () => {
-        const { shell } = require('electron');
-        shell.openExternal('https://github.com/XileHUD/poe_overlay/releases/latest');
+        ipcRenderer.send('open-releases-page');
       });
       
       // Install update now button
@@ -2574,7 +2365,7 @@ function buildSettingsSplashHtml(
       if (githubLink) {
         githubLink.addEventListener('click', (e) => {
           e.preventDefault();
-          shell.openExternal('https://github.com/XileHUD/poe_overlay');
+          shell.openExternal('${PROJECT_URL}');
         });
       }
       

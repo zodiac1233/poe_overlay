@@ -1,0 +1,78 @@
+import type { AppUpdater } from 'electron-updater';
+
+// electron-builder removes the build section from the packaged manifest.
+// The homepage remains available in both development and app.asar.
+export const PROJECT_URL: string = require('../../../package.json').homepage;
+export const RELEASES_URL = `${PROJECT_URL}/releases`;
+const latestReleaseApi = `https://api.github.com/repos${new URL(PROJECT_URL).pathname}/releases/latest`;
+
+export interface OverlayUpdateCheckResult {
+  available: boolean;
+  version: string | null;
+  message: string;
+  url?: string;
+  error?: boolean;
+}
+
+export function normalizeVersionString(version?: string | null): string | null {
+  return version?.trim().replace(/^v/i, '') || null;
+}
+
+function versionParts(version: string): number[] {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/.exec(version);
+  if (!match) throw new Error('Invalid release version');
+  return match.slice(1).map(Number);
+}
+
+export async function checkOverlayUpdateStatus(currentVersion: string): Promise<OverlayUpdateCheckResult> {
+  try {
+    const response = await fetch(latestReleaseApi, {
+      headers: { 'User-Agent': 'XileHUD-Updater', Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (response.status === 404) {
+      return { available: false, version: null, message: 'No published release is available yet.', url: RELEASES_URL };
+    }
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+
+    const data = await response.json() as { tag_name?: string };
+    const version = normalizeVersionString(data.tag_name);
+    const current = normalizeVersionString(currentVersion);
+    if (!version || !current) throw new Error('Missing version');
+    const remote = versionParts(version);
+    const local = versionParts(current);
+    const diff = remote.findIndex((part, i) => part !== local[i]);
+    const available = diff !== -1 && remote[diff] > local[diff];
+    return {
+      available, version, url: RELEASES_URL,
+      message: available ? `Version v${version} is available on GitHub.` : 'XileHUD is up to date.'
+    };
+  } catch {
+    return {
+      available: false, version: null, url: RELEASES_URL, error: true,
+      message: 'Could not check for updates. Please try again later.'
+    };
+  }
+}
+
+export async function checkSettingsUpdate(
+  currentVersion: string,
+  updater: Pick<AppUpdater, 'checkForUpdates'> | null
+): Promise<OverlayUpdateCheckResult> {
+  // Consume a single result per click. Registering listeners on each check
+  // leaves old listeners around when GitHub has no published release yet.
+  try {
+    const result = await updater?.checkForUpdates();
+    const version = normalizeVersionString(result?.updateInfo?.version);
+    if (version && result && typeof result.isUpdateAvailable === 'boolean') {
+      if (result.isUpdateAvailable) {
+        const progress = result.downloadPromise ? ' Downloading...' : '';
+        return { available: true, version, message: `Version v${version} is available.${progress}` };
+      }
+      return { available: false, version, message: 'XileHUD is up to date.' };
+    }
+  } catch {
+    // A manual installer can be available even if latest.yml is missing.
+  }
+  return checkOverlayUpdateStatus(currentVersion);
+}
