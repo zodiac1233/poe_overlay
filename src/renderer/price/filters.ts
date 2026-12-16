@@ -75,26 +75,33 @@ export class FilterRow {
     wrapper.append(this.checkbox, text);
     this.el.append(wrapper);
     const maxLevel = key === 'p-lvl';
-    if (value !== undefined && !unavailable) for (const field of fields) {
+    if (filter.openAffix && value === undefined) {
+      main.append(element('b', '?'));
+      main.title = 'Cannot count open slots from this copy. Use advanced descriptions or enter a search range.';
+    }
+    if ((value !== undefined || filter.openAffix) && !unavailable) for (const field of fields) {
       if (maxLevel && field === 'min') continue;
-      if (itemLevel && field === 'max') continue;
+      if (itemLevel && !filter.itemLevelRange && field === 'max') continue;
       const input = this.values[field] = element('input');
       input.type = 'number';
-      input.step = maxLevel || itemLevel ? '1' : 'any';
+      input.step = maxLevel || itemLevel || filter.openAffix ? '1' : 'any';
       if (source === 'property') input.min = maxLevel ? '1' : '0';
       if (maxLevel) input.max = '100';
       input.placeholder = '·';
       input.setAttribute('aria-label', maxLevel ? label : label + (field === 'min' ? ' minimum' : ' maximum'));
       input.title = 'Scroll or use arrow keys to adjust. Shift moves ten steps. Right-click clears.';
-      if (itemLevel) input.title = 'Minimum item level · Copied iLvl ' + value;
+      if (itemLevel) {
+        input.title = (field === 'min' ? 'Minimum' : 'Maximum') + ' item level · Copied iLvl ' + value;
+        if (filter.itemLevelRange) input.placeholder = field === 'min' ? 'Min' : 'Max';
+      }
       input.onfocus = () => input.select();
       input.oninput = () => {
         this.edited = true;
-        this.checkbox.checked = true;
+        this.checkbox.checked = !filter.itemLevelRange || !!this.values.min?.value || !!this.values.max?.value || input.validity.badInput;
         onChange();
       };
       const adjust = (delta: number, fast: boolean) => {
-        const prev = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : value;
+        const prev = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : value ?? 0;
         const next = adjustValue(prev, delta, filter.step ?? 1, fast);
         input.value = String(maxLevel ? Math.min(100, Math.max(1, next)) : source === 'property' ? Math.max(0, next) : next);
         input.dispatchEvent(new Event('input'));
@@ -158,7 +165,7 @@ export class FilterRow {
       this.edited = false;
     }
     if (this.edited) return;
-    const range = suggestedRange(this.filter, tolerance);
+    const range: Range = this.filter.itemLevelRange ? {} : this.filter.openAffix ? { min: this.filter.value || 1 } : suggestedRange(this.filter, tolerance);
     for (const field of fields) {
       const input = this.values[field];
       if (input) input.value = String(range[field] ?? '');

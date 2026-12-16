@@ -54,6 +54,7 @@
         <section class="filters" aria-label="Item filters">
           <div class="tools filterbar">
             <h2>Filters <span id="count">0</span></h2>
+            <button id="baseItem" aria-pressed="false" hidden>Base item</button>
             <div class="pick-tools"><button id="pick" title="Restore suggested modifiers and their ranges">
               <svg viewBox="0 0 24 24"><path d="M10 3 12 10 19 12 12 14 10 21 8 14 1 12 8 10ZM19 2v6m-3-3h6"/></svg>Auto-pick
             </button>
@@ -63,6 +64,7 @@
             <button id="clear" title="Uncheck all properties and modifiers">Clear</button>
             <select id="range" aria-label="Suggested range tolerance" title="Set tolerance for suggested values. Edited bounds stay fixed.">
               <option value="0">0%</option>
+              <option value="2">2%</option>
               <option value="5">5%</option>
               <option value="10">10%</option>
               <option value="15">15%</option>
@@ -105,7 +107,6 @@
             <button data-currency="exalted" title="Search for prices in Exalted Orbs">Ex</button>
             <button data-currency="chaos" title="Search for prices in Chaos Orbs">C</button>
             <button data-currency="divine" title="Search for prices in Divine Orbs">Div</button>
-            <button data-currency="regal" title="Search for prices in Regal Orbs">Reg</button>
           </div>
           <div id="unitQuote" hidden aria-live="polite"></div>
           <div id="results" class="scroll" aria-live="polite"></div>

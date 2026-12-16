@@ -47,7 +47,7 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
   return {
     league: leagues.find(l => l === prefs?.league) ?? leagues.find(l => l === league) ?? leagues[0],
     status: statuses.find(s => s === prefs?.status) ?? 'securable',
-    tolerance: [0, 5, 10, 15, 20, 25].find(t => t === prefs?.tolerance) ?? 10,
+    tolerance: [0, 2, 5, 10, 15, 20, 25].find(t => t === prefs?.tolerance) ?? 10,
     signedInMode: prefs?.signedInMode === true,
     searchOnOpen: prefs?.searchOnOpen === true,
     editDelay: editDelays.find(t => t === prefs?.editDelay) ?? 0,

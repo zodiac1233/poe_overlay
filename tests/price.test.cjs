@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { planPriceCheck } = require('../src/main/price/item.ts');
 const { buildRequest, tradeUrls, SelectionError } = require('../src/main/price/query.ts');
 const { parseRoll } = require('../src/main/price/catalog.ts');
-const { suggestedRange, adjustValue, selectedByRule } = require('../src/shared/price.ts');
+const { suggestedRange, adjustValue, selectedByRule, groupedCurrencies, baseItemPick } = require('../src/shared/price.ts');
 
 function copy(cls, rarity, name, ...blocks) {
   return [`Item Class: ${cls}\nRarity: ${rarity}\n${name}`, ...blocks].join('\n--------\n');
@@ -363,5 +363,75 @@ test('ordinary socket counts stay out of filters, corrupted and exceptional coun
       if (count.hiddenSocketCount) assert.ok(!count.picked);
       if (!poe2) assert.equal(find(plan,'p-links').value,6);
     }
+  }
+});
+
+test('combined trade searches use the pair native to each game only when both switches are on', async () => {
+  for (const [game, pair, separate] of [['poe2', 'exalted', 'chaos'], ['poe1', 'chaos', 'exalted']]) {
+    const plan = await planPriceCheck(copy('Rings', 'Rare', 'Havoc Eye\nIron Ring', 'Item Level: 52'),game,1);
+    const options = units => groupedCurrencies(game, units).map(currencies => {
+      const currency = currencies.length === 1 ? currencies[0] : undefined;
+      const { query } = buildRequest(plan, selection(plan, { currencies, currency })).body;
+      return query.filters.trade_filters.filters.price?.option;
+    });
+    assert.deepEqual(options([]), [undefined]);
+    assert.deepEqual(options(['divine']), ['divine']);
+    assert.deepEqual(options([pair, separate]), [pair, separate]);
+    assert.deepEqual(options([pair, 'divine']), [pair + '_divine']);
+    assert.deepEqual(options(['divine', 'exalted', 'chaos']), [pair + '_divine', separate]);
+    assert.deepEqual(options(['divine', separate]), ['divine', separate]);
+  }
+});
+
+test('open slots count hybrid headers once, include special affixes, and use the empty-mod Trade stats', async () => {
+  const hybrid = '{ Prefix Modifier "Hybrid" }\n20% increased Physical Damage\n+30 to Accuracy Rating';
+  const suffix = '{ Fractured Suffix Modifier "of Speed" }\n10% increased Attack Speed (fractured)';
+  for (const game of ['poe1','poe2']) {
+    const plan = await planPriceCheck(copy('Bows','Rare','Blood Song\nShort Bow','Item Level: 80',
+      hybrid + '\n' + suffix),game,1);
+    const open = plan.card.filters.filter(f => f.openAffix);
+    assert.deepEqual(open.map(f => f.value), [2,2]);
+    assert.ok(open.every(f => f.secondary && !f.picked));
+    const filters = [{ key: open[0].key, min: 1 }, { key: open[1].key, min: 0, max: 2 }];
+    assert.deepEqual(buildRequest(plan, selection(plan,{filters})).body.query.stats[0].filters, [
+      { id:'pseudo.pseudo_number_of_empty_prefix_mods', value:{min:1} },
+      { id:'pseudo.pseudo_number_of_empty_suffix_mods', value:{min:0,max:2} }
+    ]);
+    for (const min of [-1, 0.5, undefined]) assert.throws(() =>
+      buildRequest(plan, selection(plan,{filters:[{ key:open[0].key, min }]})), SelectionError);
+    const plain = await planPriceCheck(copy('Rings','Rare','Havoc Eye\nIron Ring','Item Level: 71','+22 to maximum Life'),game,1);
+    assert.equal(find(plain,'p-open-prefix').value, undefined);
+  }
+  const jewel = await planPriceCheck(copy('Jewels','Rare','Bitter Song\nRuby','Item Level: 80',suffix),'poe2',1);
+  assert.equal(find(jewel,'p-open-prefix').value,2);
+  assert.equal(find(jewel,'p-open-suffix').value,1);
+  const magic = await planPriceCheck(copy('Bows','Magic','Warmonger Bow of Speed','Item Level: 80',
+    '+1 Suffix Modifier allowed (implicit)',suffix),'poe2',1);
+  assert.equal(find(magic,'p-open-suffix').value,1);
+});
+
+test('Base item selects fractures and Bloodforged affixes or top magic tiers and keeps rarity when scope changes', async () => {
+  const rare = await planPriceCheck(copy('Bows','Rare','Stone Shot\nWarmonger Bow','Item Level: 83',
+    '{ Fractured Prefix Modifier "Flaring" (Tier: 5) }\nAdds 19 to 81 Physical Damage (fractured)\n' +
+    '{ Suffix Modifier "of Blood" }\nAlways Poison on Hit with Attacks\n' +
+    '{ Prefix Modifier "Merciless" (Tier: 1) }\n170% increased Physical Damage'),'poe2',1);
+  const filters = rare.card.filters.filter(f => baseItemPick(f, rare.card.rarity))
+    .map(f => ({key:f.key,...suggestedRange(f,10)}));
+  const query = buildRequest(rare,selection(rare,{baseItem:true, exactBase:true, filters})).body.query;
+  assert.equal(query.type, 'Warmonger Bow');
+  assert.equal(query.filters.type_filters.filters.rarity.option, 'rare');
+  assert.deepEqual(query.stats[0].filters.map(f => f.id),['fractured.stat_1940865751','explicit.stat_3954735777']);
+  for (const game of ['poe1','poe2']) {
+    const magic = await planPriceCheck(copy('Rings','Magic','Iron Ring of the Ice','Item Level: 80',
+      '{ Suffix Modifier "of the Ice" (Tier: 2) }\n+35% to Cold Resistance\n' +
+      '{ Prefix Modifier "Stout" (Tier: 3) }\n+20 to maximum Life'), game,1);
+    const chosen = magic.card.filters.filter(f => baseItemPick(f, magic.card.rarity));
+    assert.deepEqual(chosen.map(f => f.tier), [2]);
+    assert.ok(baseItemPick({...chosen[0],tier:1},'Magic'));
+    const byClass = buildRequest(magic,selection(magic,{baseItem:true,exactBase:false})).body.query;
+    assert.equal(byClass.type, undefined);
+    assert.equal(byClass.filters.type_filters.filters.category.option, 'accessory.ring');
+    assert.equal(byClass.filters.type_filters.filters.rarity.option, 'magic');
+    assert.equal(buildRequest(magic,selection(magic)).body.query.filters.type_filters.filters.rarity.option,'nonunique');
   }
 });

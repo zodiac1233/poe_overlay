@@ -69,6 +69,9 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
     const candidates = (byKey.get(keyOf(text)) ?? []).filter(f =>
       (!row.side || f.side === row.side[0]) && f.template === match.template);
     const named = row.affix ? candidates.filter(f => f.names.has(clean(row.affix!))) : [];
+    // A plain copy may identify a Bloodmark-only effect without an affix name.
+    const possible = row.affix ? named : candidates;
+    if (possible.length && possible.every(f => f.domain === 'bloodmark')) row.bloodforged = true;
     const preferred = named.filter(f => f.domain === domain);
     const primary = preferred.length ? preferred : named.length ? named : candidates.filter(f => f.domain === domain);
     // A plain copy can report the sum of a pure and a hybrid roll. Never

@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
-import { priceCurrencies, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
+import { groupedCurrencies, priceCurrencies, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
 import { POE1_TRADE_LEAGUES } from '../../shared/poe1Leagues.js';
 import { POE2_TRADE_LEAGUES } from '../../shared/poe2Leagues.js';
 import type { PricePlan } from './item.js';
@@ -58,7 +58,9 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
       field('map_filters', 'map_uberblighted', { option: 'false' });
     }
   }
-  if (/^(Rare|Magic|Normal)$/.test(card.rarity)) field('type_filters', 'rarity', { option: 'nonunique' });
+  if (/^(Rare|Magic|Normal)$/.test(card.rarity)) field('type_filters', 'rarity', {
+    option: selection.baseItem === true ? card.rarity.toLowerCase() : 'nonunique'
+  });
   if (card.unidentified && card.rarity === 'Unique') field('type_filters', 'rarity', { option: 'unique' });
   if (selection.includeCorrupted === false && /^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(card.rarity)) {
     field('misc_filters', 'corrupted', { option: 'false' });
@@ -68,6 +70,9 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
   if (selection.currency !== undefined) {
     if (!priceCurrencies.includes(selection.currency)) throw new SelectionError('Choose a supported price currency.');
     field('trade_filters', 'price', { option: selection.currency });
+  } else if (selection.currencies?.length === 2 && Array.isArray(selection.currencies) &&
+             groupedCurrencies(game, selection.currencies).length === 1) {
+    field('trade_filters', 'price', { option: game === 'poe2' ? 'exalted_divine' : 'chaos_divine' });
   }
 
   const used = new Set<string>();
@@ -85,6 +90,10 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
       if ((min ?? 0) < 0 || (max ?? 0) < 0) throw new SelectionError('Item properties cannot be negative.');
       field(target.group, target.property, readRange(min, max));
     } else {
+      if (target.id.startsWith('pseudo.pseudo_number_of_empty_') &&
+          ((min === undefined && max === undefined) || [min, max].some(n => n !== undefined && (!Number.isInteger(n) || n < 0)))) {
+        throw new SelectionError('Enter a whole number of open affixes.');
+      }
       let id = target.id;
       const value: Field = target.inverted
         ? readRange(max === undefined ? undefined : -max, min === undefined ? undefined : -min)

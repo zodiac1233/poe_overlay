@@ -48,6 +48,7 @@ export function conditions(item: PriceItem, search: PriceSelection, change: (key
 export function preview(item: PriceItem, search: PriceSelection, list: HTMLElement, automatic = false) {
   const scope = search.exactBase ? item.base : item.itemClass;
   const block = showMessage('Ready to search', [scope, search.league, search.currency].filter(Boolean).join(' · '));
+  block.classList.add('search-preview');
   const count = search.filters.length;
   if (count) block.append(list);
   const intro = count ? 'Click a filter to edit it.' : 'No property or modifier requirements.';
@@ -184,6 +185,8 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
 // Only actual listings count towards the search total.
 function comparisonCard(row: PriceRow, item: PriceItem) {
   const card = element('details', '', 'offer ' + row.kind);
+  const corrupted = row.flags?.includes('Corrupted');
+  if (corrupted) card.classList.add('corrupted');
   const summary = element('summary');
   const priceLine = element('div', '', 'price-line');
   priceLine.append(element('b', asking(row)));
@@ -196,6 +199,7 @@ function comparisonCard(row: PriceRow, item: PriceItem) {
     priceLine.append(age);
   }
   const subtitle = [
+    corrupted ? 'Corrupted' : '',
     row.base !== row.title ? row.base : '',
     row.kind === 'listing' && row.stock ? 'Stack of ' + row.stock : '',
     row.kind === 'listing' ? row.seller : 'You sold this item'

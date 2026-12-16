@@ -73,7 +73,10 @@ export function gearPanel(gear: PriceGear | undefined, game: PriceContext['game'
   const { capacity, sockets, original, notes, choices } = gear;
   const changed = gear.quality20 || gear.runes.some((v, i) => v !== original[i]);
   const filled = gear.runes.filter(Boolean);
-  const art = gear.runes.map((name, i) => !gear.uncertain?.[i] ? choices.find(c => c.name === name) : undefined);
+  const art = gear.runes.map((name, i) => {
+    const choice = choices.find(c => c.name === name);
+    return choice && gear.uncertain?.[i] ? { ...choice, estimated: true } : choice;
+  });
   const summary = !capacity ? 'No augment sockets' : filled.length + '/' + capacity;
   const icons = runeIcons(art.filter((_, i) => gear.runes[i]), filled.length ? 'Unknown augment' : 'Choose runes');
   runes.querySelector('.rune-art')?.remove();

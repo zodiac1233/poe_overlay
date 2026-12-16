@@ -141,8 +141,11 @@ async function main() {
       }
       if (mode === 'batch' && opts.method === 'GET') {
         const currency = calls.at(-2).body.query.filters.trade_filters.filters.price.option;
-        const entry = sale(['divine','exalted','chaos','regal'].indexOf(currency),game);
-        return Response.json({result:[{...entry,id:currency}]});
+        const result = currency.split('_').map(id => ({
+          ...sale(['divine','exalted','chaos','regal'].indexOf(id), game), id
+        }));
+        if (currency === 'chaos') result[0].item.corrupted = true;
+        return Response.json({result});
       }
       if (mode === 'blocked') return new Response('', {status: 429, headers: {'Retry-After':'2'}});
       if (mode === 'slow') return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(Error())));
@@ -252,13 +255,60 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelectorAll('#rows .source').length"),0);
   assert.equal(await js("document.querySelectorAll('#rows [data-source=fractured], #rows [data-source=crafted]').length"),2);
   await shot('price-compact',1536,960);
+  const layout = () => js(`(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    return { padding: rect('#results').bottom - rect('.search-preview > :last-child').bottom,
+      editor: rect('#rows').height, stacked: innerHeight >= 680 };
+  })()`);
+  const original = await layout();
+  await js(`(() => {
+    const total = document.querySelector('[data-key=p-dps] input[type=number]');
+    total.value = '299';
+    total.dispatchEvent(new Event('input'));
+  })()`);
+  await click('#baseItem');
+  assert.equal(await js("document.querySelector('#range').value"), '2');
+  assert.equal(await js("document.querySelector('#base').value"), 'base');
+  assert.equal(await js("document.querySelector('#baseItem').getAttribute('aria-pressed')"), 'true');
+  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 1);
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Adds 16 to 23 Fire Damage/);
+  if (original.stacked) {
+    const compact = await layout();
+    assert.ok(compact.padding >= 6 && compact.padding < 20, JSON.stringify(compact));
+    assert.ok(compact.editor > original.editor, 'removing a condition gives its space to the filters');
+  }
+  await change('#base', 'category');
+  assert.equal(await js("document.querySelector('#baseItem').getAttribute('aria-pressed')"), 'true');
+  await click('#baseItem');
+  assert.equal(await js("document.querySelector('#range').value"), '10');
+  assert.equal(await js("document.querySelector('#base').value"), 'category');
+  assert.equal(await js("document.querySelector('[data-key=p-dps] input[type=number]').value"), '299');
+  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 2);
+  await click('.more-toggle');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#rows [data-key^=p-open] b'), b=>b.textContent)"), ['2','2']);
+  await click('[data-key=p-open-prefix] input');
+  await click('.more-toggle');
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Open prefixes≥ 2/);
+  await close();
+  await show('poe2',bow.replace('Sockets: S','Sockets: S S')
+    .replace('{ Prefix Modifier', 'Adds 2 to 60 Lightning Damage (rune)\n--------\n{ Prefix Modifier'), itemPoint);
+  await click('#runes');
+  await checkArt('#slots', ['Greater Storm Rune (estimated)', 'Greater Storm Rune (estimated)']);
+  await checkArt('#runes', ['2× Greater Storm Rune (estimated)']);
+  assert.equal(await js(`document.querySelectorAll('#slots .estimated img[src$="greater_storm_rune.webp"]').length`),2);
+  await shot('price-storm',1536,960);
   await close();
   await show('poe2',bow,itemPoint);
   const visible = key => js("!!document.querySelector('[data-key=p-" + key + "]')?.offsetHeight");
   assert.equal(await visible('ilvl'), true);
   assert.equal(await visible('rune_sockets'), false);
   assert.equal(await js("document.querySelector('#rows [data-key=p-ilvl]')"), null);
-  assert.equal(await js("document.querySelector('#levelFilter input[type=number]').value"),'83');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#levelFilter input[type=number]'), e=>e.value)"),['','']);
+  assert.equal(await js("document.querySelector('#state').checked"),true);
+  await js("document.querySelectorAll('#levelFilter input[type=number]').forEach((el,i)=>{ el.value=i?'85':'76';el.dispatchEvent(new Event('input')) })");
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Item level.*76.*85/);
+  await js("document.querySelectorAll('#levelFilter input[type=number]').forEach(el=>{el.value='';el.dispatchEvent(new Event('input'))})");
+  assert.equal(await js("document.querySelector('#levelFilter input').checked"),false);
   await click('[data-key=p-ilvl] input');
   assert.equal(await visible('ilvl'), true);
   await click('[data-key=p-ilvl] input');
@@ -376,7 +426,8 @@ Adds 16 to 23 Fire Damage (fractured)
   // A failed HTTP search must wait for a user change, never loop.
   mode = 'blocked';
   await click('[data-currency=""]');
-  await click('[data-currency=regal]');
+  await click('#state');
+  await click('[data-currency=exalted]');
   await see("document.getElementById('results').textContent.includes('limited searches')");
   assert.equal(calls.length,5);
   await wait(2150);
@@ -468,7 +519,7 @@ Adds 16 to 23 Fire Damage (fractured)
     await click('#preferences'); await change('#league','Standard'); await click('#savePrefs');
     await see("document.querySelectorAll('.exchange td').length === 6");
     assert.equal(calls.length, start, 'league and quantity edits never initiate an unsolicited search');
-    await js("for(const unit of ['divine','chaos','regal']) document.querySelector('[data-currency='+unit+']').click()");
+    await js("for(const unit of ['divine','chaos']) document.querySelector('[data-currency='+unit+']').click()");
     await see("document.querySelector('#unitQuote').textContent.includes('2.5 C')");
     assert.match(await js("document.querySelector('#unitQuote').textContent"),/1 Ex.*0\.0313 Div/);
     await offered();
@@ -508,10 +559,12 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.deepEqual(await table('.offer[open]'),cells);
   await close();
   settings.clear();
+  settings.set('priceCheck', {poe2:{currencies:['divine','exalted','chaos','regal']}});
   mode = 'batch';
   const start = calls.length;
   await show('poe2',bow,itemPoint);
-  assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),4);
+  assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),3);
+  assert.equal(await js("document.querySelector('[data-currency=regal]')"),null);
   assert.equal(await js("document.querySelector('#compare').value"),'chaos');
   await click('#pickSettings');
   await see("!!document.querySelector('.pick-config[open]')");
@@ -537,12 +590,12 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('.tier-picker[open] .primary');
   await see("!document.querySelector('.tier-picker')");
   assert.equal(await js(cell + ".querySelector('input:last-child').value"), '258');
-  await click('#state');
   await click('#search');
-  await until(() => calls.length === start+8, 'complete all four searches', 12000);
-  await see("document.querySelectorAll('.offer').length===4");
+  await until(() => calls.length === start+4, 'complete two searches for three currencies', 12000);
+  await see("document.querySelectorAll('.offer').length===3");
+  await see("document.querySelector('.offer.corrupted small')?.textContent.includes('Corrupted')");
   const posts = calls.slice(start).filter(c=>c.body);
-  assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['divine','exalted','chaos','regal']);
+  assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['exalted_divine','chaos']);
   assert.ok(posts.every(c=>!c.body.query.filters.misc_filters?.filters.corrupted));
   assert.ok(posts.every((c,i)=>!i || c.time-posts[i-1].time>=1480));
   await see("document.querySelector('.offer').textContent.includes('70 Exalted')");
@@ -554,7 +607,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('.pick-config .dialog-footer button');
   assert.equal(await js(cell + ".classList.contains('on')"),false);
   await close();
-  // Toggle off one of four currencies. The second request hits a
+  // Toggle off one of three currencies. The second request hits a
   // rate limit, leaving the first page usable without a third request.
   mode = 'jewel';
   const beforeJewel = calls.length;
@@ -576,7 +629,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await wait(2150);
   assert.equal(calls.length,beforeJewel+3);
   await close();
-  assert.deepEqual(settings.get('priceCheck').poe2.currencies,['exalted','chaos','regal']);
+  assert.deepEqual(settings.get('priceCheck').poe2.currencies,['exalted','chaos']);
   assert.equal(traffic,0);
   assert.deepEqual(errors,[]);
   console.log('PASS projection, defaults, search on open, coalesced edits, cooldowns, cancellation, sorting and hover in both games');

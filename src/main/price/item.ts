@@ -50,6 +50,7 @@ interface Line {
   label: string;
   source: ModSource;
   side?: PriceFilter['side'];
+  bloodforged?: boolean;
   affix?: string;
   tier?: number;
   rank?: number;
@@ -78,6 +79,7 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string): L
         const side = line.match(/\b(prefix|suffix)\b/i)?.[1].toLowerCase();
         info = {
           block: ++blockId,
+          bloodforged: /\b(?:Bloodforged|Bloodmark)\b/i.test(line) || undefined,
           source: (kind?.toLowerCase() as ModSource) || 'explicit',
           side: side === 'prefix' ? 'Prefix' : side === 'suffix' ? 'Suffix' : undefined,
           affix: line.match(/["“]([^"”]+)["”]/)?.[1],
@@ -121,6 +123,31 @@ function recoverTiers(lines: Line[], sections: ModifierData[]) {
       line.tier = candidates.values().next().value;
       line.inferred = true;
     }
+  }
+}
+
+// Count headers before grouping by Trade stat. A hybrid has several lines
+// but only one header. Plain copies can merge mods, so leave those unknown.
+function addOpenAffixes(plan: PricePlan, mods: Line[]) {
+  const { card, category, targets } = plan;
+  if (!/^(Rare|Magic)$/.test(card.rarity) || !category ||
+      !/^(weapon\.|armour\.|accessory\.|jewel\b|map\.tablet$|sanctum\.relic$)/.test(category)) return;
+  const affixes = mods.filter(m => !['implicit', 'enchant', 'rune'].includes(m.source));
+  const known = !card.unidentified && affixes.length > 0 && affixes.every(m => m.side);
+  const limit = card.rarity === 'Magic' ? 1 : /^(jewel|map\.tablet|sanctum\.relic)/.test(category) ? 2 : 3;
+  const adjustments = mods.filter(m => /Modifiers? allowed$/i.test(m.label))
+    .map(m => parseRoll(m.label).label.match(/^([+-]\d+) (Prefix|Suffix) Modifiers? allowed$/i));
+  for (const side of ['prefix', 'suffix'] as const) {
+    const key = 'p-open-' + side;
+    const used = new Set(affixes.filter(m => m.side?.toLowerCase() === side).map(m => m.block)).size;
+    let capacity = limit;
+    for (const adjust of adjustments) {
+      if (adjust?.[2].toLowerCase() === side) capacity += Number(adjust[1]);
+    }
+    const label = side === 'prefix' ? 'Open prefixes' : 'Open suffixes';
+    card.filters.push({ key, label, source: 'property', secondary: true, openAffix: side,
+      value: known && capacity >= used ? capacity - used : undefined, fixed: true });
+    targets.set(key, { id: 'pseudo.pseudo_number_of_empty_' + side + '_mods', inverted: false, template: label });
   }
 }
 
@@ -286,6 +313,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       mods.unshift(...additional);
     }
   }
+  addOpenAffixes(plan, mods);
   const matches = new Map<string, PriceFilter>();
   let totalRes = 0, resLines = 0;
   const scope = { category: category ?? (damage ? 'weapon.unknown' : undefined), itemClass, name, base, unique };
@@ -321,6 +349,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     }
     const key = 'm-' + card.filters.length;
     const row: PriceFilter = { ...mod, label: roll.label, key };
+    if (poe2 && mod.affix?.toLowerCase() === 'of blood') row.bloodforged = true;
     if (poe2 && mod.source === 'rune') row.runeArt = card.gear ? runeArtForLine(roll.label, card.gear) : [];
     if (!match) {
       row.unavailable = 'No reliable trade match. This line is excluded from searches.';
@@ -341,6 +370,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
           const prior = targets.get(existing.key);
           const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
           mergeTiers(existing, row, sign);
+          if (row.bloodforged) existing.bloodforged = true;
           if (prior && 'pair' in prior && prior.pair) {
             prior.pair = match.pair ? [prior.pair[0] + sign * match.pair[0], prior.pair[1] + sign * match.pair[1]] : undefined;
           }
@@ -379,6 +409,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       const count = row.original ?? row.value ?? 0;
       row.hiddenSocketCount = !card.corrupted && count <= normalSockets(itemClass, poe2);
     }
+    if (row.key === 'p-ilvl' && !unique) row.itemLevelRange = true;
     if (row.key === 'p-ilvl' || (row.key === 'p-quality' && (row.value ?? 0) < 21) ||
         (row.key === 'p-pdps' && !rolls?.physical) || (row.key === 'p-edps' && !rolls?.elemental)) {
       row.secondary = true;

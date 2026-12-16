@@ -2,14 +2,14 @@ import type { LocalRates, PriceCurrency, PriceItem } from '../../shared/price';
 import { money, quoteUnits, rateHint, units, values, type Estimate } from './comparison';
 import { element } from './filters';
 
-const names = { exalted: 'Exalted', chaos: 'Chaos', divine: 'Divine', regal: 'Regal' };
+const names = { exalted: 'Exalted', chaos: 'Chaos', divine: 'Divine' };
 
 function valueText(quote: Estimate) {
   return quote.amount === undefined ? 'N/A' : money(quote.amount);
 }
 
 export function unitQuote(root: HTMLElement, selected: PriceCurrency, rates?: LocalRates) {
-  const unit = selected === 'regal' ? 'Reg' : units[selected];
+  const unit = units[selected];
   root.replaceChildren(element('b', '1 ' + unit));
   root.title = 'Exchange value of one ' + names[selected] + ' Orb';
   if (!rates) {

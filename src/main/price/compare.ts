@@ -13,7 +13,8 @@ function statLabel(template: string) {
 export function compareListings(plan: PricePlan, filters: PriceSelection['filters'], rows: PriceListing[]) {
   const { card, game, category, targets } = plan;
   const keys = new Set(filters.map(f => f.key));
-  const selected = card.filters.filter(f => keys.has(f.key))
+  // Listing lines alone cannot distinguish a hybrid from two separate affixes.
+  const selected = card.filters.filter(f => keys.has(f.key) && !f.openAffix)
     .sort((a, b) => Number(a.source === 'property') - Number(b.source === 'property'));
   if (!selected.length) return rows;
   const catalog = selected.some(f => f.source !== 'property') ? priceCatalog(game) : undefined;

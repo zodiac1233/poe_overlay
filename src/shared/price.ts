@@ -1,8 +1,17 @@
 import type { OverlayVersion } from '../types/overlayVersion.js';
 
 export type ListingStatus = 'securable' | 'available' | 'online' | 'any';
-export const priceCurrencies = ['divine', 'exalted', 'chaos', 'regal'] as const;
+export const priceCurrencies = ['divine', 'exalted', 'chaos'] as const;
 export type PriceCurrency = typeof priceCurrencies[number];
+// Keep saved switches and local exchange rates in individual currencies.
+// Only combine the pair supported by this game's listing search.
+export function groupedCurrencies(game: OverlayVersion, units: PriceCurrency[] = []): PriceCurrency[][] {
+  const other = game === 'poe2' ? 'exalted' : 'chaos';
+  if (!units.length) return [[]];
+  if (!units.includes('divine') || !units.includes(other)) return units.map(unit => [unit]);
+  return [['divine', other], ...units.filter(u => u !== 'divine' && u !== other).map(u => [u])];
+}
+
 export const comparisonUnits = ['chaos', 'exalted', 'divine'] as const;
 export type ComparisonUnit = typeof comparisonUnits[number];
 export type PriceRate = { value: number; time: number; daily?: boolean };
@@ -69,6 +78,9 @@ export type PriceFilter = {
   inferred?: boolean;
   picked?: boolean;
   secondary?: boolean;
+  itemLevelRange?: boolean;
+  openAffix?: 'prefix' | 'suffix';
+  bloodforged?: boolean;
   unavailable?: string;
 };
 
@@ -123,6 +135,7 @@ export interface PriceSelection {
   status: ListingStatus;
   signedInMode: boolean;
   exactBase: boolean;
+  baseItem?: boolean;
   currency?: PriceCurrency;
   currencies?: PriceCurrency[];
   includeCorrupted: boolean;
@@ -216,4 +229,11 @@ export function selectedByRule(row: PriceFilter, rules?: PickRules) {
     const threshold = rules.thresholds[id];
     return threshold === 0 || (tier !== undefined && tier <= threshold);
   });
+}
+
+export function baseItemPick(filter: PriceFilter, rarity: string) {
+  if (filter.unavailable) return false;
+  if (rarity === 'Rare') return filter.source === 'fractured' || !!filter.bloodforged;
+  if (rarity !== 'Magic' || !['explicit', 'fractured', 'desecrated'].includes(filter.source)) return false;
+  return (filter.contributors ?? [filter]).every(part => part.tier === 1 || part.tier === 2);
 }

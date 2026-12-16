@@ -1,5 +1,5 @@
 import { configurePick } from './pickers';
-import { selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
+import { baseItemPick, groupedCurrencies, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
   type PriceContext, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
 import { HOUR_MS } from '../../shared/historyPrices';
 import { drawFilters, type FilterRow } from './filters';
@@ -13,6 +13,8 @@ const select = (id: string) => get(id) as HTMLSelectElement;
 const button = (id: string) => get(id) as HTMLButtonElement;
 const input = (id: string) => get(id) as HTMLInputElement;
 const base = select('base');
+const baseItem = button('baseItem');
+let beforeBase: { scope: string; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
 const status = select('status');
 let currency = '';
 let wake: (() => void) | undefined;
@@ -47,7 +49,7 @@ let manualFilters = false;
 
 function save() {
   const prefs: PricePreferences = {
-    signedInMode: signed.checked, tolerance: Number(range.value), searchOnOpen: context.searchOnOpen,
+    signedInMode: signed.checked, tolerance: Number(beforeBase?.tolerance ?? range.value), searchOnOpen: context.searchOnOpen,
     editDelay: context.editDelay, quality20: context.quality20, defaults: context.defaults,
     detailedMods: context.detailedMods, pickRules: context.pickRules,
     currencies: context.currencies, tradeOrder: !compare.value,
@@ -170,13 +172,13 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
     const id = option.dataset.currency;
     option.setAttribute('aria-pressed', String(id ? currencies.some(c => c === id) : !currencies.length));
   }
-  open.title = currencies.length > 1 ? 'Open one unrestricted search on Trade' : 'Open this search on Trade';
+  open.title = groupedCurrencies(context.game, currencies).length > 1 ? 'Open one unrestricted search on Trade' : 'Open this search on Trade';
   exchange();
   help.classList.toggle('error', !!invalid);
   if (invalid) help.textContent = invalid;
   const next = invalid ? undefined : {
     revision: item.revision, league: context.league, status: status.value as ListingStatus,
-    exactBase: base.value === 'base', includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
+    baseItem: !!beforeBase, exactBase: base.value === 'base', includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
     currencies, currency: priceCurrencies.find(c => c === currency), signedInMode: signed.checked, filters
   };
   if (current && next && JSON.stringify(current) === JSON.stringify(next)) {
@@ -213,9 +215,13 @@ function pickRules() {
   return item?.pickCategory && item.pickOptions?.length ? context.pickRules?.[item.pickCategory] : undefined;
 }
 
+function picked(row: FilterRow) {
+  return beforeBase ? baseItemPick(row.filter, context.item!.rarity) : selectedByRule(row.filter, pickRules());
+}
+
 function suggest(reset: boolean) {
   if (reset) manualFilters = false;
-  for (const row of rows) row.suggest(Number(range.value), reset, selectedByRule(row.filter, pickRules()));
+  for (const row of rows) row.suggest(Number(range.value), reset, picked(row));
   refresh();
 }
 
@@ -233,18 +239,19 @@ function loadingItem(state: boolean) {
   updateButtons();
 }
 
-function draw(newItem: boolean) {
-  const old = new Map(rows.map(row => [row.identity, row]));
+function draw(newItem: boolean, previousRows = rows) {
+  const old = new Map(previousRows.map(row => [row.identity, row]));
   const root = get('rows');
   if (newItem) root.classList.remove('more-properties');
   const position = root.scrollTop;
   gearPanel(context.item?.gear, context.game, edit => void project(edit), newItem);
   rows = drawFilters(root, context.item!.filters, () => { manualFilters = true; refresh(); });
   const item = context.item!;
-  button('pickSettings').disabled = !item.pickOptions?.length;
+  button('pickSettings').disabled = !!beforeBase || !item.pickOptions?.length;
+  baseItem.setAttribute('aria-pressed', String(!!beforeBase));
   get('columns').classList.toggle('currency-item', !!item.stackSize);
   for (const row of rows) {
-    row.suggest(Number(range.value), true, selectedByRule(row.filter, pickRules()));
+    row.suggest(Number(range.value), true, picked(row));
     if (!newItem) {
       const previous = old.get(row.identity);
       if (previous) row.restore(previous, manualFilters);
@@ -275,6 +282,8 @@ async function project(edit: GearEdit) {
 }
 
 function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
+  if (beforeBase) range.value = beforeBase.tolerance;
+  beforeBase = undefined;
   context.item = item;
   current = undefined;
   result = undefined;
@@ -297,13 +306,18 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   ].filter(Boolean).join(' · ');
   get('subtitle').textContent = get('subtitle').title = description;
   get('name').title = get('name').textContent || '';
+  baseItem.hidden = !item.base || !/^(Rare|Magic|Normal)$/.test(item.rarity);
+  baseItem.title = 'Match the base and ' + item.rarity.toLowerCase() + ' rarity' +
+    (item.rarity === 'Magic' ? ' with tier 1 and 2 modifiers' : item.rarity === 'Rare'
+      ? ' with fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') + ' modifiers' : '') +
+    '. You can still switch to the whole class. Toggle off to restore your previous filters.';
   base.replaceChildren();
   if (item.canRelaxBase || !item.base) base.add(new Option('All ' + item.itemClass, 'category'));
   if (item.base) base.add(new Option(item.base, 'base'));
   if (item.base && (item.unidentified || item.rarity !== 'Rare')) base.value = 'base';
   base.disabled = base.length < 2;
   get('stateBox').hidden = !/^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(item.rarity);
-  includeCorrupted.checked = item.corrupted || item.sanctified;
+  includeCorrupted.checked = true;
   base.title = (item.base || item.itemClass) + (base.disabled ? '' : ' · Choose exact base or item class');
   draw(true);
 }
@@ -394,12 +408,12 @@ async function run(inBrowser = false, reason?: Intent) {
       if (order === generation && message) showMessage('Could not open Trade', message);
     } else {
       const selection = current;
-      const queue = selection.currencies?.length ? selection.currencies : [undefined];
+      const queue = groupedCurrencies(context.game, selection.currencies);
       const seen = new Set<string>();
       let combined: PriceResponse | undefined;
       batchRates = undefined;
-      for (const [i, unit] of queue.entries()) {
-        const request = { ...selection, currency: unit };
+      for (const [i, currencies] of queue.entries()) {
+        const request = { ...selection, currencies, currency: currencies.length === 1 ? currencies[0] : undefined };
         let response: PriceResponse;
         // Market checks the cache first. Only a deferred response means that
         // no HTTP request ran. Never retry a server failure or a 429 here.
@@ -421,7 +435,7 @@ async function run(inBrowser = false, reason?: Intent) {
             return;
           }
           if (!i && queue.length === 1) break;
-          help.textContent = 'Trade cooldown · ' + i + ' of ' + queue.length + ' currencies checked';
+          help.textContent = 'Trade cooldown · ' + i + ' of ' + queue.length + ' searches complete';
           await waitForBudget(retryAt);
         } while (true);
         if (response.loginRequired) showLoginState(false);
@@ -444,7 +458,7 @@ async function run(inBrowser = false, reason?: Intent) {
           cached: (combined?.cached ?? true) && response.cached,
           total: (combined?.total ?? 0) + response.total,
           inexact: !!combined?.inexact || response.inexact,
-          progress: i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' currencies checked' : undefined
+          progress: i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined
         };
         result = combined;
         results();
@@ -524,6 +538,22 @@ async function start() {
       save();
       suggest(true);
     });
+  };
+  baseItem.onclick = () => {
+    if (beforeBase) {
+      const saved = beforeBase;
+      beforeBase = undefined;
+      range.value = saved.tolerance;
+      base.value = saved.scope;
+      manualFilters = saved.manual;
+      draw(false, saved.rows);
+    } else {
+      beforeBase = { scope: base.value, rows, manual: manualFilters, tolerance: range.value };
+      range.value = String(Math.min(2, Number(range.value)));
+      manualFilters = false;
+      base.value = 'base';
+      draw(false, []);
+    }
   };
   button('pick').onclick = () => suggest(true);
   button('clear').onclick = () => {
