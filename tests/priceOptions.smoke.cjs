@@ -1,0 +1,584 @@
+// Offline integration of Price settings, projections, the automatic scheduler,
+// converted listings and item hover. Nothing is read from an installed profile.
+const { app, BrowserWindow, screen, session, protocol } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { setTimeout: wait } = require('node:timers/promises');
+const dir = fs.mkdtempSync(join(tmpdir(), 'xilehud-options-'));
+const resources = process.env.XILEHUD_TEST_RESOURCES;
+if (resources) {
+  Object.defineProperty(process, 'resourcesPath', { value: resources });
+  Object.defineProperty(app, 'isPackaged', { value: true });
+}
+app.setPath('userData', dir);
+app.on('window-all-closed', () => {});
+app.on('quit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
+
+const bow = `Item Class: Bows
+Rarity: Rare
+Dusk Flight
+Warmonger Bow
+--------
+Physical Damage: 150-330 (augmented)
+Critical Hit Chance: 7.50% (augmented)
+Attacks per Second: 1.40 (augmented)
+--------
+Requires: Level 78, 163 Dex
+--------
+Sockets: S
+--------
+Item Level: 83
+--------
+{ Prefix Modifier "Vicious" (Tier: 5) }
+100(95-109)% increased Physical Damage
+{ Suffix Modifier "of the Sniper" (Tier: 1) }
++4(4-4) to Level of all Projectile Skills
+{ Prefix Modifier "Flaring" (Tier: 1) }
+Adds 19(18-26) to 81(75-82) Physical Damage
+{ Suffix Modifier "of Ruin" (Tier: 2) }
+50(49-56)% increased Critical Hit Chance
+{ Suffix Modifier "of Skill" (Tier: 2) }
+17(15-17)% increased Attack Speed`;
+const cuirass = `Item Class: Body Armours
+Rarity: Rare
+Havoc Mantle
+Saintly Chainmail
+--------
+Quality: +10% (augmented)
+Armour: 550 (augmented)
+Energy Shield: 220 (augmented)
+--------
+Sockets: B-B-R-R-B-R
+--------
+Item Level: 85
+--------
+{ Prefix Modifier "Vigorous" (Tier: 2) }
++122(120-129) to maximum Life
+{ Suffix Modifier "of the Volcano" (Tier: 2) }
++43(42-45)% to Fire Resistance
+{ Suffix Modifier "of the Ice" (Tier: 3) }
++39(36-41)% to Cold Resistance
+{ Suffix Modifier "of the Cloud" (Tier: 1) }
++47(46-48)% to Lightning Resistance`;
+
+const prop = (name, value) => ({ name, values: [[String(value), 1]] });
+const mod = (description, tier) => ({ description, mods: [{tier}] });
+const sale = (i, game) => {
+  const prices = [['divine', 3], ['exalted', 70], ['chaos', 245], ['regal', 900], ['divine', 4], ['chaos', 320]];
+  const [currency, amount] = prices[i];
+  return { listing: {
+    indexed: new Date(Date.now() - (7 + i * 31) * 60e3).toISOString(), price: { currency, amount },
+    account: { name: ['Firefly', 'Tempest', 'Hollow', 'Evermore', 'Dewfall', 'Tundra'][i] }
+  }, item: game === 'poe2' ? {
+    name: ['Doom Flight', 'Storm String', 'Dread Branch', 'Fate Shot', 'Gale Wing', 'Viper Reach'][i],
+    baseType: 'Warmonger Bow', rarity: 'Rare', ilvl: 82 + i % 4, sockets: [{group:0},{group:0}],
+    requirements: [prop('Level', 78), prop('Dex', 163)],
+    properties: [prop('Quality','+20%'), prop('Physical Damage', (178 + i * 6) + '-' + (456 + i * 9)),
+      prop('Critical Hit Chance', '8.10%'), prop('Attacks per Second','1.44')],
+    socketedItems: [{socket:0, typeLine:'Greater Iron Rune'}, {socket:1, baseType:'Greater Iron Rune'}],
+    runeMods: ['36% increased Physical Damage'],
+    explicitMods: [mod('Adds 24 to 74 Physical Damage', 'P2'), mod('+4 to Level of all Projectile Skills', 'S1'),
+      mod('122% increased Physical Damage', 'P4'), mod('62% increased Critical Hit Chance', 'S1'),
+      mod('20% increased Attack Speed', 'S1')]
+  } : {
+    name: ['Havoc Carapace', 'Rune Coat', 'Grim Shell', 'Dusk Shelter', 'Storm Suit', 'Loath Mantle'][i],
+    baseType: 'Saintly Chainmail', rarity: 'Rare', ilvl: 84, sockets: Array(6).fill({group:0}),
+    properties: [prop('Quality', '+20%'),prop('Armour', 734 + i * 17), prop('Energy Shield', 214 + i * 5)],
+    requirements: [prop('Level', 70), prop('Str', 99), prop('Int', 115)],
+    explicitMods: [mod('+42% to Fire Resistance','S2'), mod('+131 to maximum Life','P1'),
+      mod('+41% to Cold Resistance','S3'),mod('87% increased Armour and Energy Shield','P3'),mod('+47% to Lightning Resistance','S1')]
+  }};
+};
+
+async function until(fn, what, timeout = 6000) {
+  const finish = Date.now() + timeout;
+  do {
+    if (await fn()) return;
+    await wait(20);
+  } while (Date.now() < finish);
+  throw Error('Timed out waiting for ' + what);
+}
+async function main() {
+  const root = resources ? join(process.resourcesPath, 'app.asar') : join(__dirname, '..');
+  const { PriceWindow } = require(join(root, 'dist/main/price/priceWindow.js'));
+  const { createBundledImageResolver } = require(join(root, 'dist/main/services/imageResolver.js'));
+  const resolveImage = createBundledImageResolver(() => '', () => 'poe2');
+  const localFetch = session.defaultSession.fetch.bind(session.defaultSession);
+  protocol.handle('local-image', request => {
+    const path = new URL(request.url).pathname;
+    assert.match(path, /^\/augments\/[a-z0-9_-]+\.webp$/);
+    const url = resolveImage(path);
+    assert.ok(url?.startsWith('file:'));
+    return localFetch(url);
+  });
+  let calls = [], traffic = 0, reads = [], mode = 'ok', game;
+  const errors = [];
+  app.on('browser-window-created', (_, w) => {
+    w.webContents.on('console-message', (_, level, message) => {
+      if (level >= 3) errors.push(message);
+    });
+    w.webContents.on('render-process-gone', (_, details) => {
+      console.error('Price renderer exited unexpectedly', details);
+      app.exit(1);
+    });
+  });
+  for (const client of [session.defaultSession, session.fromPartition('xilehud-price-guest')]) {
+    client.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']}, (_,cb) => { traffic++; cb({ cancel: true }); });
+    client.fetch = async (url, opts) => {
+      calls.push({url, time: Date.now(), body: opts.body && JSON.parse(opts.body), signal: opts.signal});
+      if (mode === 'jewel' && opts.method === 'GET') {
+        mode = 'blocked';
+        const line = (description, hash, tier) => ({...mod(description,tier), hash});
+        return Response.json({result:[{ id:'ruby', listing:{price:{amount:1,currency:'exalted'}},
+          item:{name:'Chimeric Glisten', baseType:'Ruby', ilvl:34, rarity:'Rare', explicitMods:[
+            line('10% increased Damage with Swords','83050999','P1'),
+            line('12% increased Thorns damage','other','P1'),
+            line('17% increased Flammability Magnitude','explicit.stat_2968503605|0','S1'),
+            line('22% increased Stun Buildup with Maces','stun','S1')
+          ]}}]});
+      }
+      if (mode === 'batch' && opts.method === 'GET') {
+        const currency = calls.at(-2).body.query.filters.trade_filters.filters.price.option;
+        const entry = sale(['divine','exalted','chaos','regal'].indexOf(currency),game);
+        return Response.json({result:[{...entry,id:currency}]});
+      }
+      if (mode === 'blocked') return new Response('', {status: 429, headers: {'Retry-After':'2'}});
+      if (mode === 'slow') return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(Error())));
+      if (opts.method === 'POST') return Response.json({id:'mock1', total: 6, result: ['a','b','c','d','e','f']});
+      const headers = mode === 'paced' ? {'X-Rate-Limit-Rules':'ip,account', 'X-Rate-Limit-Account':'2:3:7',
+        'X-Rate-Limit-Account-State':'2:3:0'} : {};
+      return Response.json({result: Array.from({length:6}, (_,i) => {
+        const entry = sale(i,game);
+        if (mode === 'boots') entry.item = {
+          name:'Wake of Destruction', baseType:'Secured Leggings', rarity:'Unique', ilvl:79,
+          properties:[prop('Armour',69),prop('Energy Shield',25)],
+          explicitMods:['10% increased Movement Speed','40% increased Armour and Energy Shield',
+            'Adds 1 to 49 Lightning damage to Attacks','Drop Shocked Ground while moving, lasting 8 seconds']
+        };
+        return entry;
+      })}, {headers});
+    };
+  }
+  const settings = new Map([['priceCheck', {poe1:{currencies:[]},poe2:{currencies:[],tradeOrder:true}}]]);
+  let resumeQuote;
+  const prices = { read: async (g, league, query, online) => {
+    reads.push({g,league,online});
+    const h = query[0][1][0];
+    if (league === 'Hardcore') {
+      await new Promise(resolve => { resumeQuote = resolve; });
+      return { prices:{chaos:{[h]:1/120},exalted:{[h]:1/24}} };
+    }
+    return { prices:{chaos:{[h]:1/80},exalted:{[h]:1/32}} };
+  }};
+  const pw = new PriceWindow();
+  const win = () => BrowserWindow.getAllWindows()[0];
+  const js = code => win().webContents.executeJavaScript(code).catch(err => { console.error('Failed',code); throw err; });
+  const click = sel => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const change = (sel, value) => js(`(() => { const ctrl = document.querySelector(${JSON.stringify(sel)});
+    ctrl.value = ${JSON.stringify(value)}; ctrl.dispatchEvent(new Event('change')); })()`);
+  const see = (code, desc) => until(() => js(code), desc || code);
+  const shot = async (name, width = 1280, height = 720) => {
+    if (!process.env.PRICE_CAPTURE) return;
+    win().setResizable(true);
+    if (win().getSize().join() !== [width,height].join()) win().setSize(width,height);
+    await wait(110);
+    const {rect,wide} = await js(`(() => {
+      const panel = document.getElementById('panel');
+      const { x,y,width,height } = panel.getBoundingClientRect();
+      const wide = Array.from(document.querySelectorAll('button,.row,#panel,#scope,.gear-line,#columns,.offer,.socket,.price-line,.stat-table,footer'))
+        .filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className || e.id);
+      return {rect: { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) }, wide};
+    })()`);
+    const view = await win().capturePage();
+    fs.writeFileSync(join(process.env.PRICE_CAPTURE,name+'.png'),view.toPNG());
+    const crop = await win().capturePage(rect);
+    fs.writeFileSync(join(process.env.PRICE_CAPTURE,name+'-panel.png'),crop.toPNG());
+    console.log('screen', name, width,height, 'wide', JSON.stringify(wide));
+  };
+  async function show(version, text, cursor) {
+    game = version;
+    pw.show({game,text,cursor,settings,prices,league:'Standard',readTiers:async category=>{
+      if (category !== 'Bows') return [];
+      const data = require('../data/poe2/Rise of the Abyssal/Bows.json');
+      return ['prefix','suffix'].map(side => ({domain:'normal', side,
+        mods:data.filter(m=>m.domain==='normal' && m.side===side)}));
+    },hasSession:async()=>false,login:async()=>{}});
+    await until(() => pw.open && win().isVisible(), 'panel shown');
+    if (text.includes('Rarity: Currency')) await see("document.querySelectorAll('.exchange td').length === 6");
+    else await see("document.querySelectorAll('.row').length > 0");
+  }
+  async function close() {
+    pw.close();
+    await until(() => !pw.open && BrowserWindow.getAllWindows().length === 0,'destroy');
+  }
+  const n = async () => js("document.querySelectorAll('.offer').length");
+  const offered = () => until(async () => await n() === 6,'six offers');
+  const hover = async () => {
+    await js("document.querySelector('.offer summary').dispatchEvent(new MouseEvent('mouseenter'))");
+    await see("!document.querySelector('#tooltip').hidden");
+  };
+  async function checkGroups(root, expected) {
+    const sequence = await js('Array.from(document.querySelector(' + JSON.stringify(root) +
+      ').querySelectorAll(".tier, .affix-divider"), el => el.tagName === "HR" ? el.offsetHeight : el.textContent)');
+    assert.deepEqual(sequence, expected, root + ' should have a single 1px line between affix groups');
+  }
+  async function checkArt(root, names) {
+    const query = JSON.stringify(root + ' .rune-icon img');
+    await see('Array.from(document.querySelectorAll(' + query + ')).filter(img => img.naturalWidth > 0).length === ' +
+      names.length, 'bundled rune images in ' + root);
+    assert.deepEqual(await js('Array.from(document.querySelectorAll(' + query +
+      '), img => img.parentNode.title)'), names);
+  }
+  const pdps = "[data-key=p-pdps] input[type=number]";
+  const number = () => js(`Number(document.querySelector('${pdps}').value)`);
+  const untilMin = min => until(async () => await number() === min,'physical DPS min ' + min);
+  const bounds = screen.getPrimaryDisplay().bounds;
+  const itemPoint = { x: bounds.x + bounds.width - 80, y: bounds.y + 150 };
+  const twoLines = () => js(`(() => {
+    const text = document.querySelector('#rows .text[data-source]');
+    const label = text.querySelector('.mod-label').getBoundingClientRect();
+    const badge = text.querySelector('.tier').getBoundingClientRect();
+    return badge.top >= label.bottom;
+  })()`);
+  await show('poe2', bow.split('{ Prefix Modifier')[0] + `{ Fractured Prefix Modifier "Smoking" (Tier: 8) }
+Adds 16 to 23 Fire Damage (fractured)
+{ Crafted Suffix Modifier "of Speed" (Tier: 2) }
+15% increased Attack Speed (crafted)`, itemPoint);
+  await checkGroups('#rows', ['P8',1,'S2']);
+  assert.equal(await twoLines(), false);
+  assert.doesNotMatch(await js("document.querySelector('#rows').textContent"), /Smoking|of Speed|Prefix|Suffix/);
+  assert.equal(await js("document.querySelectorAll('#rows .source').length"),0);
+  assert.equal(await js("document.querySelectorAll('#rows [data-source=fractured], #rows [data-source=crafted]').length"),2);
+  await shot('price-compact',1536,960);
+  await close();
+  await show('poe2',bow,itemPoint);
+  const visible = key => js("!!document.querySelector('[data-key=p-" + key + "]')?.offsetHeight");
+  assert.equal(await visible('ilvl'), true);
+  assert.equal(await visible('rune_sockets'), false);
+  assert.equal(await js("document.querySelector('#rows [data-key=p-ilvl]')"), null);
+  assert.equal(await js("document.querySelector('#levelFilter input[type=number]').value"),'83');
+  await click('[data-key=p-ilvl] input');
+  assert.equal(await visible('ilvl'), true);
+  await click('[data-key=p-ilvl] input');
+  await click('#pick');
+  assert.equal(await twoLines(), false);
+  assert.match(await js("document.querySelector('#rows .text[data-source]').title"), /Vicious/);
+  await checkGroups('#rows', ['P5','P1',1,'S1','S2','S2']);
+  assert.match(await js("document.querySelector('#rows .affix-divider + .row .text').title"), /of the Sniper/);
+  const marker = () => js("document.getElementById('item-marker').getBoundingClientRect().toJSON()");
+  const initialMarker = await marker();
+  assert.ok(initialMarker.width > 0);
+  await shot('price-basic');
+  assert.equal(await number(),302);
+  await click('#preferences');
+  await click('#detailedMods');
+  await click('#onOpen');
+  await click('#defaultQuality');
+  await change('#defaultWeapon','Greater Iron Rune');
+  await change('#defaultArmour','Greater Iron Rune');
+  await click('#savePrefs');
+  await untilMin(427);
+  assert.equal(await twoLines(), true);
+  assert.doesNotMatch(await js("document.querySelector('#rows').textContent"), /of the Sniper|Prefix|Suffix/);
+  assert.equal(await visible('quality'), false);
+  assert.deepEqual(await marker(), initialMarker, 'saving rune defaults moved the marker');
+  assert.equal(calls.length,0);
+  await click('#runes');
+  await see("document.querySelectorAll('.socket').length===2");
+  assert.equal(await js("document.querySelector('#slots select').value"),'Greater Iron Rune');
+  await checkArt('#slots', ['Greater Iron Rune','Greater Iron Rune']);
+  await checkArt('#runes', ['2× Greater Iron Rune']);
+  assert.equal(await js("document.querySelectorAll('#rows [data-source=rune]').length"), 0);
+  await shot('price-runes');
+  await change('[data-slot="1"]','Greater Desert Rune');
+  await see("!!document.querySelector('[data-key=p-edps]')");
+  assert.equal(await visible('edps'), false);
+  assert.equal(await js("document.querySelectorAll('#rows .rune-art').length"), 0);
+  await checkArt('#runes', ['Greater Iron Rune', 'Greater Desert Rune']);
+  assert.equal(await js("document.querySelectorAll('#rows .source.rune').length"),0);
+  assert.deepEqual(await marker(), initialMarker, 'changing a rune moved the marker');
+  await js(`document.querySelector('${pdps}').dispatchEvent(new WheelEvent('wheel',{deltaY:-1}))`);
+  const tuned = await number();
+  await change('[data-slot="1"]','Perfect Iron Rune');
+  await see("!document.querySelector('[data-key=p-edps]')");
+  await checkArt('#runes', ['Greater Iron Rune','Perfect Iron Rune']);
+  assert.equal(await number(),tuned);
+  await click('#asCopied');
+  await see("!document.querySelector('#quality20').checked");
+  assert.equal(await js("document.querySelectorAll('#equipment img, #rows img').length"),0);
+  await click('#pick');
+  await untilMin(302);
+  assert.equal(calls.length,0);
+  await close();
+
+  mode = 'paced';
+  await show('poe2',bow);
+  await untilMin(427);
+  assert.equal(await twoLines(), true, 'layout preference survives reopening');
+  await offered();
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].body.query.filters.equipment_filters.filters.pdps.min,427);
+  await see("document.querySelector('.equivalents')?.textContent.includes('96 Ex')");
+  assert.equal(reads.length,1);
+  await change('#compare','chaos');
+  await see("document.querySelector('.equivalent')?.textContent.includes('175 C')");
+  assert.equal(await js("document.querySelector('.listing-title').textContent"),'Storm String');
+  assert.equal(await js("Array.from(document.querySelectorAll('.listing-title')).at(-1).textContent"),'Fate Shot');
+  assert.match(await js("document.querySelector('.offer').textContent"),/70 Exalted/);
+  assert.deepEqual(reads,[{g:'poe2',league:'Standard',online:'snapshot'}]);
+  assert.match(await js("document.querySelector('.offer .equivalents').textContent"),/175 C.*2\.188 Div/);
+  await shot('price-offers');
+  await hover();
+  const bowGroups = ['P2','P4',1,'S1','S1','S1'];
+  await checkGroups('#tooltip .details', bowGroups);
+  await checkArt('#tooltip .details', ['2× Greater Iron Rune']);
+  assert.doesNotMatch(await js("document.querySelector('#tooltip .details').textContent"), /Rune ·/);
+  assert.ok(await js(`(() => {
+    const box = s => document.querySelector(s).getBoundingClientRect();
+    return innerHeight < 680 || (box('#tooltip').bottom <= box('.offer').top
+      && box('#tooltip .details').bottom <= box('#tooltip .tip-foot').top + 1);
+  })()`), 'preview leaves the listing visible');
+  assert.match(await js("document.querySelector('#tooltip').textContent"),/Physical DPS.*467/);
+  assert.match(await js("document.querySelector('#tooltip').textContent"),/175 C.*2\.188 Div/);
+  assert.doesNotMatch(await js("document.querySelector('#tooltip').textContent"),/linked/i);
+  await shot('price-hover');
+  await click('.offer summary');
+  await see("document.querySelector('#tooltip').hidden && document.querySelector('.offer').open");
+  await checkGroups('.offer[open] .details', bowGroups);
+  await checkArt('.offer[open] .details', ['2× Greater Iron Rune']);
+  await change('#compare','divine');
+  await change('#compare','chaos');
+  assert.equal(await js("document.querySelector('.offer[open] .listing-title')?.textContent"),'Storm String');
+  assert.equal(calls.length,2);
+  assert.equal(reads.length,1);
+  await click('#preferences');
+  await change('#delay','400');
+  await shot('price-settings');
+  await click('#savePrefs');
+  await click('[data-currency=divine]');
+  await click('[data-currency=divine]');
+  await click('[data-currency=chaos]');
+  await click('#preferences');
+  // The previous Save can dispatch its close event after this dialog reopens.
+  // The current edit must remain paused until the actual dismissal.
+  await js("document.getElementById('settings').dispatchEvent(new Event('close'))");
+  await wait(150);
+  assert.equal(calls.length,2);
+  await click('#cancelPrefs');
+  mode = 'ok';
+  await until(() => calls.length===4,'queued edit');
+  assert.ok(calls[2].time >= calls[1].time + 2950);
+  assert.equal(calls[2].body.query.filters.trade_filters.filters.price.option,'chaos');
+  await offered();
+
+  // A failed HTTP search must wait for a user change, never loop.
+  mode = 'blocked';
+  await click('[data-currency=""]');
+  await click('[data-currency=regal]');
+  await see("document.getElementById('results').textContent.includes('limited searches')");
+  assert.equal(calls.length,5);
+  await wait(2150);
+  assert.equal(calls.length,5);
+  mode = 'slow';
+  await click('[data-currency=""]');
+  await click('[data-currency=divine]');
+  await until(() => calls.length===6,'slow search');
+  mode = 'ok';
+  await click('[data-currency=""]');
+  await click('[data-currency=exalted]');
+  await until(() => calls[5].signal.aborted,'aborted stale search');
+  await offered();
+  assert.equal(calls.length,8);
+  const filter = calls[6].body.query.filters.trade_filters.filters.price;
+  assert.equal(filter.option,'exalted');
+  await click('#clear');
+  await close();
+  await wait(520);
+  assert.equal(calls.length,8);
+
+  await show('poe1',cuirass);
+  assert.equal(await twoLines(), false, 'layout is stored per game');
+  assert.equal(await visible('quality'), false);
+  assert.equal(await js("document.getElementById('runes').hidden"),true);
+  assert.equal(await js("document.getElementById('quality20').checked"),false);
+  assert.equal(await js("document.getElementById('compare').value"),'chaos');
+  await click('#preferences');
+  assert.equal(await js("document.getElementById('runeDefaults').hidden"),true);
+  await change('#delay','400');
+  await click('#savePrefs');
+  await click('#quality20');
+  await see("document.querySelector('[data-key=p-ar] b').textContent==='600'");
+  await offered();
+  assert.equal(calls.length,10);
+  assert.match(calls[8].url,/\/api\/trade\/search\/Standard$/);
+  await shot('price-armour',1280,720);
+  await hover();
+  await checkGroups('#tooltip .details', ['P1','P3',1,'S2','S3','S1']);
+  assert.match(await js("document.getElementById('tooltip').textContent"),/6 linked/);
+  await shot('price-armour-tip',1280,720);
+  await shot('price-armour-narrow',1024,600);
+  await close();
+
+  // Trade has a cached result from the first bow. Reopening that item
+  // must not wait for the previous game's request budget or contact Trade.
+  settings.get('priceCheck').poe2.currencies = [];
+  await show('poe2',bow);
+  await offered();
+  assert.match(await js("document.getElementById('resultInfo').textContent"),/Cached/);
+  assert.equal(calls.length,10);
+  await close();
+
+  // An explicit currency selection works even when both auto-search settings are off.
+  settings.clear();
+  for (const g of ['poe1', 'poe2']) {
+    const start = calls.length;
+    await show(g, 'Item Class: Stackable Currency\nRarity: Currency\nExalted Orb\n--------\nStack Size: 6/20\n--------\nAugments a rare item with a new random modifier');
+    const totals = () => js("Array.from(document.querySelectorAll('.exchange td'),e=>e.textContent)");
+    assert.deepEqual(await totals(),['1','6','2.5','15','0.0313','0.1875']);
+    assert.equal(reads.at(-1).g,g);
+    const count = reads.length;
+    await js("document.querySelector('#quantity').dispatchEvent(new WheelEvent('wheel',{deltaY:-1}))");
+    assert.deepEqual(await totals(),['1','7','2.5','17.5','0.0313','0.2188']);
+    await click('.quantity button');
+    assert.equal(reads.length,count);
+    assert.equal(calls.length,start);
+    await shot('price-currency-' + g);
+    assert.ok(await js(`innerHeight < 680 || document.querySelector('.exchange table').getBoundingClientRect().bottom
+      <= document.querySelector('#rows').getBoundingClientRect().bottom + 1`), 'all three conversions fit above listings');
+    // A league switch must clear the old prices even if the new quote is
+    // slow. A late reply must never overwrite the current price or quantity.
+    await js("document.querySelector('#quantity').dispatchEvent(new WheelEvent('wheel',{deltaY:-1}))");
+    await click('#preferences'); await change('#league','Hardcore'); await click('#savePrefs');
+    await until(() => !!resumeQuote, 'delayed exchange lookup');
+    assert.deepEqual(await totals(), [], 'the previous league price is hidden while loading');
+    await click('#preferences'); await change('#league','Standard'); await click('#savePrefs');
+    await see("document.querySelectorAll('.exchange td').length === 6");
+    resumeQuote();
+    resumeQuote = undefined;
+    await wait(60);
+    assert.deepEqual(await totals(), ['1','7','2.5','17.5','0.0313','0.2188']);
+    await click('#preferences'); await change('#league','Hardcore'); await click('#savePrefs');
+    await until(() => !!resumeQuote, 'second exchange lookup');
+    resumeQuote();
+    resumeQuote = undefined;
+    await see("document.querySelectorAll('.exchange td').length === 6");
+    assert.deepEqual(await totals(), ['1','7','5','35','0.0417','0.2917']);
+    await click('#preferences'); await change('#league','Standard'); await click('#savePrefs');
+    await see("document.querySelectorAll('.exchange td').length === 6");
+    assert.equal(calls.length, start, 'league and quantity edits never initiate an unsolicited search');
+    await js("for(const unit of ['divine','chaos','regal']) document.querySelector('[data-currency='+unit+']').click()");
+    await see("document.querySelector('#unitQuote').textContent.includes('2.5 C')");
+    assert.match(await js("document.querySelector('#unitQuote').textContent"),/1 Ex.*0\.0313 Div/);
+    await offered();
+    assert.equal(calls.length,start+2);
+    assert.equal(calls[start].body.query.filters.trade_filters.filters.price.option,'exalted');
+    await click('[data-currency=exalted]');
+    await click('[data-currency=exalted]');
+    await wait(200);
+    assert.equal(calls.length,start+2);
+    await close();
+  }
+  settings.clear();
+  mode = 'boots';
+  await show('poe2', ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',
+    'Armour: 54','Energy Shield: 20','--------','Item Level: 78','--------','10% increased Movement Speed',
+    '31% increased Armour and Energy Shield','Adds 1 to 43(30-50) Lightning damage to Attacks',
+    'Drop Shocked Ground while moving, lasting 8 seconds'].join('\n'));
+  await click('#clear');
+  await js("Array.from(document.querySelectorAll('.row')).find(e => e.textContent.includes('Lightning damage')).querySelector('input').click()");
+  await click('#search');
+  // The currency check above may still be consuming the local request budget.
+  await see("!!document.querySelector('.offer') || document.querySelector('#results').textContent.includes('cooling down')");
+  if (!await n()) {
+    await see("!document.querySelector('#search').disabled");
+    await click('#search');
+  }
+  await offered();
+  assert.equal(await js("document.querySelector('.offer summary .checked-stat').textContent"),'1–49 Lightning damage to Attacks');
+  await hover();
+  const table = root => js("Array.from(document.querySelector('" + root + " .stat-table').children, c=>c.textContent).slice(3)");
+  const cells = ['Lightning damage to Attacks','1–43','1–49','Armour','54','69','Energy Shield','20','25'];
+  assert.deepEqual(await table('#tooltip'),cells);
+  assert.equal(await js("document.querySelector('#tooltip .higher').textContent"),'1–49');
+  assert.match(await js("document.querySelector('#tooltip .matched').textContent"),/Adds 1 to 49/);
+  await shot('price-lightning', ...win().getSize());
+  await click('.offer summary');
+  assert.deepEqual(await table('.offer[open]'),cells);
+  await close();
+  settings.clear();
+  mode = 'batch';
+  const start = calls.length;
+  await show('poe2',bow,itemPoint);
+  assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),4);
+  assert.equal(await js("document.querySelector('#compare').value"),'chaos');
+  await click('#pickSettings');
+  await see("!!document.querySelector('.pick-config[open]')");
+  await js("const q=document.querySelector('.pick-config input[type=search]');q.value='increased physical';q.dispatchEvent(new Event('input'))");
+  await shot('price-pick-rules',1536,960);
+  await change('.rule:not([hidden]) select','5');
+  await click('.pick-config .primary');
+  await see("document.querySelector('#pickSettings').classList.contains('custom')");
+  const cell = "document.querySelector('#rows .text[data-source]').closest('.row')";
+  await js(cell + ".querySelector('input[type=number]').dispatchEvent(new MouseEvent('contextmenu'))");
+  await see("document.querySelectorAll('.tier-columns > div').length === 2");
+  await js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))");
+  await click('.tier-picker[open] .tier-columns > div:first-child button');
+  await click('.tier-picker[open] .tier-columns > div:nth-child(2) button');
+  await shot('price-tier-choice',1536,960);
+  await click('.tier-picker[open] .primary');
+  await see("!document.querySelector('.tier-picker')");
+  assert.equal(await js(cell + ".querySelector('input[type=number]').value"), '245');
+  await js(cell + ".querySelector('input:last-child').dispatchEvent(new MouseEvent('contextmenu'))");
+  await js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))");
+  await click('.tier-picker[open] .tier-columns > div:first-child button');
+  await click('.tier-picker[open] .tier-columns > div:nth-child(2) button');
+  await click('.tier-picker[open] .primary');
+  await see("!document.querySelector('.tier-picker')");
+  assert.equal(await js(cell + ".querySelector('input:last-child').value"), '258');
+  await click('#state');
+  await click('#search');
+  await until(() => calls.length === start+8, 'complete all four searches', 12000);
+  await see("document.querySelectorAll('.offer').length===4");
+  const posts = calls.slice(start).filter(c=>c.body);
+  assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['divine','exalted','chaos','regal']);
+  assert.ok(posts.every(c=>!c.body.query.filters.misc_filters?.filters.corrupted));
+  assert.ok(posts.every((c,i)=>!i || c.time-posts[i-1].time>=1480));
+  await see("document.querySelector('.offer').textContent.includes('70 Exalted')");
+  await shot('price-multi',1536,960);
+  await close();
+  await show('poe2',bow,itemPoint);
+  assert.ok(await js(cell + ".classList.contains('on')"));
+  await click('#pickSettings');
+  await click('.pick-config .dialog-footer button');
+  assert.equal(await js(cell + ".classList.contains('on')"),false);
+  await close();
+  // Toggle off one of four currencies. The second request hits a
+  // rate limit, leaving the first page usable without a third request.
+  mode = 'jewel';
+  const beforeJewel = calls.length;
+  await show('poe2',['Item Class: Jewels','Rarity: Rare','Honour Spark','Ruby','--------','Item Level: 47','--------',
+    '12% increased Damage with Swords','18% increased Flammability Magnitude'].join('\n'), itemPoint);
+  await click('#clear');
+  await js("document.querySelectorAll('#rows .text[data-source]').forEach(e=>e.closest('.row').querySelector('input').click())");
+  await click('[data-currency=divine]');
+  await see("document.querySelector('.trade-note')?.textContent.includes('Partial results')");
+  assert.equal(calls[beforeJewel].body.query.filters.trade_filters.filters.price.option,'exalted');
+  await hover();
+  assert.deepEqual((await table('#tooltip')).slice(0,6),
+    ['Increased Damage with Swords','12%','10%','Increased Flammability Magnitude','18%','17%']);
+  await see("document.querySelector('#tooltip .details').scrollHeight<=document.querySelector('#tooltip .details').clientHeight+1");
+  await shot('price-jewel', ...win().getSize());
+  const hoverCells = await table('#tooltip');
+  await click('.offer summary');
+  assert.deepEqual(await table('.offer[open]'),hoverCells);
+  await wait(2150);
+  assert.equal(calls.length,beforeJewel+3);
+  await close();
+  assert.deepEqual(settings.get('priceCheck').poe2.currencies,['exalted','chaos','regal']);
+  assert.equal(traffic,0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS projection, defaults, search on open, coalesced edits, cooldowns, cancellation, sorting and hover in both games');
+}
+app.whenReady().then(main).then(() => app.quit()).catch(error => {console.error(error);app.exit(1);});

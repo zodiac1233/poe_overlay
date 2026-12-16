@@ -1112,8 +1112,6 @@
                 const option = Array.from(select.options || []).find(opt => opt.value === category);
                 if (!option) return false;
                 select.value = category;
-                lastSwitchedCategory = '';
-                lastSwitchTime = 0;
                 switchCategory();
                 return true;
             }
@@ -1404,7 +1402,6 @@
     // debug logger removed
 
     // Global variables
-    let currentData = null;
     let allSections = [];
     // ===== Delegations only; implementations live in TS modules via window.Overlay* facades =====
     // Catalysts, AUGMENTs, Omens
@@ -1538,7 +1535,7 @@
         }
         function renderCategoryDetail(data){
             try { window.OverlayModifiers?.mechanicsPostProcess?.(data); } catch {}
-            window.originalData = data; currentData = data;
+            window.originalData = data;
             try { renderFilteredContent(data); } catch {}
         }
         
@@ -2027,7 +2024,7 @@
                 btn.addEventListener('click', () => {
                     const { select } = getCategoryDropdownElements();
                     if (!select) return;
-                    if (select.value !== item.meta.category) {
+                    if (select.value !== item.meta.category || !window.originalData) {
                         select.value = item.meta.category;
                         select.dispatchEvent(new Event('change', { bubbles: true }));
                     } else {
@@ -2860,7 +2857,6 @@
             const select = document.getElementById('categorySelect');
             if (select) {
                 select.addEventListener('change', () => {
-                    syncCategorySelectAppearance();
                     switchCategory();
                 });
             }
@@ -3031,8 +3027,7 @@
                         if (!data || !data.item) return;
                         // A late manual category load must not replace a newer copied item.
                         const request = ++categoryRequest;
-                        switchCategoryLocked = false;
-                        lastSwitchedCategory = '';
+                        pendingCategory = '';
                         closeAllMenus();
                         closeCategoryMenu();
 
@@ -3380,11 +3375,9 @@
                     closeAllMenus();
                     setView('modifiers'); // Use single source of truth
                     document.getElementById('modifierHeaderInfo')?.setAttribute('style','');
-                    document.getElementById('whittlingInfo')?.setAttribute('style','margin-left: auto; display:none; -webkit-app-region: no-drag;');
-                    setControlPanelVisible(true);
-                    document.body.classList.remove('crafting-mode');
-                    setHeader('Modifiers');
-                    
+                    const category = window.currentModifierCategory;
+                    setHeader('Modifiers', category ? formatCategoryLabel(category) : '');
+                    if (category) markModifiersCategory(category);
                 });
             }
 
@@ -4209,45 +4202,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// Debounce mechanism to prevent category spam
+// Manual selections and clipboard items share a request sequence. Only
+// coalesce duplicate requests while the same category is still loading.
 let categoryRequest = 0;
-let switchCategoryLocked = false;
-let lastSwitchedCategory = '';
-let lastSwitchTime = 0;
+let pendingCategory = '';
 
-// Re-added after accidental removal: handles manual category selection in modifier panel
-function switchCategory(){
-    const select=document.getElementById('categorySelect');
-    if(!select) return;
+async function switchCategory(){
+    const select = document.getElementById('categorySelect');
+    const cat = select?.value;
+    if (!cat || !window.electronAPI?.getModifierData) return;
     syncCategorySelectAppearance();
-    const cat=select.value;
-    if(!cat) return;
-    
-    // Debounce: if same category was just loaded within 2 seconds, skip
-    const now = Date.now();
-    if (cat === lastSwitchedCategory && (now - lastSwitchTime) < 2000) {
-        console.log('Category switch debounced (same category within 2s):', cat);
-        return;
-    }
-    
-    // Lock: if already loading, queue and skip
-    if (switchCategoryLocked) {
-        console.log('Category switch locked (already loading):', cat);
-        return;
-    }
-    
+    if (cat === pendingCategory) return;
+
     const request = ++categoryRequest;
-    switchCategoryLocked = true;
-    lastSwitchedCategory = cat;
-    lastSwitchTime = now;
-    
-    if(!window.electronAPI || !window.electronAPI.getModifierData) {
-        switchCategoryLocked = false;
-        return;
-    }
-    // Store current category globally for use in render functions
+    pendingCategory = cat;
     window.currentModifierCategory = cat;
-    
+    window.originalData = null;
+
     // Clear manual selections when switching categories
     try {
         if (window.OverlayModifiers?.clearManualSelections) {
@@ -4268,34 +4239,30 @@ function switchCategory(){
         // Hide legacy annoints panel if present
         const ann = document.getElementById('annointsPanel'); if (ann) ann.style.display='none';
     } catch {}
-    // Fetch modifier data for chosen category and render a synthetic item context
-    window.electronAPI.getModifierData(cat).then(mods=>{
+    const content = document.getElementById('content');
+    if (content) content.innerHTML = '<div class="no-mods">Loading modifiers...</div>';
+    try {
+        setHeader('Modifiers', formatCategoryLabel(cat));
+        markModifiersCategory(cat);
+        updateAttributeFilterUI(cat);
+        const mods = await window.electronAPI.getModifierData(cat);
         if (request !== categoryRequest) return;
-        if(!Array.isArray(mods)){
-            console.warn('Category returned non-array', mods);
-            switchCategoryLocked = false;
-            throw new Error('Invalid modifier data');
-        }
-        const data={
-            item:{ name: cat.replace(/_/g,' '), category: cat, baseType: cat.replace(/_/g,' '), itemClass: cat.replace(/_/g,' ') },
+        if (!Array.isArray(mods)) throw new Error('Invalid modifier data');
+        const name = cat.replace(/_/g, ' ');
+        renderCategoryDetail({
+            item: { name, category: cat, baseType: name, itemClass: name },
             modifiers: mods
-        };
-    // Apply mechanics post-processing via module (strongbox/logbook formatting, flags)
-    try { window.OverlayModifiers?.mechanicsPostProcess?.(data); } catch {}
-    window.originalData=data;
-    renderCategoryDetail(data);
-    try { setHeader('Modifiers', formatCategoryLabel(cat)); } catch {}
-    markModifiersCategory(cat);
-    // Update attribute filter buttons
-    try { updateAttributeFilterUI(cat); } catch (err) { console.warn('Failed to update attribute filters:', err); }
-    switchCategoryLocked = false; // Unlock after successful load
-    }).catch(err=>{
+        });
+    } catch (err) {
         if (request !== categoryRequest) return;
         console.error('switchCategory error', err);
-        const content=document.getElementById('content');
-        if(content) content.innerHTML=`<div class="no-mods" style="color:var(--accent-red);">Failed to load category (${err?.message||'error'})</div>`;
-        switchCategoryLocked = false; // Unlock after error
-    });
+        if (content) {
+            content.innerHTML = '<div class="no-mods">Could not load modifiers. <button type="button">Retry</button></div>';
+            content.querySelector('button').addEventListener('click', switchCategory);
+        }
+    } finally {
+        if (request === categoryRequest) pendingCategory = '';
+    }
 }
 
 // ===== Attribute Filter Integration =====
@@ -4353,7 +4320,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 
-async function openModifiersCategory(cat, options){
+async function openModifiersCategory(cat){
     const select = document.getElementById('categorySelect');
     if (!select) return;
     const rawCandidates = Array.isArray(cat) ? cat : [cat];
@@ -4386,16 +4353,6 @@ async function openModifiersCategory(cat, options){
         return '';
     };
 
-    const resolveFallbackViaOptions = (optionList, pool) => {
-        for (const candidate of pool) {
-            const normalizedKey = normalizeCategoryKey(candidate);
-            if (!normalizedKey || normalizedKey === 'ALL') continue;
-            const match = optionList.find(opt => normalizeCategoryKey(opt.value || '') === normalizedKey || normalizeCategoryKey(opt.textContent || '') === normalizedKey);
-            if (match) return match.value;
-        }
-        return '';
-    };
-
     let optionList = Array.from(select.options || []);
     let resolved = attemptResolve(optionList, candidatePool);
     if (!resolved) {
@@ -4411,34 +4368,14 @@ async function openModifiersCategory(cat, options){
         }
     }
 
-    if (!resolved) {
-        resolved = resolveFallbackViaOptions(optionList, candidatePool);
-    }
-
-    if (!resolved) {
-        const firstUsable = optionList.find(opt => opt.value && normalizeCategoryKey(opt.value) !== 'ALL');
-        if (firstUsable) {
-            resolved = firstUsable.value;
-            console.warn('[openModifiersCategory] Falling back to first available category:', resolved, 'for candidates', candidatePool);
-        }
-    }
-
+    // Leave the current panel intact when this base has no known pool.
     if (!resolved) {
         console.warn('[openModifiersCategory] Unable to resolve category for candidates:', candidatePool);
         return;
     }
 
     select.value = resolved;
-
-    syncCategorySelectAppearance();
-    if (options && options.bypassDebounce) {
-        switchCategoryLocked = false;
-        lastSwitchedCategory = '';
-        lastSwitchTime = 0;
-    }
-    try { markModifiersCategory(resolved); } catch {}
-    try { setView('modifiers'); } catch {}
-    try { switchCategory(); } catch (err) { console.warn('[openModifiersCategory] switchCategory failed:', err); }
+    await switchCategory();
 }
 
 window.openModifiersCategory = openModifiersCategory;

@@ -1,0 +1,367 @@
+// Offline fixtures for the full clipboard -> price plan -> Trade request path.
+require('tsx/cjs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { planPriceCheck } = require('../src/main/price/item.ts');
+const { buildRequest, tradeUrls, SelectionError } = require('../src/main/price/query.ts');
+const { parseRoll } = require('../src/main/price/catalog.ts');
+const { suggestedRange, adjustValue, selectedByRule } = require('../src/shared/price.ts');
+
+function copy(cls, rarity, name, ...blocks) {
+  return [`Item Class: ${cls}\nRarity: ${rarity}\n${name}`, ...blocks].join('\n--------\n');
+}
+function find(plan, match) {
+  const row = plan.card.filters.find(f => typeof match === 'string' ? f.key === match : match.test(f.label));
+  assert.ok(row, String(match));
+  return row;
+}
+function selection(plan, options = {}) {
+  return {
+    revision: plan.card.revision, league: 'Standard', status: 'securable', signedInMode: false,
+    includeCorrupted: false, exactBase: false,
+    filters: plan.card.filters.filter(f => f.picked).map(f => ({ key: f.key, ...suggestedRange(f, 10) })),
+    ...options
+  };
+}
+function queryFor(plan, ...keys) {
+  const filters = keys.map(k => {
+    const f = find(plan, k);
+    return { key: f.key, ...suggestedRange(f, 10) };
+  });
+  return buildRequest(plan, selection(plan, { filters })).body.query;
+}
+
+test('leveling gear uses an optional exact upper requirement independent of item level', async () => {
+  for (const [game, requirement, level] of [
+    ['poe1', 'Requirements:\nLevel: 64 (unmet)\nDex: 95', 64],
+    ['poe2', 'Requires: Level 28, 57 (augmented) Str', 28],
+    ['poe2', 'Requires Level 1', 1]
+  ]) {
+    const plan = await planPriceCheck(copy('Rings', 'Rare', 'Havoc Eye\nIron Ring',
+      requirement, 'Item Level: 86', '+15 to maximum Life'), game, 1);
+    const row = find(plan, 'p-lvl');
+    assert.ok(!row.picked);
+    assert.deepEqual(suggestedRange(row, 30), { max: level });
+    assert.equal(buildRequest(plan, selection(plan)).body.query.filters.req_filters, undefined);
+    const { filters } = queryFor(plan, 'p-lvl', 'p-ilvl');
+    assert.deepEqual(filters.req_filters.filters.lvl, { max: level });
+    assert.deepEqual(filters[game === 'poe2' ? 'type_filters' : 'misc_filters'].filters.ilvl, { min: 86 });
+    for (const range of [{ max: 101 }, { max: 0 }, { max: 4.5 }, { min: 1, max: 29 }]) {
+      assert.throws(() => buildRequest(plan, selection(plan, { filters: [{ key: row.key, ...range }] })), SelectionError);
+    }
+  }
+});
+
+test('required level cutoff excludes 65 and above and never infers a missing requirement', async () => {
+  for (const [game, text] of [
+    ['poe1', copy('Rings', 'Unique', 'Rare Name\nIron Ring', 'Requirements:\nLevel: 65', 'Item Level: 40')],
+    ['poe2', copy('Rings', 'Normal', 'Iron Ring', 'Requires: Level 80, 84 Dex', 'Item Level: 42')],
+    ['poe2', copy('Rings', 'Normal', 'Iron Ring', 'Requires: 19 Str', 'Item Level: 28')],
+    ['poe1', copy('Skill Gems', 'Gem', 'Fireball', 'Level: 14', 'Item Level: 50')]
+  ]) {
+    const plan = await planPriceCheck(text, game, 3);
+    assert.ok(!plan.targets.has('p-lvl'));
+  }
+});
+
+const bow = copy('Bows', 'Rare', 'Wind Flight\nGemini Bow',
+  'Quality: +20% (augmented)\nPhysical Damage: 200-300 (augmented)\nElemental Damage: 12-18 (fire), 1-49 (lightning)\nCritical Hit Chance: 8.4%\nAttacks per Second: 1.60',
+  'Requirements:\nLevel: 79', 'Sockets: S S S ', 'Item Level: 85', '36% increased Physical Damage (rune)',
+  '{ Prefix Modifier "Cruel" (Tier: 2) }\n120(115-129)% increased Physical Damage\n{ Suffix Modifier "of the Hunt" (Tier: 1) }\n+4(4-4) to Level of all Projectile Skills\n{ Fractured Suffix Modifier "of Speed" (Tier: 3) }\n14(12-14)% increased Attack Speed (fractured)',
+  'Fractured Item', 'Note: ~price 100 divine');
+
+test('PoE2 bow properties use current damage, never double-count runes or quality', async () => {
+  const p = await planPriceCheck(bow.replace(/\n/g, '\r\n'), 'poe2', 17);
+  assert.equal(p.card.itemLevel, 85);
+  assert.equal(p.card.base, 'Gemini Bow');
+  assert.equal(find(p, 'p-pdps').value, 400);
+  assert.equal(find(p, 'p-edps').value, 64);
+  assert.equal(find(p, 'p-dps').value, 464);
+  assert.equal(find(p, 'p-rune_sockets').value, 3);
+  assert.equal(find(p, /of all Projectile/).tier, 1);
+  assert.equal(find(p, /Attack Speed/).source, 'fractured');
+  assert.equal(find(p, /Attack Speed/).tier, 3);
+  assert.equal(find(p, /36%/).source, 'rune');
+  const request = buildRequest(p, selection(p));
+  const { query } = request.body;
+  assert.equal(query.filters.type_filters.filters.category.option, 'weapon.bow');
+  assert.deepEqual(query.filters.equipment_filters.filters, { pdps: { min: 360 }, rune_sockets: { min: 3 } });
+  assert.equal(query.stats[0].filters.length, 1);
+  assert.deepEqual(query.stats[0].filters[0].value, { min: 4 });
+  assert.equal(query.filters.misc_filters.filters.corrupted.option, 'false');
+  assert.doesNotMatch(JSON.stringify(request), /Wind Flight|Gemini Bow|Note:|100 divine|Armour/);
+  assert.equal(buildRequest(p, selection(p, {exactBase: true})).body.query.type, 'Gemini Bow');
+  assert.deepEqual(queryFor(p, 'p-ilvl', 'p-quality').filters.type_filters.filters.ilvl, {min: 85});
+});
+
+test('real item classes outrank names, and item IDs distinguish local and accessory rolls', async () => {
+  for (const game of ['poe1', 'poe2']) {
+    const local = await planPriceCheck(copy('Bows', 'Rare', 'Test\nShort Bow', 'Item Level: 83', 'Adds 11 to 26 Fire Damage'), game, 1);
+    const global = await planPriceCheck(copy('Rings', 'Rare', 'Winter\nIron Ring', 'Item Level: 84', 'Adds 11 to 26 Fire Damage'), game, 2);
+    const dmg = find(local, /Adds/);
+    assert.equal(dmg.value, 18.5);
+    assert.equal(local.targets.get(dmg.key).id, 'explicit.stat_709508406');
+    assert.notEqual(global.targets.get(find(global, /Adds/).key)?.id, 'explicit.stat_709508406');
+    const boots = await planPriceCheck(copy('Boots', 'Magic', 'Crackling Daggerfoot Shoes of Haste',
+      'Item Level: 84', '30% increased Movement Speed'), 'poe2', 3);
+    assert.equal(boots.card.base, 'Daggerfoot Shoes');
+    assert.equal(boots.category, 'armour.boots');
+  }
+});
+
+test('PoE1 links, quality, ilvl, corruption and stat thresholds use PoE1 groups', async () => {
+  const p = await planPriceCheck(copy('Body Armours','Rare','Demo\nAstral Plate',
+    'Armour: 1042 (augmented)\nQuality: +28%','Sockets: R-G-B-B-R-W ', 'Item Level: 87',
+    '{ Prefix Modifier "Strong" (Tier: 1) }\n+119(110-129) to maximum Life',
+    'Corrupted'), 'poe1', 12);
+  const { filters, stats } = queryFor(p, 'p-links', 'p-sockets', 'p-ar', 'p-ilvl', 'p-quality', /maximum Life/);
+  assert.deepEqual(filters.socket_filters.filters, { links: { min: 6 }, sockets: { min: 6 } });
+  assert.deepEqual(filters.armour_filters.filters.ar, { min: 937 });
+  assert.deepEqual(filters.misc_filters.filters.ilvl, { min: 87 });
+  assert.deepEqual(filters.misc_filters.filters.quality, { min: 28 });
+  assert.equal(filters.misc_filters.filters.corrupted.option, 'false');
+  assert.deepEqual(stats[0].filters, [{id:'explicit.stat_3299347043', value:{min:110}}]);
+  assert.equal(buildRequest(p, selection(p, { includeCorrupted: true, filters: [] })).body.query.filters.misc_filters, undefined);
+});
+
+test('tiers and ranks, combined rolls and pseudo totals retain provenance without counting twice', async () => {
+  const item = copy('Helmets', 'Rare', 'Thunder Peak\nIron Hat', 'Item Level: 80',
+    '{ Prefix Modifier "First" (Tier: 1) }\n12(11-13)% increased Rarity of Items found\n{ Suffix Modifier "Second" (Tier: 2) }\n9(8-10)% increased Rarity of Items found\n{ Master Crafted Suffix Modifier "of Ice" (Rank: 3) }\n+35% to Cold Resistance (crafted)\n{ Suffix Modifier "of Flame" (Tier: 1) }\n+40% to Fire Resistance\n{ Implicit Modifier }\n+8% to all Elemental Resistances (implicit)');
+  const p = await planPriceCheck(item, 'poe1', 1);
+  const combined = find(p, /Rarity/);
+  assert.equal(combined.value, 21);
+  assert.equal(combined.tier, undefined);
+  assert.deepEqual(combined.contributors.map(o => o.tier), [1, 2]);
+  const crafted = find(p, /Cold Resistance/);
+  assert.equal(crafted.rank, 3);
+  assert.equal(crafted.tier, undefined);
+  assert.equal(crafted.source, 'crafted');
+  assert.equal(find(p, 'total-res').value, 99);
+  assert.deepEqual(queryFor(p, 'total-res').stats[0].filters, [
+    { id: 'pseudo.pseudo_total_elemental_resistance', value: { min: 89 } }
+  ]);
+  assert.equal(p.card.filters.filter(f => f.picked && /Resistance/.test(f.label)).length, 0);
+});
+
+test('inferred tiers require matching names, side, effect and unanimous tiers', async () => {
+  const item = copy('Rings', 'Rare', 'Dream Spark\nIron Ring', 'Item Level: 80',
+    '{ Suffix Modifier "of Heat" }\n+38(36-40)% to Fire Resistance');
+  const tier = { tier_name: 'of Heat', text_plain: '70 +(36-40)% to Fire Resistance' };
+  const sections = [{side:'suffix', mods:[{tiers:[tier, {tier_name:'different'}]}]}];
+  const get = async () => find(await planPriceCheck(item, 'poe2', 1, async () => sections), /Fire Resistance/);
+  let f = await get();
+  assert.equal(f.tier, 2);
+  assert.ok(f.inferred);
+  sections[0].mods.push({tiers:[tier]});
+  assert.equal((await get()).tier, undefined);
+});
+
+test('negative, reversed, midpoint, lower-is-better, and discrete roll ranges', () => {
+  const roll = parseRoll('+14(-25-50)% to Life, 7(15--15)% reduced, +4.4(3.81-4.4)%');
+  assert.deepEqual([...roll.ranges.values()], [[-25,50], [15,-15], [3.81,4.4]]);
+  assert.equal(roll.label, '+14% to Life, 7% reduced, +4.4%');
+  assert.deepEqual(suggestedRange({value:-30},10), {min:-33});
+  assert.deepEqual(suggestedRange({value:-30,direction:-1},10), {max:-27});
+  assert.deepEqual(suggestedRange({value:1.21,step:0.01,direction:-1},10), {max:1.34});
+  assert.deepEqual(suggestedRange({value:1,fixed:true},10), {min:1});
+  assert.deepEqual(suggestedRange({value:1},10), {min:1});
+  assert.deepEqual(suggestedRange({value:-1,direction:-1},10), {max:-1});
+  assert.deepEqual(suggestedRange({value:0.1,step:0.1},25), {min:0.1});
+  assert.deepEqual(suggestedRange({value:15,direction:0},10), {min:15,max:15});
+  assert.deepEqual(suggestedRange({value:111,bounds:{min:110,max:119}},10), {min:110});
+  assert.deepEqual(suggestedRange({value:0.33,step:0.01},0), {min:0.33});
+  assert.equal(adjustValue(1.27,-9,0.01,true),1.17);
+  assert.equal(adjustValue(29,4,1,false),30);
+});
+
+test('negative rolls invert the correct side of an increased stat when sent to Trade', async () => {
+  const p = await planPriceCheck(copy('Rings', 'Rare', 'Still\nIron Ring', 'Item Level: 83', '10% reduced Attack Speed'), 'poe1', 0);
+  const row = find(p,/reduced/);
+  assert.equal(row.direction,-1);
+  const [filter] = queryFor(p,/reduced/).stats[0].filters;
+  assert.deepEqual(filter.value, { min:-11 });
+});
+
+test('exact option IDs allow passive anointments in both editions', async () => {
+  for (const [game, name] of [['poe1','Mind Drinker'],['poe2','Cooked']]) {
+    const p = await planPriceCheck(copy('Amulets','Rare','Dawn\nGold Amulet','Item Level: 81','Allocates '+name+' (enchant)'),game,1);
+    const [filter] = queryFor(p,/Allocates/).stats[0].filters;
+    assert.match(filter.id, /^enchant\.stat_2954116742\|\d+$/);
+    assert.equal(filter.value, undefined);
+  }
+});
+
+test('maps, waystones, uncut gems and unidentified bases do not submit display suffixes as trade names', async () => {
+  const map = await planPriceCheck(copy('Maps','Magic','Armoured Map (Tier 2)','Item Level: 71','Monster Level: 69'), 'poe1', 5);
+  const m = buildRequest(map,selection(map)).body.query;
+  assert.deepEqual(m.type,{discriminator:'map',option:'Map'});
+  assert.deepEqual(m.filters.map_filters.filters.map_tier, {min: 2, max: 2});
+  assert.ok(!map.card.filters.some(f=>f.label.startsWith('Monster Level')));
+  const stone = await planPriceCheck(copy('Waystones','Rare','Delta\nWaystone (Tier 12)','Waystone Tier: 12','Item Level: 81'), 'poe2', 5);
+  const w = buildRequest(stone,selection(stone)).body.query;
+  assert.equal(w.type,'Waystone');
+  assert.deepEqual(w.filters.map_filters.filters.map_tier, {min: 12, max: 12});
+  const gem = await planPriceCheck(copy('Uncut Skill Gems','Currency','Uncut Skill Gem (Level 16)','Right Click to engrave a Skill Gem.'), 'poe2',5);
+  const q = buildRequest(gem,selection(gem)).body.query;
+  assert.equal(q.type,'Uncut Skill Gem');
+  assert.equal(q.filters.misc_filters.filters.gem_level.min,16);
+  const unid = await planPriceCheck(copy('Amulets','Unique','Gold Amulet','Item Level: 86','Unidentified (Tier 4)'), 'poe2',5);
+  const x = buildRequest(unid,selection(unid)).body.query;
+  assert.equal(x.type,'Gold Amulet');
+  assert.equal(x.filters.type_filters.filters.rarity.option,'unique');
+  assert.equal(x.filters.misc_filters.filters.identified.option,'false');
+  assert.equal(x.filters.misc_filters.filters.unidentified_tier.min, 4);
+});
+
+test('named unique, currency and pasted text never become arbitrary query IDs or URLs', async () => {
+  const p = await planPriceCheck(copy('Rings','Unique',"Ventor's Gamble\nGold Ring",'Item Level: 85','+10 to maximum Life'), 'poe1', 13);
+  const { body } = buildRequest(p,selection(p));
+  assert.equal(body.query.name,"Ventor's Gamble");
+  assert.equal(body.query.type,'Gold Ring');
+  assert.equal(body.query.stats[0].filters.length,0);
+  const orb = await planPriceCheck(copy('Stackable Currency','Currency','Divine Orb','Stack Size: 1/20'), 'poe2',13);
+  const request = buildRequest(orb,selection(orb,{league:'Conquerors of Wraeclast'}));
+  const urls = tradeUrls(request);
+  assert.equal(urls.search,'https://www.pathofexile.com/api/trade2/search/Conquerors%20of%20Wraeclast');
+  const url = new URL(urls.open);
+  assert.equal(url.origin,'https://pathofexile2.com');
+  assert.equal(url.pathname.split('/').slice(0,-1).join('/'),'/trade/search/poe2/Conquerors%20of%20Wraeclast');
+  const decoded = require('node:zlib').gunzipSync(Buffer.from(url.pathname.split('/').at(-1), 'base64url'));
+  assert.deepEqual(JSON.parse(decoded),request.body.query);
+  assert.equal(request.body.query.type,'Divine Orb');
+  const path = tradeUrls(buildRequest(p,selection(p)));
+  assert.equal(new URL(path.open).pathname,'/trade/search/Standard');
+  assert.equal(path.search,'https://www.pathofexile.com/api/trade/search/Standard');
+});
+
+test('invalid items, skipped lines, stale UI edits and invalid ranges are refused before transport', async () => {
+  for (const invalid of ['', 'paste text', bow+'\n'+bow, 'x'.repeat(33000), null]) {
+    await assert.rejects(planPriceCheck(invalid,'poe2',1));
+  }
+  const p = await planPriceCheck(copy('Bows','Rare','Short\nShort Bow','Item Level: 78','+21 to a completely unlisted stat'), 'poe2',3);
+  const skipped = find(p,/unlisted/);
+  assert.ok(skipped.unavailable);
+  assert.equal(skipped.picked,undefined);
+  const row = {key:'p-ilvl',min:70};
+  for (const invalid of [{revision:4},{league:'unknown'},{status:'ignore'}, {filters:[{key:skipped.key}]},
+    {filters:[row,row]}, {filters:[{key:'p-ilvl',min:70,max:69}]}, {filters:[{key:'p-ilvl',max:NaN}]},
+    {filters:[{key:'p-ilvl',min:-1}]}, {filters:[{key:'p-ilvl'}]}, {filters:[{key:'bogus'}]}]) {
+    assert.throws(()=>buildRequest(p,selection(p,invalid)), SelectionError);
+  }
+});
+
+test('PoE2 suggested projectile chance stays above whole-projectile thresholds', async () => {
+  for (const [value, min] of [[90,81],[100,100],[105,100],[150,135],[200,200]]) {
+    const p = await planPriceCheck(copy('Bows', 'Rare', 'Blight Song\nWarmonger Bow',
+      'Physical Damage: 150-250\nAttacks per Second: 1.20', 'Item Level: 83',
+      value + '% Surpassing chance to fire an additional Projectile'), 'poe2', 1);
+    const row = find(p,/Surpassing/);
+    assert.ok(row.picked);
+    assert.deepEqual(suggestedRange(row,10),{min});
+    assert.deepEqual(queryFor(p,/Surpassing/).stats[0].filters,[{id:'explicit.stat_1347539079',value:{min}}]);
+  }
+  const split = await planPriceCheck(copy('Bows','Rare','Dawn\nWarmonger Bow','Item Level: 83',
+    '50% Surpassing chance to fire an additional Projectile\n55% Surpassing chance to fire an additional Projectile'), 'poe2', 1);
+  assert.deepEqual(suggestedRange(find(split,/Surpassing/),10), {min:100});
+});
+
+test('only a corroborated weapon heading can correct a failed magic handedness lookup', async () => {
+  const axe = await planPriceCheck(copy('One Hand Axes','Magic','Shadow Axe of Haste',
+    'Two Handed Axe\nPhysical Damage: 25-58\nAttacks per Second: 1.22','Item Level: 55'), 'poe1', 4);
+  assert.equal(axe.card.base, 'Shadow Axe');
+  assert.equal(axe.category, 'weapon.twoaxe');
+  const other = await planPriceCheck(copy('One Hand Axes','Magic','Shadow Axe of Haste',
+    'Two Handed Sword\nPhysical Damage: 25-58\nAttacks per Second: 1.22','Item Level: 55'), 'poe1', 4);
+  assert.equal(other.card.base, '');
+  assert.equal(other.category, 'weapon.oneaxe');
+});
+
+test('tablet uses and relic filters use the correct PoE2 type and stat sources', async () => {
+  const tablet = await planPriceCheck(copy('Tablet','Rare','Dawn Call\nRitual Tablet','Item Level: 80',
+    '{ Implicit Modifier }\nAdds Ritual Altars to a Map\n10 uses remaining',
+    '{ Prefix Modifier "Test" }\n15(12-18)% increased Experience gain in Map'), 'poe2', 2);
+  assert.deepEqual(queryFor(tablet, /Ritual Altars/, /Experience gain/).stats[0].filters, [
+    {id:'implicit.stat_3166002380',value:{min:9}},
+    {id:'explicit.stat_57434274',value:{min:13}}
+  ]);
+  const relic = await planPriceCheck(copy('Relics','Magic','Urn Relic of Eluding','Item Level: 45',
+    '+0.7 metres to Dodge Roll distance\n9% increased Honour restored'), 'poe2', 3);
+  assert.deepEqual(queryFor(relic, /Dodge Roll/, /Honour/).stats[0].filters, [
+    {id:'sanctum.stat_1040593638', value:{min:0.6}},
+    {id:'sanctum.stat_1583320325', value:{min:8}}
+  ]);
+});
+
+test('advanced variable-word ranges preserve the chosen skill and timeless seed', async () => {
+  const amulet = await planPriceCheck(copy('Amulets', 'Unique', "Replica Dragonfang's Flight\nOnyx Amulet",
+    'Item Level: 81', '+3 to Level of all Defiance Banner(Fireball-Mana-Infused Staff) Gems'), 'poe1', 2);
+  assert.deepEqual(queryFor(amulet,/Defiance Banner/).stats[0].filters,
+    [{id:'explicit.indexable_skill_242',value:{min:3}}]);
+  const jewel=await planPriceCheck(copy('Jewels', 'Unique', 'Elegant Hubris\nTimeless Jewel', 'Item Level: 85',
+    '{ Unique Modifier }\nCommissioned 34567(2000-160000) coins to commemorate Cadiro(Cadiro-Victario)\nPassives in radius are Conquered by the Eternal Empire'), 'poe1', 3);
+  assert.deepEqual(queryFor(jewel,/Cadiro/).stats[0].filters,
+    [{id:'explicit.pseudo_timeless_jewel_cadiro',value:{min:34567,max:34567}}]);
+});
+
+
+test('maps use displayed pack size, quantity and waystone properties without locking incidental affixes', async () => {
+  const map = await planPriceCheck(copy('Maps','Rare','Cloud Rush\nMap (Tier 14)',
+    'Monster Pack Size: +30% (augmented)\nItem Quantity: +80%\nItem Rarity: +40%',
+    'Item Level: 81', '{ Prefix Modifier "Sharp" (Tier: 1) }\n25% increased Monster Damage'), 'poe1', 1);
+  const normal = buildRequest(map, selection(map)).body.query;
+  assert.deepEqual(normal.filters.map_filters.filters.map_iiq, {min:72});
+  assert.deepEqual(normal.filters.map_filters.filters.map_packsize, {min:27});
+  assert.deepEqual(normal.stats[0].filters, []);
+  const stone = await planPriceCheck(copy('Waystones','Rare','Test\nWaystone (Tier 15)',
+    'Pack Size: +40%\nRevives Available: 2\nMonster Effectiveness: +10%\nMonster Rarity: +20%\nWaystone Drop Chance: +100%\nGold Found: +20%',
+    'Item Level: 82'), 'poe2', 2);
+  assert.deepEqual(buildRequest(stone,selection(stone)).body.query.filters.map_filters.filters, {
+    map_tier:{min:15,max:15}, map_bonus:{min:90}, map_packsize:{min:36}
+  });
+  assert.deepEqual(queryFor(stone, 'p-map_revives', 'p-map_rare_monsters', 'p-map_magic_monsters', 'p-map_gold').filters.map_filters.filters, {
+    map_revives:{min:2}, map_rare_monsters:{min:18}, map_magic_monsters:{min:9}, map_gold:{min:18}
+  });
+});
+
+test('pure and hybrid tiers stay distinct when the search uses a combined roll', async () => {
+  for (const game of ['poe1','poe2']) {
+    const data = game === 'poe1' ? require('../data/poe1/PoE1Modifiers/Bows.json') :
+      require('../data/poe2/Rise of the Abyssal/Bows.json');
+    const mods = data.filter(m=>m.domain==='normal' && m.side==='prefix');
+    const base = game === 'poe1' ? 'Spine Bow' : 'Warmonger Bow';
+    const plan = lines => planPriceCheck(copy('Bows','Rare','Test\n'+base,'Item Level: 84',lines),game,1,
+      async () => [{domain:'normal',side:'prefix',mods}]);
+    const pure = '{ Prefix Modifier "Merciless" (Tier: 1) }\n175% increased Physical Damage';
+    const hybrid = '{ Prefix Modifier "Dictator\'s" (Tier: 1) }\n78% increased Physical Damage\n+180 to Accuracy Rating';
+    const both = await plan(pure+'\n'+hybrid);
+    const row = find(both,/175%/);
+    assert.equal(row.value,253);
+    assert.equal(row.tierGroups.length,2);
+    assert.deepEqual(row.tierGroups.map(g=>[g.choices[0].min,g.choices[0].max]).sort(),[[170,179],[75,79]]);
+    const [one,two] = row.rules.map(({id})=>({properties:false,thresholds:{[id]:3}}));
+    for (const [lines,expected] of [[pure,[true,false]],[hybrid,[false,true]],
+      ['78% increased Physical Damage',[false,false]],[pure.replace('Tier: 1','Tier: 4'),[false,false]]]) {
+      const single = find(await plan(lines),/increased Physical Damage/);
+      assert.deepEqual([one,two].map(rule=>selectedByRule(single,rule)),expected);
+    }
+    const query = buildRequest(both,selection(both,{filters:[{key:row.key,min:245,max:258}]}));
+    assert.deepEqual(query.body.query.stats[0].filters[0].value,{min:245,max:258});
+  }
+});
+
+test('ordinary socket counts stay out of filters, corrupted and exceptional counts remain', async () => {
+  for (const game of ['poe1','poe2']) {
+    const poe2 = game === 'poe2';
+    const base = poe2 ? 'Warmonger Bow' : 'Spine Bow';
+    const sockets = poe2 ? 'S S' : 'G-G-G-G-G-G';
+    for (const [extra,corrupted] of [[false,false],[true,false],[false,true]]) {
+      const text = copy('Bows','Rare','Test\n'+base,'Sockets: '+sockets+(extra ? poe2 ? ' S' : ' G' : ''),
+        'Item Level: 85',corrupted ? 'Corrupted' : '30% increased Physical Damage');
+      const plan = await planPriceCheck(text,game,1);
+      const count = find(plan,poe2?'p-rune_sockets':'p-sockets');
+      assert.equal(count.hiddenSocketCount,!extra && !corrupted);
+      if (count.hiddenSocketCount) assert.ok(!count.picked);
+      if (!poe2) assert.equal(find(plan,'p-links').value,6);
+    }
+  }
+});

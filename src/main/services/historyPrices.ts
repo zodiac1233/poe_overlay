@@ -18,7 +18,8 @@ interface PriceBook {
 
 interface Cache {
   books: Record<string, PriceBook>;
-  blockedUntil: number;
+  blockedUntil: number; // Older caches stored an unattributed global deadline.
+  providerUntil: Partial<Record<OverlayVersion, number>>;
 }
 
 interface PriceLog { Time: string; Price: number }
@@ -29,6 +30,9 @@ const CATALOG_HOURS = 7; // the eighth slot is normally the current, unpublished
 const PAGE_HOURS = 30 * 24;
 const WEEK = 7 * 24 * HOUR_MS;
 const FETCH_INTERVAL = 1500;
+// A price check can refresh a league's bulk exchange rates. It must never
+// page through history or send clipboard text to a price provider.
+type Access = boolean | 'snapshot';
 
 function newBook(): PriceBook {
   return { catalogHour: 0, ids: {}, rates: {}, missingIds: {}, gaps: {}, floors: {} };
@@ -125,14 +129,14 @@ export class HistoryPrices {
   private readonly file: string;
   private data?: Cache;
   private tail = Promise.resolve();
-  private nextRequestAt = 0;
+  private readonly nextRequestAt = { poe1: 0, poe2: 0 };
   private retrySaveAt = 0;
 
   constructor(dir: string, private readonly get: (url: string) => Promise<Response>) {
     this.file = join(dir, 'merchant-prices-v1.json');
   }
 
-  read(game: OverlayVersion, league: string, query: PriceQuery, online: boolean): Promise<PriceResult> {
+  read(game: OverlayVersion, league: string, query: PriceQuery, online: Access): Promise<PriceResult> {
     const work = this.tail.then(() => this.run(game, league, query, online));
     this.tail = work.then(() => {}, () => {});
     return work;
@@ -143,6 +147,13 @@ export class HistoryPrices {
     try {
       const data = JSON.parse(await fs.readFile(this.file, 'utf8'));
       if (data?.books && typeof data.books === 'object' && !Array.isArray(data.books) && Number.isFinite(data.blockedUntil)) {
+        // Honour old deadlines across upgrades. New limits belong to either
+        // poe.watch or Scout, across all leagues that share that provider.
+        for (const game of ['poe1','poe2'] as const) {
+          if (!Number.isFinite(data.providerUntil?.[game])) {
+            data.providerUntil = { ...data.providerUntil, [game]: 0 };
+          }
+        }
         for (const [key, entry] of Object.entries(data.books)) {
           const book = entry as PriceBook;
           if (!Number.isInteger(book?.catalogHour) || ![book.ids, book.rates, book.gaps, book.missingIds, book.floors]
@@ -151,7 +162,7 @@ export class HistoryPrices {
         return this.data = data;
       }
     } catch { /* First run or interrupted write. No quotes are better than stale totals. */ }
-    return this.data = { books: {}, blockedUntil: 0 };
+    return this.data = { books: {}, blockedUntil: 0, providerUntil: {} };
   }
 
   private async save(data: Cache): Promise<void> {
@@ -166,7 +177,7 @@ export class HistoryPrices {
     }
   }
 
-  private async run(game: OverlayVersion, league: string, query: PriceQuery, online: boolean): Promise<PriceResult> {
+  private async run(game: OverlayVersion, league: string, query: PriceQuery, online: Access): Promise<PriceResult> {
     const watch = game === 'poe1';
     const current = Math.floor(Date.now() / HOUR_MS);
     if (!league || !Array.isArray(query)) return { prices: {}, more: false };
@@ -181,27 +192,41 @@ export class HistoryPrices {
     const cache = await this.load();
     const name = (watch ? 'watch/' : 'scout/') + league;
     const book = cache.books[name] ??= newBook();
-    const blockedUntil = () => Math.max(cache.blockedUntil, book.unavailableUntil ?? 0);
-    let view = lookup(book, wanted, Date.now(), watch);
-    if (online && view.request && Date.now() >= Math.max(blockedUntil(), this.nextRequestAt)) {
-      this.nextRequestAt = Date.now() + FETCH_INTERVAL;
+    const blockedUntil = () => Math.max(cache.blockedUntil, cache.providerUntil[game] ?? 0, book.unavailableUntil ?? 0);
+    const viewRates = () => {
+      const view = lookup(book, wanted, Date.now(), watch);
+      if (online === 'snapshot') {
+        view.request = book.catalogHour < current && wanted.some(([key]) => !view.prices[key]?.[current - 1])
+          ? { kind: watch ? 'watch' : 'catalog' } : undefined;
+      }
+      return view;
+    };
+    let view = viewRates();
+    if (online === 'snapshot' && view.request && Date.now() >= blockedUntil()) {
+      // A league change can follow another check immediately. Wait for
+      // the shared request budget once, without polling a failed source.
+      const wait = this.nextRequestAt[game] - Date.now();
+      if (wait > 0 && wait <= FETCH_INTERVAL) await new Promise(resolve => setTimeout(resolve, wait));
+    }
+    if (online && view.request && Date.now() >= Math.max(blockedUntil(), this.nextRequestAt[game])) {
+      this.nextRequestAt[game] = Date.now() + FETCH_INTERVAL;
       try {
-        await this.fetchPage(league, view.request, book);
+        await this.fetchPage(game, league, view.request, book);
       } catch {
         // No immediate retry on a timeout, offline launch or malformed response.
-        cache.blockedUntil = Math.max(cache.blockedUntil, Date.now() + HOUR_MS / 4);
+        cache.providerUntil[game] = Math.max(cache.providerUntil[game] ?? 0, Date.now() + HOUR_MS / 4);
       }
       await this.save(cache);
-      view = lookup(book, wanted, Date.now(), watch);
+      view = viewRates();
     } else if (this.retrySaveAt && Date.now() >= this.retrySaveAt) {
       await this.save(cache);
     }
     const offline = !!view.request && blockedUntil() > Date.now();
-    const retryAt = view.request ? Math.max(this.nextRequestAt, blockedUntil()) : view.retryAt;
+    const retryAt = view.request ? Math.max(this.nextRequestAt[game], blockedUntil()) : view.retryAt;
     return { prices: view.prices, daily: view.daily, more: !!view.request && !offline, retryAt, offline, unsaved: !!this.retrySaveAt };
   }
 
-  private async fetchPage(league: string, request: Request, book: PriceBook): Promise<void> {
+  private async fetchPage(game: OverlayVersion, league: string, request: Request, book: PriceBook): Promise<void> {
     const name = encodeURIComponent(league);
     const scout = 'https://api.poe2scout.com/poe2/Leagues/' + name + '/';
     let endpoint: string;
@@ -230,7 +255,7 @@ export class HistoryPrices {
     if (!res.ok) {
       const delay = res.headers.get('retry-after');
       const until = delay && /^\d+$/.test(delay) ? now + Number(delay) * 1000 : Date.parse(delay ?? '');
-      if (res.status === 429 || until > now) this.data!.blockedUntil = Math.max(now + HOUR_MS, until || 0);
+      if (res.status === 429 || until > now) this.data!.providerUntil[game] = Math.max(now + HOUR_MS, until || 0);
       throw Error('Price source unavailable');
     }
 

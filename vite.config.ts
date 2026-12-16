@@ -8,7 +8,8 @@ export default defineConfig({
     outDir: 'dist/renderer',
     rollupOptions: {
       input: {
-        overlay: path.resolve(__dirname, 'src/renderer/overlay.html')
+        overlay: path.resolve(__dirname, 'src/renderer/overlay.html'),
+        price: path.resolve(__dirname, 'src/renderer/price.html')
       }
     },
     emptyOutDir: true

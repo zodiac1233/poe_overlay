@@ -1,0 +1,334 @@
+// Run in Electron with a display. No game, clipboard access, account or network required.
+const { app, BrowserWindow, screen, session, shell } = require('electron');
+const assert = require('node:assert/strict');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+
+const temp = mkdtempSync(join(tmpdir(), 'xilehud-price-test-'));
+const resources = process.env.XILEHUD_TEST_RESOURCES;
+if (resources) {
+  Object.defineProperty(process, 'resourcesPath', { value: resources });
+  Object.defineProperty(app, 'isPackaged', { value: true });
+}
+app.setPath('userData', temp);
+app.on('window-all-closed', () => {}); // Reopen several times in the same process.
+app.on('quit', () => {
+  try { rmSync(temp, { recursive: true, force: true }); } catch { /* Chromium may still hold the profile. */ }
+});
+
+const bow = `Item Class: Bows
+Rarity: Rare
+Dusk Flight
+Gemini Bow
+--------
+Physical Damage: 140-260 (augmented)
+Attacks per Second: 1.40
+--------
+Sockets: S S S
+--------
+Item Level: 83
+--------
+{ Suffix Modifier "of the Hunt" (Tier: 1) }
++4(4-4) to Level of all Projectile Skills
+--------
+Note: ~price 100 divine`;
+const ring = `Item Class: Rings
+Rarity: Rare
+Flame Knot
+Iron Ring
+--------
+Requirements:
+Level: 43
+--------
+Item Level: 75
+--------
++30 to maximum Life
++10% to Fire Resistance`;
+
+async function until(test, description) {
+  const end = Date.now() + 6000;
+  do {
+    if (await test()) return;
+    await wait(20);
+  } while (Date.now() < end);
+  throw Error('Timed out waiting for ' + description);
+}
+
+async function main() {
+  const root = resources ? join(process.resourcesPath, 'app.asar') : join(__dirname, '..');
+  const { PriceWindow, priceTarget } = require(join(root, 'dist/main/price/priceWindow.js'));
+  // The game can occupy a different monitor or extend behind the taskbar.
+  const gameRect = { x: -2560, y: -160, width: 2560, height: 1600 };
+  const view = { ...gameRect, height: 1536 };
+  const pick = priceTarget({ x: -800, y: 32 }, gameRect, view);
+  assert.equal(pick.edge, 'right');
+  assert.equal(pick.x, 1760);
+  assert.equal(pick.y, 192);
+  assert.equal(pick.panelWidth, 986);
+  assert.equal(priceTarget({ x: -2500, y: 0 }, gameRect, view).edge, 'left');
+  assert.equal(priceTarget({ x: 1, y: 0 }, gameRect, view), undefined);
+  assert.equal(priceTarget({ x: -2500, y: 1400 }, gameRect, view), undefined);
+  const requests = [];
+  let loggedIn = false;
+  let rejectLogin = false;
+  let attempts = 0;
+  for (const client of [session.defaultSession, session.fromPartition('xilehud-price-guest')]) {
+    client.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_, done) => {
+      attempts++;
+      done({ cancel: true });
+    });
+    client.fetch = async (url, options) => {
+      requests.push({ url, options, signed: client === session.defaultSession, at: Date.now() });
+      if (rejectLogin) return Response.json({}, { status: 401 });
+      return Response.json(options.method === 'POST' ? { id: 'test-id', total: 1, result: ['offer'] } : {
+        result: [{
+          item: { name: 'Comparable', typeLine: 'Gemini Bow', explicitMods: ['+4 to Level of all Projectile Skills'] },
+          listing: { price: { amount: 4, currency: 'divine' }, account: { name: 'Example' } }
+        }]
+      });
+    };
+  }
+  let opened;
+  shell.openExternal = async url => { opened = url; };
+  const settings = new Map([['priceCheck', {poe1:{currencies:[]},poe2:{currencies:[]}}]]);
+  const listeners = ['display-metrics-changed', 'display-removed'].map(event => [event, screen.listenerCount(event)]);
+  const panel = new PriceWindow();
+  const active = () => BrowserWindow.getAllWindows();
+  const js = code => active()[0].webContents.executeJavaScript(code);
+  const click = selector => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const closed = () => until(() => !panel.open && active().length === 0, 'window destruction');
+  // Destroying the renderer can interrupt the reply to executeJavaScript.
+  // The window's disappearance is the acknowledgement for these actions.
+  const closeWith = async action => {
+    void js(action).catch(() => {});
+    await closed();
+  };
+  const bounds = screen.getPrimaryDisplay().bounds;
+  const stash = { x: bounds.x + Math.round(bounds.width * .12), y: bounds.y + Math.round(bounds.height * .4) };
+  const inventory = { ...stash, x: bounds.x + Math.round(bounds.width * .88) };
+  async function assertPlacement(point, selector = '#panel', flush = true) {
+    // The window manager may apply the initial 1px clamp after show().
+    // Wait for the controller's bounded placement correction before measuring.
+    await wait(130);
+    await until(async () => {
+      const frame = active()[0].getContentBounds();
+      return frame.width === bounds.width && frame.height === bounds.height &&
+        await js('innerHeight === ' + frame.height + ' && innerWidth === ' + frame.width);
+    }, 'viewport resize');
+    const { frame, marker, interactive } = await js(`(() => {
+      const ring = document.querySelector('#item-marker');
+      return { frame: document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON(),
+        marker: ring.getBoundingClientRect().toJSON(), interactive: getComputedStyle(ring).pointerEvents };
+    })()`);
+    const win = active()[0].getContentBounds();
+    assert.equal(interactive, 'none');
+    assert.equal(marker.width, 34);
+    assert.ok(Math.abs(win.x + marker.x + marker.width / 2 - point.x) < 1);
+    assert.ok(Math.abs(win.y + marker.y + marker.height / 2 - point.y) < 1);
+    assert.ok(frame.width > 0 && frame.left >= 0 && frame.right <= win.width + 1, selector);
+    if (win.height >= 680 && selector === '#panel') {
+      assert.equal(frame.height, win.height);
+      assert.equal(frame.top, 0);
+      assert.equal(await js("getComputedStyle(document.querySelector('#panel')).borderRadius"),'0px');
+      assert.notEqual(await js("getComputedStyle(document.body).backgroundColor"),'rgba(0, 0, 0, 0)');
+      assert.ok(await js(`(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        return box('#rows').height > 80 && box('#results').height > 80
+          && box('#rows').bottom <= box('#results').top
+          && box('#results').bottom <= box('footer').top + 1
+          && box('footer').bottom <= innerHeight;
+      })()`), 'both lists visible with offers below the filters');
+    }
+    const reserve = Math.min(bounds.height * 986 / 1600, bounds.width / 2);
+    if (flush && selector === '#panel') assert.ok(Math.abs((point === stash ? frame.left : win.width - frame.right) - reserve) < 1);
+    if (point === stash) assert.ok(win.x + frame.left >= bounds.x + reserve, 'stash covered by ' + selector);
+    else assert.ok(win.x + frame.right <= bounds.x + bounds.width - reserve, 'inventory covered by ' + selector);
+  }
+  let releaseRates;
+  const pendingRates = new Promise(resolve => { releaseRates = resolve; });
+  const prices = { async read(_game, _league, query) {
+    await pendingRates;
+    return { prices: Object.fromEntries(query.map(([id, [hour]]) => [id, { [hour]: 0.01 }])) };
+  } };
+  async function show(game, text, cursor, source) {
+    assert.equal(active().length, 0);
+    panel.show({ game, text, cursor, source, league: 'Standard', settings, prices, readTiers: async () => [],
+      hasSession: async () => loggedIn, login: async () => {} });
+    await until(() => panel.open && active()[0].isVisible(), 'visible panel');
+    assert.equal(active().length, 1);
+    assert.equal(await js('typeof window.require'), 'undefined');
+  }
+
+  // A game-triggered miss must not raise a paste window, even if the
+  // game is still foreground and would normally allow the panel to open.
+  const windows = require(join(root, 'dist/main/ui/windowsOverlay.js'));
+  const source = { hwnd: 123n, pid: 42 };
+  const foreground = windows.foregroundGame;
+  windows.foregroundGame = () => source;
+  let shown = 0, focused = 0, sessions = 0;
+  const watch = (_, win) => {
+    win.on('show', () => shown++);
+    win.on('focus', () => focused++);
+  };
+  app.on('browser-window-created', watch);
+  for (const game of ['poe1','poe2']) {
+    const options = { game, source, cursor: stash, league: 'Standard', settings, prices,
+      readTiers: async () => [], hasSession: async () => { sessions++; return false; }, login: async () => {} };
+    const before = sessions;
+    for (const text of [undefined, '', '  ']) {
+      panel.show({ ...options, text });
+      assert.equal(active().length, 0);
+      assert.equal(sessions, before, 'empty hotkey must skip login lookup');
+    }
+    panel.show({ ...options, text: 'Item Class: Boots\nRarity: Rare\n' });
+    await closed();
+    assert.deepEqual([shown,focused,requests.length], [0,0,0]);
+  }
+  app.removeListener('browser-window-created', watch);
+  await show('poe2', bow, stash, source);
+  windows.foregroundGame = foreground;
+  const rowHeight = () => js("document.querySelector('#signInRow').offsetHeight");
+  assert.ok(await rowHeight() > 0);
+  await assertPlacement(stash);
+  await click('#preferences');
+  await assertPlacement(stash, '#settings');
+  const info = await js("document.querySelector('#viewportInfo').innerText");
+  assert.match(info, /Display \d+ × \d+ px · \d+% scale/);
+  assert.match(info, /Overlay \d+ × \d+ px/);
+  // Reproduce a work-area clamp while the modal backdrop is visible.
+  const clipped = Math.ceil(62 / screen.getPrimaryDisplay().scaleFactor);
+  active()[0].setContentBounds({ ...bounds, height: bounds.height - clipped });
+  await until(() => active()[0].getContentBounds().height < bounds.height - 10, 'test taskbar clamp');
+  screen.emit('display-metrics-changed', {}, screen.getPrimaryDisplay(), ['workArea']);
+  await until(async () => {
+    const actual = active()[0].getContentBounds();
+    return Math.abs(actual.height - bounds.height) <= 2 && Math.abs(actual.y - bounds.y) <= 1 &&
+      Math.abs(await js('innerHeight') - bounds.height) <= 2;
+  }, 'settings backdrop restored to full height');
+  await assertPlacement(stash, '#settings');
+  await click('#cancelPrefs');
+  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 3);
+  assert.equal(await js("document.querySelector('.tier').textContent"), 'S1');
+  await click('.conditions li button');
+  assert.equal(await js("document.activeElement.value"), '252');
+  await js("document.activeElement.dispatchEvent(new WheelEvent('wheel',{deltaX:-1,shiftKey:true}))");
+  assert.equal(await js('document.activeElement.value'), '262');
+  await js("document.activeElement.dispatchEvent(new MouseEvent('contextmenu'))");
+  assert.equal(await js("document.querySelectorAll('.row.on').length"), 2);
+  await click('.remove-filter');
+  assert.equal(await js("document.querySelectorAll('.row.on').length"), 1);
+  await click('#pick');
+  assert.equal(await js("document.querySelectorAll('.row.on').length"), 3);
+  assert.equal(requests.length, 0);
+  await js("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+  await until(() => js("document.querySelector('.offer')?.textContent.includes('4 Divine')"), 'a priced offer');
+  await js("document.querySelector('.offer summary').dispatchEvent(new MouseEvent('mouseenter'))");
+  assert.equal(await js("document.querySelector('#tooltip').hidden"), false);
+  releaseRates();
+  await until(() => js("document.querySelector('.offer .equivalents')?.textContent.includes('400 C')"), 'local conversion');
+  assert.equal(await js("document.querySelector('#tooltip').hidden"), false, 'rate arrival must preserve the hovered item');
+  assert.match(await js("document.querySelector('#tooltip').textContent"), /400 C/);
+  await assertPlacement(stash, '#tooltip');
+  if (active()[0].getContentBounds().height >= 680) {
+    assert.ok(await js("document.querySelector('#tooltip').getBoundingClientRect().bottom <= document.querySelector('.offer summary').getBoundingClientRect().top"),
+      'hovering a listing should leave its price visible');
+  }
+  await assertPlacement(stash);
+  await click('.offer summary');
+  assert.equal(await js("document.querySelector('.offer').open"), true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].signed, false);
+  const props = JSON.parse(requests[0].options.body).query.filters.equipment_filters.filters;
+  assert.equal(props.dps.min, 252);
+  assert.equal(props.pdps, undefined, 'base damage alone must not activate a physical filter');
+  assert.doesNotMatch(requests[0].options.body, /Dusk Flight|~price/);
+  await click('#search');
+  await until(() => js("document.querySelector('#resultInfo').textContent.includes('Cached')"), 'cache hit');
+  assert.equal(requests.length, 2);
+  await closeWith("document.querySelector('#open').click()");
+  assert.equal(opened, 'https://pathofexile2.com/trade/search/poe2/Standard/test-id');
+
+  await show('poe1', ring, inventory);
+  await assertPlacement(inventory);
+  const cap = '.row[data-key="p-lvl"]';
+  assert.equal(await js(`document.querySelector('${cap} input[type=checkbox]').checked`), false);
+  assert.equal(await js(`document.querySelector('${cap} input[type=number]').value`), '43');
+  await click(cap + ' input[type=checkbox]');
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Max required level≤ 43/);
+  await js(`document.querySelector('${cap} input[type=number]').dispatchEvent(new WheelEvent('wheel', {deltaY:1}))`);
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Max required level≤ 42/);
+  await click('#switch');
+  await assertPlacement(inventory, '#panel', false);
+  await click('#signed');
+  assert.ok(await rowHeight() > 0, 'checking the preference does not mean login succeeded');
+  await closeWith("document.querySelector('#close').click()");
+  await show('poe1');
+  assert.ok(await js("document.querySelector('#item-marker').hidden"));
+  assert.equal(settings.get('priceCheck').poe1.target, undefined);
+  assert.equal(settings.get('priceCheck').poe1.viewport, undefined);
+  assert.ok(await js("document.querySelector('#signed').checked"));
+  assert.ok(await js("document.querySelector('#workbench').hidden"));
+  active()[0].webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  await closed();
+  await show('poe2', bow, inventory);
+  assert.equal(await js("document.querySelector('#signed').checked"), false);
+  await assertPlacement(inventory);
+  await js(`(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', ${JSON.stringify(ring)});
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  })()`);
+  await until(() => js("document.querySelector('#name').textContent === 'Flame Knot'"), 'replacement item');
+  screen.emit('display-metrics-changed', {}, screen.getPrimaryDisplay(), ['workArea']);
+  await wait(125);
+  assert.ok(await js("document.querySelector('#item-marker').hidden && !document.body.dataset.source"));
+  active()[0].emit('blur');
+  await closed();
+  await show('poe2', 'invalid item', stash);
+  assert.ok(await js("document.querySelector('#workbench').hidden"));
+  assert.ok(await js("document.querySelector('#item-marker').hidden"));
+  await closeWith("document.body.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}))");
+  assert.equal(requests.length, 2);
+  loggedIn = true;
+  await show('poe2', bow, inventory);
+  assert.equal(await rowHeight(), 0, 'existing login hides the whole prompt even in guest mode');
+  assert.equal(await js("document.querySelector('#signed').checked"), false);
+  await click('#preferences');
+  await click('#useLogin');
+  await click('#cancelPrefs');
+  assert.equal(await js("document.querySelector('#signed').checked"), false);
+  await click('#mode');
+  assert.equal(await js("document.querySelector('#useLogin').checked"), false);
+  await click('#useLogin');
+  await click('#savePrefs');
+  assert.equal(await js("document.querySelector('#signed').checked"), true);
+  assert.equal(await rowHeight(), 0);
+  await closeWith("window.priceCheck.close()");
+  assert.equal(settings.get('priceCheck').poe2.signedInMode, true);
+  assert.equal(settings.get('priceCheck').poe2.loggedIn, undefined);
+  await show('poe1', ring, stash);
+  assert.equal(await rowHeight(), 0);
+  assert.doesNotMatch(await js("document.querySelector('#help').textContent"), /sign in|sign-in/i);
+  rejectLogin = true;
+  // The request budget survives closing and reopening the panel.
+  await wait(Math.max(0, requests.at(-1).at + 1500 - Date.now()));
+  await click('#search');
+  await until(async () => (await rowHeight()) > 0, 'sign-in prompt after rejected session');
+  assert.equal(requests.length, 3);
+  assert.equal(requests.at(-1).signed, true);
+  await closeWith("window.priceCheck.close()");
+  loggedIn = false;
+  await show('poe2', bow, inventory);
+  assert.ok(await rowHeight() > 0, 'sign-out restores prompt despite saved login preference');
+  await closeWith("document.querySelector('#login').click()");
+  assert.equal(attempts, 0);
+  for (const [event, count] of listeners) assert.equal(screen.listenerCount(event), count, event);
+  console.log('PASS: silent hotkey misses, retry, tray paste, login and teardown, 3 mocked requests, no network traffic.');
+}
+
+app.whenReady().then(main).then(() => app.exit(0), error => {
+  console.error(error);
+  app.exit(1);
+});

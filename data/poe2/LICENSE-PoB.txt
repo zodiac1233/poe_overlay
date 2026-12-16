@@ -1,6 +1,6 @@
-PoE2 shield modifiers and 1.0 passive tree
+PoE2 armour and shield modifiers and 1.0 passive tree
 
-Regular shield tiers and the 1.0 passive tree use data from Path of Building Community.
+Regular shield tiers, three-defence glove, boot and helmet tiers and the 1.0 passive tree use data from Path of Building Community.
 https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/TreeData/1_0/tree.lua
 https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data
 

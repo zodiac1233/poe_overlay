@@ -789,7 +789,7 @@
     {
       "name": "Summon Stone Golem of Safeguarding",
       "slug": "Summon_Stone_Golem_of_Safeguarding",
-      "description": "Summons a Stone Golem that takes a portion of the melee damage you recieve from enemy hits from its life before yours. In addition to its melee attack, the Stone Golem uses a rolling charge and a powerful slam that can taunt enemies.",
+      "description": "Summons a Stone Golem that takes a portion of the melee damage you receive from enemy hits from its life before yours. In addition to its melee attack, the Stone Golem uses a rolling charge and a powerful slam that can taunt enemies.",
       "tags": [
         "Minion",
         "Spell",

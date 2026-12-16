@@ -1,4 +1,5 @@
 import { catalogHelp } from "../../../shared/catalogError";
+import { attachCurrencyQuote } from "../../../shared/currencyQuote";
 // PoE1 Currency module
 import { applyFilterChipChrome, type ChipChrome } from "../../../utils";
 import { bindImageFallback } from "../../utils/imageFallback";
@@ -266,6 +267,7 @@ export function render(list: CurrencyItem[], initialSearch = ''): void {
         </div>
         ${stackSize ? `<div style='font-size:11px; color:var(--text-muted);'>Stack: ${stackSize}</div>` : ''}
         <div style='font-size:11px;'>${modsHtml}</div>`;
+      if (c.name) attachCurrencyQuote(card, 'poe1', c.name);
       wrap.appendChild(card);
     });
     

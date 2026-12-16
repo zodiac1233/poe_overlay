@@ -70,30 +70,34 @@
           "id": "a1_mudflats_1",
           "type": "quest",
           "zone": "The Mud Flats",
-          "description": "Find 3 Glyphs in water streams",
+          "description": "Collect all three glyphs and enter The Submerged Passage",
           "hint": "The streams form a triangle or line pattern",
           "layoutTip": "All 3 nests are in a triangle pattern. The zone has three major layout variants: East, North, and South. Look for quest markers and the exit in the general direction of the variant.",
           "checkable": true,
           "zoneId": "1_1_3",
-          "nextZoneId": "1_1_2"
+          "nextZoneId": "1_1_4_1"
         },
         {
           "id": "a1_mudflats_2",
-          "type": "navigation",
-          "zone": "The Mud Flats",
-          "description": "Find and enter Submerged Passage",
+          "type": "waypoint",
+          "zone": "The Submerged Passage",
+          "description": "Activate the waypoint",
           "checkable": true,
-          "zoneId": "1_1_3",
-          "nextZoneId": "1_1_2"
+          "zoneId": "1_1_4_1",
+          "nextZoneId": "1_1_2",
+          "whenOptionalHidden": {
+            "description": "Activate the waypoint and travel to Lioneye's Watch",
+            "nextZoneId": "1_1_town"
+          }
         },
         {
           "id": "a1_mudflats_3",
           "type": "optional",
-          "zone": "The Mud Flats",
-          "description": "Waypoint back to The Coast",
+          "zone": "The Submerged Passage",
+          "description": "Take the waypoint to The Coast for the Medicine Chest",
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
-          "zoneId": "1_1_3",
+          "zoneId": "1_1_4_1",
           "nextZoneId": "1_1_2"
         },
         {
@@ -117,7 +121,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_1_2a",
-          "nextZoneId": "1_1_town"
+          "nextZoneId": "1_1_town",
+          "hidden": "optional"
         },
         {
           "id": "a1_tidal_2",
@@ -127,26 +132,32 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_1_2a",
-          "nextZoneId": "1_1_town"
+          "nextZoneId": "1_1_town",
+          "hidden": "optional"
         },
         {
           "id": "a1_town2_1",
           "type": "npc_quest",
           "zone": "Lioneye's Watch",
-          "description": "Turn in quests to Tarkleigh and Nessa",
+          "description": "Speak to Tarkleigh for your gems and Nessa for Mercy Mission",
           "quest": "Breaking Some Eggs & Mercy Mission",
           "reward": "Quicksilver Flask, Level 4 Support Gems",
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_1_town",
-          "nextZoneId": "1_1_4_1"
+          "nextZoneId": "1_1_4_1",
+          "whenOptionalHidden": {
+            "description": "Speak to Tarkleigh for your gems",
+            "quest": "Breaking Some Eggs",
+            "reward": null,
+            "optionalNote": null
+          }
         },
         {
           "id": "a1_town2_2",
           "type": "waypoint",
           "zone": "Lioneye's Watch",
           "description": "Waypoint to Submerged Passage",
-          "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_1_town",
           "nextZoneId": "1_1_4_1"
@@ -233,6 +244,11 @@
         },
         {
           "id": "a1_flooded_1",
+          "zoneReward": {
+            "id": "a1-dweller",
+            "passives": 1,
+            "hint": "Kill the Deep Dweller. Get the book from Tarkleigh."
+          },
           "type": "kill_boss",
           "zone": "The Flooded Depths",
           "description": "Kill Deep Dweller",
@@ -252,6 +268,12 @@
         },
         {
           "id": "a1_town4_1",
+          "zoneReward": {
+            "id": "a1-dweller",
+            "passives": 1,
+            "hint": "Get the Deep Dweller book from Tarkleigh and use it.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "Lioneye's Watch",
           "description": "Talk to Tarkleigh for Passive Point",
@@ -270,7 +292,8 @@
           "reward": "Level 8 Support Gems",
           "checkable": true,
           "zoneId": "1_1_town",
-          "nextZoneId": "1_1_7_1"
+          "nextZoneId": "1_1_7_1",
+          "rewardNpc": "Nessa"
         },
         {
           "id": "a1_town4_3",
@@ -344,7 +367,8 @@
           "hint": "All classes can buy Faster Attacks Support from Nessa now.",
           "checkable": true,
           "zoneId": "1_1_town",
-          "nextZoneId": "1_1_8"
+          "nextZoneId": "1_1_8",
+          "rewardNpc": "Tarkleigh"
         },
         {
           "id": "a1_town5_2",
@@ -436,6 +460,11 @@
         },
         {
           "id": "a1_cave_1",
+          "zoneReward": {
+            "id": "a1-fairgraves",
+            "passives": 1,
+            "hint": "Take the Allflame back to Fairgraves in the Ship Graveyard."
+          },
           "type": "quest",
           "zone": "The Ship Graveyard Cave",
           "description": "Collect the Allflame in the cave",
@@ -456,6 +485,11 @@
         },
         {
           "id": "a1_shipyard_4",
+          "zoneReward": {
+            "id": "a1-fairgraves",
+            "passives": 1,
+            "hint": "Bring the Allflame from the cave to Fairgraves. Kill him, then talk to Bestel."
+          },
           "type": "kill_boss",
           "zone": "The Ship Graveyard",
           "description": "Give the Allflame to Fairgraves, then kill him",
@@ -474,6 +508,12 @@
         },
         {
           "id": "a1_town7_1",
+          "zoneReward": {
+            "id": "a1-fairgraves",
+            "passives": 1,
+            "hint": "Get the book for defeating Fairgraves from Bestel and use it.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "Lioneye's Watch",
           "description": "Talk to Bestel for Passive Point",
@@ -800,6 +840,10 @@
         },
         {
           "id": "a2_bridge_2",
+          "zoneReward": {
+            "label": "Bandit choice",
+            "hint": "For +1 passive from Eramir, kill all three bandits, including Kraityn."
+          },
           "type": "kill_boss",
           "zone": "The Broken Bridge",
           "description": "Kill Kraityn and collect his Amulet",
@@ -840,6 +884,10 @@
         },
         {
           "id": "a2_wetlands_1",
+          "zoneReward": {
+            "label": "Bandit choice",
+            "hint": "For +1 passive from Eramir, kill all three bandits, including Oak."
+          },
           "type": "kill_boss",
           "zone": "The Wetlands",
           "description": "Kill Oak and collect his Amulet",
@@ -869,6 +917,10 @@
         },
         {
           "id": "a2_western_3",
+          "zoneReward": {
+            "label": "Bandit choice",
+            "hint": "Killing all three bandits, including Alira, gives a separate +1 passive from Eramir."
+          },
           "type": "kill_boss",
           "zone": "The Western Forest",
           "description": "Kill or Help Alira",
@@ -890,6 +942,11 @@
         },
         {
           "id": "a2_western_5",
+          "zoneReward": {
+            "id": "a2-way-forward",
+            "passives": 1,
+            "hint": "Kill Arteri and use his emblem on the seal. Return to Bestel in Act 1."
+          },
           "type": "quest",
           "zone": "The Western Forest",
           "description": "Use the Thaumetic Emblem on the seal, then return to town",
@@ -900,6 +957,11 @@
         },
         {
           "id": "a2_town5_1",
+          "zoneReward": {
+            "label": "Bandit choice",
+            "hint": "If you killed all three bandits, speak to Eramir for +1 passive.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Forest Encampment",
           "description": "Talk to Eramir (if killed all bandits)",
@@ -921,6 +983,12 @@
         },
         {
           "id": "a2_act1town_1",
+          "zoneReward": {
+            "id": "a2-way-forward",
+            "passives": 1,
+            "hint": "After breaking the seal in the Western Forest, speak to Bestel.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "Lioneye's Watch",
           "description": "Talk to Bestel for Passive Point",
@@ -994,6 +1062,11 @@
         },
         {
           "id": "a2_crypt2_1",
+          "zoneReward": {
+            "id": "a2-golden-hand",
+            "passives": 1,
+            "hint": "Take the Golden Hand from the altar to Yeena."
+          },
           "type": "quest",
           "zone": "The Crypt Level 2",
           "description": "Find altar and collect Golden Hand",
@@ -1016,6 +1089,12 @@
         },
         {
           "id": "a2_town6_1",
+          "zoneReward": {
+            "id": "a2-golden-hand",
+            "passives": 1,
+            "hint": "Give Yeena the Golden Hand and use the book.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Forest Encampment",
           "description": "Talk to Yeena",
@@ -1313,6 +1392,11 @@
         },
         {
           "id": "a3_sewers_2",
+          "zoneReward": {
+            "id": "a3-busts",
+            "passives": 1,
+            "hint": "Collect all three Platinum Busts for Hargan."
+          },
           "type": "quest",
           "zone": "The Sewers",
           "description": "Collect all 3 Platinum Busts",
@@ -1388,6 +1472,12 @@
         },
         {
           "id": "a3_town3_1",
+          "zoneReward": {
+            "id": "a3-busts",
+            "passives": 1,
+            "hint": "Give Hargan all three Platinum Busts and use the book.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "The Sarn Encampment",
           "description": "Talk to Hargan for Passive Point",
@@ -1438,11 +1528,10 @@
         },
         {
           "id": "a3_battlefront_3",
-          "type": "optional",
+          "type": "navigation",
           "zone": "The Battlefront",
-          "description": "Enter Solaris Temple Level 1 (if not Level 23½)",
-          "hint": "Head 1 o'clock to entrance. If already Level 23½+, skip to Docks",
-          "optionalNote": "For XP if underleveled",
+          "description": "Enter The Solaris Temple Level 1",
+          "hint": "Head towards 1 o'clock. Unlock the level 2 waypoint before going to The Docks.",
           "checkable": true,
           "zoneId": "1_3_7",
           "nextZoneId": "1_3_8_1"
@@ -1454,7 +1543,6 @@
           "description": "Navigate to Solaris Temple Level 2",
           "hint": "Walk forward until wall, turn toward zone extension",
           "layoutTip": "Move forward until hitting a wall. Check if zone extends further in that direction. If yes, move around the wall and continue forward. If not, turn toward the zone extension and proceed.",
-          "optionalNote": "For XP if underleveled",
           "checkable": true,
           "zoneId": "1_3_8_1",
           "nextZoneId": "1_3_8_2"
@@ -1464,7 +1552,6 @@
           "type": "waypoint",
           "zone": "The Solaris Temple Level 2",
           "description": "Activate Waypoint",
-          "optionalNote": "For XP if underleveled",
           "checkable": true,
           "zoneId": "1_3_8_2",
           "nextZoneId": "1_3_7"
@@ -1485,7 +1572,6 @@
           "type": "waypoint",
           "zone": "The Solaris Temple Level 2",
           "description": "Waypoint to The Battlefront",
-          "optionalNote": "For XP if underleveled",
           "checkable": true,
           "zoneId": "1_3_8_2",
           "nextZoneId": "1_3_7"
@@ -1632,6 +1718,11 @@
         },
         {
           "id": "a3_lunaris2_1",
+          "zoneReward": {
+            "id": "a3-piety",
+            "passives": 1,
+            "hint": "Defeat Piety here, then get the book from Grigor."
+          },
           "type": "kill_boss",
           "zone": "The Lunaris Temple Level 2",
           "description": "Kill Piety for Tower Key",
@@ -1664,6 +1755,12 @@
         },
         {
           "id": "a3_town5_1",
+          "zoneReward": {
+            "id": "a3-piety",
+            "passives": 1,
+            "hint": "Speak to Grigor after defeating Piety in the Lunaris Temple.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "The Sarn Encampment",
           "description": "Talk to Grigor for Passive Point",
@@ -1682,7 +1779,8 @@
           "reward": "Level 28 Skill Gems",
           "checkable": true,
           "zoneId": "1_3_town",
-          "nextZoneId": "1_3_13"
+          "nextZoneId": "1_3_13",
+          "hidden": "optional"
         },
         {
           "id": "a3_town5_3",
@@ -1785,7 +1883,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_17_1",
-          "nextZoneId": "1_3_17_2"
+          "nextZoneId": "1_3_17_2",
+          "hidden": "optional"
         },
         {
           "id": "a3_library_2",
@@ -1795,7 +1894,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_17_1",
-          "nextZoneId": "1_3_17_2"
+          "nextZoneId": "1_3_17_2",
+          "hidden": "optional"
         },
         {
           "id": "a3_archives_1",
@@ -1807,7 +1907,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_17_2",
-          "nextZoneId": "1_3_town"
+          "nextZoneId": "1_3_town",
+          "hidden": "optional"
         },
         {
           "id": "a3_archives_2",
@@ -1818,7 +1919,8 @@
           "checkable": true,
           "zoneId": "1_3_17_2",
           "nextZoneId": "1_3_town",
-          "alternativeNextZoneId": "1_1_town"
+          "alternativeNextZoneId": "1_1_town",
+          "hidden": "optional"
         },
         {
           "id": "a3_town7_1",
@@ -1839,7 +1941,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_town",
-          "nextZoneId": "1_3_17_1"
+          "nextZoneId": "1_3_17_1",
+          "hidden": "optional"
         },
         {
           "id": "a3_library_3",
@@ -1851,7 +1954,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_17_1",
-          "nextZoneId": "1_3_15"
+          "nextZoneId": "1_3_15",
+          "hidden": "optional"
         },
         {
           "id": "a3_library_4",
@@ -1861,7 +1965,8 @@
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "1_3_17_1",
-          "nextZoneId": "1_3_15"
+          "nextZoneId": "1_3_15",
+          "hidden": "optional"
         },
         {
           "id": "a3_gardens_6",
@@ -2026,6 +2131,11 @@
         },
         {
           "id": "a4_mines2_1",
+          "zoneReward": {
+            "id": "a4-deshret",
+            "passives": 1,
+            "hint": "Free Deshret's Spirit, then speak to Tasuni."
+          },
           "type": "quest",
           "zone": "The Mines Level 2",
           "description": "Free Deshret's Spirit",
@@ -2077,6 +2187,12 @@
         },
         {
           "id": "a4_town3_1",
+          "zoneReward": {
+            "id": "a4-deshret",
+            "passives": 1,
+            "hint": "Speak to Tasuni after freeing Deshret's Spirit.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "Highgate",
           "description": "Talk to Tasuni for Passive Point",
@@ -2380,8 +2496,8 @@
           "id": "a4_ascent_1",
           "type": "navigation",
           "zone": "The Ascent",
-          "description": "Navigate to portal device",
-          "hint": "Move north, cross long bridge, hug east edge after encampment",
+          "description": "Cross the bridge and follow the eastern edge to the encampment",
+          "hint": "The crafting recipe is in the encampment.",
           "layoutTip": "Move north. In the middle of the zone is a long bridge. After crossing, stick to the east edge until you pass the encampment with the crafting recipe. When the path curves west, follow it west to activate the lever.",
           "checkable": true,
           "zoneId": "1_4_7",
@@ -2389,11 +2505,10 @@
         },
         {
           "id": "a4_ascent_2",
-          "type": "optional",
+          "type": "navigation",
           "zone": "The Ascent",
-          "description": "Activate Crafting Recipe → Activate portal device and enter Act 5",
-          "hint": "Located in the encampment midway through the zone",
-          "optionalNote": "[LEAGUE START] League-start only",
+          "description": "Activate the portal device and enter Act 5",
+          "hint": "Follow the path west and pull the lever.",
           "checkable": true,
           "zoneId": "1_4_7",
           "subtasks": [
@@ -2477,6 +2592,11 @@
         },
         {
           "id": "a5_control_1",
+          "zoneReward": {
+            "id": "a5-miasmeter",
+            "passives": 1,
+            "hint": "Take the Miasmeter to Vilenta."
+          },
           "type": "quest",
           "zone": "The Control Blocks",
           "description": "Collect Miasmeter",
@@ -2579,6 +2699,12 @@
         },
         {
           "id": "a5_town2_2",
+          "zoneReward": {
+            "id": "a5-miasmeter",
+            "passives": 1,
+            "hint": "Give Vilenta the Miasmeter and use the book.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Overseer's Tower",
           "description": "Talk to Vilenta",
@@ -2717,6 +2843,11 @@
         },
         {
           "id": "a5_reliquary_1",
+          "zoneReward": {
+            "id": "a5-torments",
+            "passives": 1,
+            "hint": "Collect all three of Kitava's Torments for Lani."
+          },
           "type": "quest",
           "zone": "The Reliquary",
           "description": "Collect 3x Kitava's Torments",
@@ -2748,6 +2879,12 @@
         },
         {
           "id": "a5_town4_1",
+          "zoneReward": {
+            "id": "a5-torments",
+            "passives": 1,
+            "hint": "Bring all three of Kitava's Torments to Lani.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Overseer's Tower",
           "description": "Talk to Lani",
@@ -2930,6 +3067,11 @@
         },
         {
           "id": "a6_karui_1",
+          "zoneReward": {
+            "id": "a6-tukohama",
+            "passives": 1,
+            "hint": "Defeat Tukohama in his keep, then speak to Tarkleigh."
+          },
           "type": "kill_boss",
           "zone": "The Karui Fortress",
           "description": "Enter Tukohama's Keep and kill Tukohama",
@@ -2963,18 +3105,21 @@
           "id": "a6_ridge_1",
           "type": "waypoint",
           "zone": "The Ridge",
-          "description": "Activate Waypoint",
+          "description": "Activate the waypoint",
           "layoutTip": "Follow the right wall from the entrance.",
           "checkable": true,
           "zoneId": "2_6_6",
-          "nextZoneId": "2_6_2"
+          "nextZoneId": "2_6_2",
+          "whenOptionalHidden": {
+            "description": "Activate the waypoint and travel to Lioneye's Watch",
+            "nextZoneId": "2_6_town"
+          }
         },
         {
           "id": "a6_ridge_2",
           "type": "optional",
           "zone": "The Ridge",
-          "description": "Portal to town then waypoint to Coast (or direct portal to Coast)",
-          "hint": "Can portal directly to Coast or via town waypoint",
+          "description": "Take the waypoint to The Coast for Bestel's Manuscript",
           "optionalNote": "[LEAGUE START] League-start only - if Twilight Strand was cleared",
           "checkable": true,
           "zoneId": "2_6_6",
@@ -3000,7 +3145,8 @@
           "optionalNote": "[LEAGUE START] Only if you need belt upgrade",
           "checkable": true,
           "zoneId": "2_6_3",
-          "nextZoneId": "2_6_town"
+          "nextZoneId": "2_6_town",
+          "hidden": "optional"
         },
         {
           "id": "a6_tidal_2",
@@ -3010,22 +3156,29 @@
           "optionalNote": "[LEAGUE START] Only if you completed Tidal Island",
           "checkable": true,
           "zoneId": "2_6_3",
-          "nextZoneId": "2_6_town"
+          "nextZoneId": "2_6_town",
+          "hidden": "optional"
         },
         {
           "id": "a6_town2_1",
           "type": "npc_quest",
           "zone": "Lioneye's Watch",
-          "description": "Talk to Lilly for Respec Points",
-          "quest": "Fallen from Grace",
-          "reward": "Respec Points (if Twilight Strand cleared)",
+          "description": "If you missed Lilly Roth, collect your reward for clearing The Twilight Strand",
+          "reward": "2 refund points and access to the gem shop",
           "optionalNote": "[LEAGUE START] League-start only",
           "checkable": true,
           "zoneId": "2_6_town",
-          "nextZoneId": "2_6_6"
+          "nextZoneId": "2_6_6",
+          "hidden": "optional"
         },
         {
           "id": "a6_town2_2",
+          "zoneReward": {
+            "id": "a6-tukohama",
+            "passives": 1,
+            "hint": "Speak to Tarkleigh after defeating Tukohama.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Lioneye's Watch",
           "description": "Talk to Tarkleigh",
@@ -3045,7 +3198,8 @@
           "optionalNote": "Only if Tidal Island completed",
           "checkable": true,
           "zoneId": "2_6_town",
-          "nextZoneId": "2_6_6"
+          "nextZoneId": "2_6_6",
+          "hidden": "optional"
         },
         {
           "id": "a6_town2_4",
@@ -3139,6 +3293,11 @@
         },
         {
           "id": "a6_prisoners_1",
+          "zoneReward": {
+            "id": "a6-abberath",
+            "passives": 1,
+            "hint": "Defeat Abberath in his arena, then speak to Bestel."
+          },
           "type": "kill_boss",
           "zone": "Prisoner's Gate",
           "description": "Enter Abberath's Arena and kill Abberath",
@@ -3202,6 +3361,11 @@
         },
         {
           "id": "a6_wetlands_1",
+          "zoneReward": {
+            "id": "a6-ryslatha",
+            "passives": 1,
+            "hint": "Defeat Ryslatha in the Spawning Grounds, then speak to Tarkleigh."
+          },
           "type": "kill_boss",
           "zone": "The Wetlands",
           "description": "Find Spawning Grounds and kill Ryslatha",
@@ -3222,6 +3386,12 @@
         },
         {
           "id": "a6_town3_1",
+          "zoneReward": {
+            "id": "a6-ryslatha",
+            "passives": 1,
+            "hint": "Speak to Tarkleigh after defeating Ryslatha.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Lioneye's Watch",
           "description": "Talk to Tarkleigh",
@@ -3233,6 +3403,12 @@
         },
         {
           "id": "a6_town3_2",
+          "zoneReward": {
+            "id": "a6-abberath",
+            "passives": 1,
+            "hint": "Speak to Bestel after defeating Abberath.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Lioneye's Watch",
           "description": "Talk to Bestel",
@@ -3665,6 +3841,11 @@
         },
         {
           "id": "a7_ashen_2",
+          "zoneReward": {
+            "id": "a7-greust",
+            "passives": 1,
+            "hint": "Defeat Greust, Lord of the Forest, then speak to Eramir."
+          },
           "type": "kill_boss",
           "zone": "The Ashen Fields",
           "description": "Kill Greust/Ralakesh",
@@ -3706,6 +3887,12 @@
         },
         {
           "id": "a7_town2_1",
+          "zoneReward": {
+            "id": "a7-greust",
+            "passives": 1,
+            "hint": "Speak to Eramir after defeating Greust.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Bridge Encampment",
           "description": "Talk to Eramir for Passive Point",
@@ -3780,6 +3967,11 @@
         },
         {
           "id": "a7_causeway_2",
+          "zoneReward": {
+            "id": "a7-kishara",
+            "passives": 1,
+            "hint": "Recover Kishara's Star and bring it to Weylam."
+          },
           "type": "quest",
           "zone": "The Causeway",
           "description": "Collect Kishara's Star",
@@ -3849,6 +4041,11 @@
         },
         {
           "id": "a7_dread_3",
+          "zoneReward": {
+            "id": "a7-gruthkul",
+            "passives": 1,
+            "hint": "Defeat Gruthkul in her den, then speak to Eramir."
+          },
           "type": "kill_boss",
           "zone": "The Dread Thicket",
           "description": "Find Gruthkul's Den and kill Gruthkul",
@@ -3868,6 +4065,12 @@
         },
         {
           "id": "a7_town4_1",
+          "zoneReward": {
+            "id": "a7-kishara",
+            "passives": 1,
+            "hint": "Give Kishara's Star to Weylam.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Bridge Encampment",
           "description": "Talk to Weylam",
@@ -3879,6 +4082,12 @@
         },
         {
           "id": "a7_town4_2",
+          "zoneReward": {
+            "id": "a7-gruthkul",
+            "passives": 1,
+            "hint": "Speak to Eramir after defeating Gruthkul.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Bridge Encampment",
           "description": "Talk to Eramir",
@@ -4104,6 +4313,11 @@
         },
         {
           "id": "a8_quay_2",
+          "zoneReward": {
+            "id": "a8-tolman",
+            "passives": 1,
+            "hint": "Find the Ankh of Eternity. Defeat Tolman at the Resurrection Site and speak to Clarissa."
+          },
           "type": "kill_boss",
           "zone": "The Quay",
           "description": "Enter Resurrection Site and kill Tolman",
@@ -4123,6 +4337,11 @@
         },
         {
           "id": "a8_grain_1",
+          "zoneReward": {
+            "id": "a8-legionnaires",
+            "passives": 1,
+            "hint": "Kill the Gemling Legionnaires, then speak to Maramoa."
+          },
           "type": "quest",
           "zone": "The Grain Gate",
           "description": "Kill the Gemling Legionnaires",
@@ -4293,6 +4512,11 @@
         },
         {
           "id": "a8_gardens_1",
+          "zoneReward": {
+            "id": "a8-yugul",
+            "passives": 1,
+            "hint": "Defeat Yugul in the Pools of Terror, then speak to Hargan."
+          },
           "type": "kill_boss",
           "zone": "The High Gardens",
           "description": "Enter Pools of Terror and kill Yugul",
@@ -4312,6 +4536,12 @@
         },
         {
           "id": "a8_town4_1",
+          "zoneReward": {
+            "id": "a8-yugul",
+            "passives": 1,
+            "hint": "Speak to Hargan after defeating Yugul.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "The Sarn Encampment",
           "description": "Talk to Hargan for Passive Point",
@@ -4323,6 +4553,12 @@
         },
         {
           "id": "a8_town4_2",
+          "zoneReward": {
+            "id": "a8-legionnaires",
+            "passives": 1,
+            "hint": "Speak to Maramoa after killing the Gemling Legionnaires.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "The Sarn Encampment",
           "description": "Talk to Maramoa for Passive Point",
@@ -4334,6 +4570,12 @@
         },
         {
           "id": "a8_town4_3",
+          "zoneReward": {
+            "id": "a8-tolman",
+            "passives": 1,
+            "hint": "Speak to Clarissa after defeating Tolman.",
+            "visitOnly": true
+          },
           "type": "passive",
           "zone": "The Sarn Encampment",
           "description": "Talk to Clarissa for Passive Point",
@@ -4676,6 +4918,11 @@
         },
         {
           "id": "a9_sandpit_1",
+          "zoneReward": {
+            "id": "a9-shakari",
+            "passives": 1,
+            "hint": "Defeat Shakari, then speak to Irasha."
+          },
           "type": "kill_boss",
           "zone": "The Oasis",
           "description": "Kill Shakari",
@@ -4695,6 +4942,12 @@
         },
         {
           "id": "a9_town3_1",
+          "zoneReward": {
+            "id": "a9-shakari",
+            "passives": 1,
+            "hint": "Speak to Irasha after defeating Shakari.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Highgate",
           "description": "Talk to Irasha",
@@ -4757,6 +5010,11 @@
         },
         {
           "id": "a9_quarry_1",
+          "zoneReward": {
+            "id": "a9-feather",
+            "passives": 1,
+            "hint": "Defeat Kira and Garukhan. Take the Sekhema Feather to Irasha or Tasuni."
+          },
           "type": "waypoint",
           "zone": "The Quarry",
           "description": "Activate the waypoint to the west, then kill Kira and Garukhan for the Sekhema Feather",
@@ -4896,6 +5154,12 @@
         },
         {
           "id": "a9_town5_1",
+          "zoneReward": {
+            "id": "a9-feather",
+            "passives": 1,
+            "hint": "Give the Sekhema Feather to Irasha or Tasuni if you still have it.",
+            "visitOnly": true
+          },
           "type": "optional",
           "zone": "Highgate",
           "description": "Give the Sekhema Feather to Irasha or Tasuni if still carrying it",
@@ -5064,6 +5328,11 @@
         },
         {
           "id": "a10_control_1",
+          "zoneReward": {
+            "id": "a10-vilenta",
+            "passives": 1,
+            "hint": "Defeat Vilenta, then speak to Lani."
+          },
           "type": "kill_boss",
           "zone": "The Control Blocks",
           "description": "Kill Vilenta",
@@ -5083,6 +5352,12 @@
         },
         {
           "id": "a10_town3_1",
+          "zoneReward": {
+            "id": "a10-vilenta",
+            "passives": 1,
+            "hint": "Speak to Lani after defeating Vilenta.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Oriath Docks",
           "description": "Talk to Lani for quest reward",
@@ -5172,7 +5447,8 @@
           "description": "Waypoint to The Ravaged Square",
           "checkable": true,
           "zoneId": "2_10_town",
-          "nextZoneId": "2_10_2"
+          "nextZoneId": "2_10_2",
+          "hidden": "optional"
         },
         {
           "id": "a10_square_7",
@@ -5216,6 +5492,11 @@
         },
         {
           "id": "a10_feeding_3",
+          "zoneReward": {
+            "id": "a10-kitava",
+            "passives": 2,
+            "hint": "Defeat Kitava at the Altar of Hunger. Get the book from Lani."
+          },
           "type": "kill_boss",
           "zone": "The Feeding Trough",
           "description": "Enter Altar of Hunger and kill Kitava",
@@ -5244,6 +5525,12 @@
         },
         {
           "id": "a10_town5_1",
+          "zoneReward": {
+            "id": "a10-kitava",
+            "passives": 2,
+            "hint": "Speak to Lani after defeating Kitava and use the book.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Oriath Docks",
           "description": "Talk to Lani",

@@ -53,6 +53,10 @@
         },
         {
           "id": "poe2_a1_clearfell_2",
+          "zoneReward": {
+            "label": "+10% Cold Resistance",
+            "hint": "Defeat Beira of the Rotten Pack. Use the Head of the Winter Wolf."
+          },
           "type": "kill_boss",
           "zone": "Clearfell",
           "description": "Kill Beira of the Rotten Pack and use the Head of the Winter Wolf",
@@ -315,6 +319,11 @@
         },
         {
           "id": "poe2_a1_hunting_2",
+          "zoneReward": {
+            "id": "a1-hunting",
+            "passives": 2,
+            "hint": "Defeat the Crowbell at the Hunt Stone. Right-click its Book of Specialisation."
+          },
           "type": "kill_boss",
           "zone": "Hunting Grounds",
           "description": "Kill the Crowbell and use the Book of Specialisation",
@@ -353,6 +362,10 @@
         },
         {
           "id": "poe2_a1_freythorn_2",
+          "zoneReward": {
+            "label": "+30 Spirit",
+            "hint": "Complete the rituals. Defeat the King in the Mists and use the Gembloom Skull."
+          },
           "type": "kill_boss",
           "zone": "Freythorn",
           "description": "Kill the King in the Mists and consume the Gembloom Skull",
@@ -423,6 +436,11 @@
         },
         {
           "id": "poe2_a1_farmlands_2",
+          "zoneReward": {
+            "id": "a1-ogham-farmlands",
+            "passives": 2,
+            "hint": "Find Una's Lute in the hut. Return it to Una in town and use the book."
+          },
           "type": "quest",
           "zone": "Ogham Farmlands",
           "description": "Find Hut and collect Una's Lute",
@@ -467,6 +485,12 @@
         },
         {
           "id": "poe2_a1_town5_2",
+          "zoneReward": {
+            "id": "a1-ogham-farmlands",
+            "passives": 2,
+            "hint": "Give Una her lute and use the book she gives you.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Clearfell Encampment",
           "description": "Return Una's Lute to Una and use the Book of Specialisation",
@@ -485,6 +509,10 @@
         },
         {
           "id": "poe2_a1_village_3",
+          "zoneReward": {
+            "label": "Salvaging Bench",
+            "hint": "Take the Smithing Tools from the workshop to Renly."
+          },
           "type": "quest",
           "zone": "Ogham Village",
           "description": "Find the Smithing Tools in the workshop",
@@ -573,6 +601,10 @@
         },
         {
           "id": "poe2_a1_manor_1",
+          "zoneReward": {
+            "label": "+20 maximum Life",
+            "hint": "Find Candlemass on the first floor. Defeat him and use his essence."
+          },
           "type": "kill_boss",
           "zone": "Ogham Manor",
           "description": "On the first floor, defeat Candlemass and use Candlemass' Essence",
@@ -841,6 +873,10 @@
         },
         {
           "id": "poe2_a2_keth_1",
+          "zoneReward": {
+            "label": "Charm Slot quest",
+            "hint": "Collect the Kabala Clan Relic from serpents."
+          },
           "type": "quest_item",
           "zone": "Keth",
           "description": "Kill serpents for Kabala Clan Relic",
@@ -849,6 +885,11 @@
         },
         {
           "id": "poe2_a2_keth_2",
+          "zoneReward": {
+            "id": "a2-keth",
+            "passives": 2,
+            "hint": "Defeat Kabala, Constrictor Queen. Right-click her Book of Specialisation."
+          },
           "type": "kill_boss",
           "zone": "Keth",
           "description": "Defeat Kabala, Constrictor Queen and use the book",
@@ -953,6 +994,10 @@
         },
         {
           "id": "poe2_a2_bonepits_2",
+          "zoneReward": {
+            "label": "Charm Slot quest",
+            "hint": "Collect the Sun Clan Relic for the altar in the Valley of the Titans."
+          },
           "type": "quest_item",
           "zone": "The Bone Pits",
           "description": "Kill monsters for Sun Clan Relic",
@@ -1012,6 +1057,10 @@
         },
         {
           "id": "poe2_a2_valley_2",
+          "zoneReward": {
+            "label": "+1 Charm Slot",
+            "hint": "Place both clan relics in the altar by the waypoint and choose a bonus."
+          },
           "type": "quest_item",
           "zone": "Valley of the Titans",
           "description": "Place both Clan Relics in the altar near the waypoint and choose a bonus",
@@ -1097,6 +1146,11 @@
         },
         {
           "id": "poe2_a2_deshar_1",
+          "zoneReward": {
+            "id": "a2-deshar",
+            "passives": 2,
+            "hint": "Take the Final Letter from the Fallen Dekhara to Shambrin in the caravan."
+          },
           "type": "quest_item",
           "zone": "Deshar",
           "description": "Find Lailuma's Body (Fallen Dekhara), take Final Letter",
@@ -1140,6 +1194,10 @@
         },
         {
           "id": "poe2_a2_spires_2",
+          "zoneReward": {
+            "label": "+10% Lightning Resistance",
+            "hint": "Activate the Sisters of Garukhan shrine."
+          },
           "type": "quest_item",
           "zone": "Spires of Deshar",
           "description": "Activate the Sisters of Garukhan shrine",
@@ -1167,6 +1225,12 @@
         },
         {
           "id": "poe2_a2_town9_1",
+          "zoneReward": {
+            "id": "a2-deshar",
+            "passives": 2,
+            "hint": "Give the Final Letter to Shambrin and use the book.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Ardura Caravan",
           "description": "Give the Final Letter to Shambrin and use the book",
@@ -1276,6 +1340,11 @@
         },
         {
           "id": "poe2_a3_ruins_2",
+          "zoneReward": {
+            "id": "a3-jungle",
+            "passives": 2,
+            "hint": "Defeat Mighty Silverfist. Right-click his Book of Specialisation."
+          },
           "type": "kill_boss",
           "zone": "Jungle Ruins",
           "description": "Defeat Mighty Silverfist and use the book",
@@ -1303,6 +1372,10 @@
         },
         {
           "id": "poe2_a3_crypts_1",
+          "zoneReward": {
+            "label": "Venom Draught",
+            "hint": "Collect the Corpse-snake Venom. Bring it to Servi and drink one draught."
+          },
           "type": "quest_item",
           "zone": "Venom Crypts",
           "description": "Take Corpse-snake Venom from Corpse (end of zone)",
@@ -1431,6 +1504,10 @@
         },
         {
           "id": "poe2_a3_machinarium_5",
+          "zoneReward": {
+            "label": "+10% Fire Resistance",
+            "hint": "Defeat Blackjaw, the Remnant and use the Flame Core."
+          },
           "type": "kill_boss",
           "zone": "Jiquani's Machinarium",
           "description": "Defeat Blackjaw, the Remnant and use the Flame Core",
@@ -1533,6 +1610,10 @@
         },
         {
           "id": "poe2_a3_bog_2",
+          "zoneReward": {
+            "label": "+30 Spirit",
+            "hint": "Defeat Ignagduk and use the Gemrot Skull."
+          },
           "type": "kill_boss",
           "zone": "Azak Bog",
           "description": "Defeat Ignagduk, take the Ghastly Spear and consume the Gemrot Skull",
@@ -1722,6 +1803,11 @@
         },
         {
           "id": "poe2_a3_utzaal_1",
+          "zoneReward": {
+            "id": "a3-aggorat",
+            "passives": 2,
+            "hint": "Look for a Sacrificial Heart here or in Aggorat. Use it at the altar in Aggorat."
+          },
           "type": "waypoint",
           "zone": "Utzaal",
           "description": "Tag Waypoint",
@@ -1764,6 +1850,11 @@
         },
         {
           "id": "poe2_a3_aggorat_3",
+          "zoneReward": {
+            "id": "a3-aggorat",
+            "passives": 2,
+            "hint": "Place the Sacrificial Heart on the altar and use the Sacrificial Dagger."
+          },
           "type": "quest_item",
           "zone": "Aggorat",
           "description": "Place the Heart on the altar and use the Sacrificial Dagger",
@@ -1952,6 +2043,11 @@
         },
         {
           "id": "poe2_a4_journeys_end_3",
+          "zoneReward": {
+            "id": "a4-journeys-end",
+            "passives": 2,
+            "hint": "Free Freya Hartlin and defeat Omniphobia. Get the tome from Tujen in Kingsmarch."
+          },
           "type": "kill_boss",
           "zone": "Journey's End",
           "description": "Free Freya Hartlin and survive the Madness by defeating Omniphobia",
@@ -1969,6 +2065,12 @@
         },
         {
           "id": "poe2_a4_dark_mists",
+          "zoneReward": {
+            "id": "a4-journeys-end",
+            "passives": 2,
+            "hint": "Get the Mist-shrouded Tome from Tujen and use it.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "Kingsmarch",
           "description": "Speak to Tujen and use the Mist-shrouded Tome",
@@ -1987,6 +2089,10 @@
         },
         {
           "id": "poe2_a4_shark",
+          "zoneReward": {
+            "label": "Defence bonus",
+            "hint": "Take the Shark Fin from the Great White One to Kaimana in Ngakanu."
+          },
           "type": "kill_boss",
           "zone": "Whakapanu Island",
           "description": "Kill the Great White One and take the Shark Fin",
@@ -2022,6 +2128,10 @@
         },
         {
           "id": "poe2_a4_kaimana",
+          "zoneReward": {
+            "label": "Defence bonus",
+            "hint": "Give Kaimana the Shark Fin. Choose a lesson and use it."
+          },
           "type": "npc_quest",
           "zone": "Ngakanu",
           "description": "Give Kaimana the Shark Fin and use one of the two lessons",
@@ -2049,6 +2159,10 @@
         },
         {
           "id": "poe2_a4_prison_2",
+          "zoneReward": {
+            "label": "Flask recovery",
+            "hint": "Use the Chapel Key. Choose Life or Mana recovery at the Goddess of Justice."
+          },
           "type": "quest_item",
           "zone": "Abandoned Prison",
           "description": "Choose a blessing at the Goddess of Justice, then pull the levers",
@@ -2110,6 +2224,10 @@
         },
         {
           "id": "poe2_a4_hinekora_2",
+          "zoneReward": {
+            "label": "5% increased maximum Mana",
+            "hint": "Pay your respects at Navali's Rest in the Silent Hall."
+          },
           "type": "quest_item",
           "zone": "Eye of Hinekora",
           "description": "Complete the Tests of Mettle and pay your respects at Navali's Rest",
@@ -2147,6 +2265,11 @@
         },
         {
           "id": "poe2_a4_halls_3",
+          "zoneReward": {
+            "id": "a4-ancestors",
+            "passives": 2,
+            "hint": "Choose three tattoos. Take Yama's Silver Coin to Navali in the Trial of the Ancestors."
+          },
           "type": "kill_boss",
           "zone": "Halls of the Dead",
           "description": "Defeat Yama the White and take the Silver Coin",
@@ -2164,6 +2287,11 @@
         },
         {
           "id": "poe2_a4_trial_1",
+          "zoneReward": {
+            "id": "a4-ancestors",
+            "passives": 2,
+            "hint": "Bring the Silver Coin to Navali and use the Tattoo of Hinekora."
+          },
           "type": "npc_quest",
           "zone": "Trial of the Ancestors",
           "description": "Speak to Navali and use the Tattoo of Hinekora",
@@ -2349,6 +2477,10 @@
         },
         {
           "id": "poe2_a5_cisterns_waterwheel",
+          "zoneReward": {
+            "label": "5% increased maximum Life",
+            "hint": "Clear the Roach Nests off the waterwheel. Get the vial from Elwynian in town."
+          },
           "type": "quest",
           "zone": "The Cisterns",
           "description": "Destroy the Roach Nests blocking the waterwheel",
@@ -2383,6 +2515,11 @@
         },
         {
           "id": "poe2_a5_plaza_veronica",
+          "zoneReward": {
+            "id": "a5-arena",
+            "passives": 2,
+            "hint": "Ask Cedrus about Veronica before entering the Grand Arena."
+          },
           "type": "npc_quest",
           "zone": "Plaza of Patrons",
           "description": "Summon Cedrus and ask about Veronica",
@@ -2400,6 +2537,11 @@
         },
         {
           "id": "poe2_a5_arena_thrax",
+          "zoneReward": {
+            "id": "a5-arena",
+            "passives": 2,
+            "hint": "Defeat Thrax and pick up Veronica. See Cedrus and Elwynian in the Hideaway."
+          },
           "type": "kill_boss",
           "zone": "The Grand Arena",
           "description": "Defeat Thrax, Cyclops of Trarthus and pick up Veronica",
@@ -2417,6 +2559,12 @@
         },
         {
           "id": "poe2_a5_hideaway_veronica",
+          "zoneReward": {
+            "id": "a5-arena",
+            "passives": 2,
+            "hint": "Speak to Cedrus and Elwynian. Use the book from Cedrus.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Hideaway",
           "description": "Speak to Cedrus and Elwynian, then use the Book of Specialisation from Cedrus",
@@ -2426,6 +2574,11 @@
         },
         {
           "id": "poe2_a5_hideaway_vial",
+          "zoneReward": {
+            "label": "5% increased maximum Life",
+            "hint": "Speak to Elwynian about the waterwheel and drink the Mysterious Vial.",
+            "visitOnly": true
+          },
           "type": "npc_quest",
           "zone": "The Hideaway",
           "description": "Tell Elwynian the waterwheel is running and drink the Mysterious Vial",
@@ -2511,6 +2664,10 @@
         },
         {
           "id": "poe2_a5_crypt_skull",
+          "zoneReward": {
+            "label": "+40 Spirit",
+            "hint": "Defeat the Blighted Revulsion and use the Gemcrust Skull."
+          },
           "type": "quest_item",
           "zone": "Blighted Crypt",
           "description": "Consume the Gemcrust Skull and speak to Elwynian",
@@ -2609,6 +2766,11 @@
         },
         {
           "id": "poe2_a5_den_armando",
+          "zoneReward": {
+            "id": "a5-den",
+            "passives": 2,
+            "hint": "Defeat Armando, the Showman. Right-click his Book of Specialisation."
+          },
           "type": "kill_boss",
           "zone": "Den of Pleasure",
           "description": "Defeat Armando, the Showman and use the Book of Specialisation",
@@ -2812,6 +2974,11 @@
         },
         {
           "id": "poe2_a6_oriana_fractured",
+          "zoneReward": {
+            "id": "a6-oriana",
+            "passives": 2,
+            "hint": "Speak to Oriana, defeat Oriana, the Fractured and use the book."
+          },
           "type": "kill_boss",
           "zone": "Oriana's Dream",
           "description": "Talk to Oriana, defeat Oriana, the Fractured and use the book",
@@ -2839,6 +3006,11 @@
         },
         {
           "id": "poe2_a6_nexus_beast",
+          "zoneReward": {
+            "id": "a6-beast",
+            "passives": 2,
+            "hint": "Defeat the Beast. Get the final book from Doryani in the Ziggurat Refuge."
+          },
           "type": "kill_boss",
           "zone": "Nexus of Nightmare",
           "description": "Defeat the Beast and collect its loot",
@@ -2864,6 +3036,11 @@
         },
         {
           "id": "poe2_a6_refuge_book",
+          "zoneReward": {
+            "id": "a6-beast",
+            "passives": 2,
+            "hint": "After defeating the Beast, speak to Doryani and use the final book."
+          },
           "type": "npc_quest",
           "zone": "The Ziggurat Refuge",
           "description": "Speak to Doryani in the Refuge and use the final Book of Specialisation",

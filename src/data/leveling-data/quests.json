@@ -480,6 +480,15 @@
               "Templar"
             ],
             "npc": "Nessa"
+          },
+          "Metadata/Items/Gems/SupportGemPrismaticBurst": {
+            "classes": [
+              "Templar",
+              "Shadow",
+              "Witch",
+              "Scion"
+            ],
+            "npc": "Nessa"
           }
         }
       }
@@ -581,15 +590,6 @@
               "Scion",
               "Shadow",
               "Ranger"
-            ],
-            "npc": "Nessa"
-          },
-          "Metadata/Items/Gems/SupportGemPrismaticBurst": {
-            "classes": [
-              "Templar",
-              "Shadow",
-              "Witch",
-              "Scion"
             ],
             "npc": "Nessa"
           },
@@ -2546,6 +2546,15 @@
             "classes": [
               "Witch",
               "Shadow",
+              "Scion"
+            ],
+            "npc": "Nessa"
+          },
+          "Metadata/Items/Gems/SkillGemVolcanicFissure": {
+            "classes": [
+              "Marauder",
+              "Templar",
+              "Duelist",
               "Scion"
             ],
             "npc": "Nessa"
@@ -7023,6 +7032,26 @@
           "Metadata/Items/Gems/SkillGemManaInfusedStaff": {
             "classes": [],
             "npc": "Siosa"
+          },
+          "Metadata/Items/Gems/SkillGemAlchemistsMark": {
+            "classes": [],
+            "npc": "Siosa"
+          },
+          "Metadata/Items/Gems/SkillGemGalvanicField": {
+            "classes": [],
+            "npc": "Siosa"
+          },
+          "Metadata/Items/Gems/SkillGemLightningConduit": {
+            "classes": [],
+            "npc": "Siosa"
+          },
+          "Metadata/Items/Gems/SkillGemVolcanicFissure": {
+            "classes": [],
+            "npc": "Siosa"
+          },
+          "Metadata/Items/Gems/SupportGemOvercharge": {
+            "classes": [],
+            "npc": "Siosa"
           }
         }
       }
@@ -10150,6 +10179,102 @@
             "npc": "Lilly Roth"
           },
           "Metadata/Items/Gems/SkillGemArcaneLink": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SkillGemAlchemistsMark": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SkillGemGalvanicField": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SkillGemLightningConduit": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SkillGemPlagueBearer": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SkillGemVolcanicFissure": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemArcaneSurge": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemChanceToBleed": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemCloseCombat": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemControlledDestruction": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemDeadlyAilments": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemDeathmark": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemElementalProliferation": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemFasterAttack": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemFasterCast": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemHallow": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemLesserPoison": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemMinionSpeed": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemNightblade": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemOnslaught": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemOvercharge": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemRage": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemRuthless": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemTrapAndMineDamage": {
+            "classes": [],
+            "npc": "Lilly Roth"
+          },
+          "Metadata/Items/Gems/SupportGemWeaponElementalDamage": {
             "classes": [],
             "npc": "Lilly Roth"
           }

@@ -1,13 +1,5 @@
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 
-// The guide loads its bundled tables directly. Resolve from this module, since
-// the renderer runs at a data URL in both development and the packaged app.
-// A literal '<' in the install path must not end the inline script.
-function guideDataPath(name: 'gems' | 'quests' | 'gem-colours'): string {
-  const file = require.resolve(`../../data/leveling-data/${name}.json`);
-  return JSON.stringify(file).replace(/</g, '\\u003c');
-}
-
 // Leveling popout HTML with all logic embedded inline
 export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1'): string {
   return `<!DOCTYPE html>
@@ -47,7 +39,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     /* Minimal Mode - slim drag header */
     .window.minimal-mode{pointer-events:none!important;border:none!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;}
     .window.minimal-mode .header{-webkit-app-region:no-drag;pointer-events:none!important;padding:0!important;background:transparent!important;border:none!important;min-height:0!important;height:0!important;overflow:visible!important;}
-    .window.minimal-mode .drag-handle{display:flex!important;flex-direction:column;position:absolute;top:0;left:0;right:0;height:24px;background:rgba(32,36,44,0.95);border-bottom:1px solid rgba(74,222,128,0.2);padding:4px 6px;gap:0px;z-index:100;pointer-events:auto!important;-webkit-app-region:drag;}
+    .window.minimal-mode .drag-handle{display:flex!important;flex-direction:column;position:relative;flex:none;height:24px;background:rgba(32,36,44,0.95);border-bottom:1px solid rgba(74,222,128,0.2);padding:4px 6px;gap:0px;z-index:100;pointer-events:auto!important;-webkit-app-region:drag;}
     .window.minimal-mode .drag-handle-row{display:flex;align-items:center;gap:4px;width:100%;-webkit-app-region:drag;}
     .window.minimal-mode .drag-handle-icon{font-size:10px;color:rgba(255,255,255,0.3);cursor:move;-webkit-app-region:drag;}
     .window.minimal-mode .drag-handle .minimal-nav{display:flex!important;gap:4px;margin-right:auto;-webkit-app-region:no-drag;}
@@ -75,7 +67,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     .window.minimal-mode .minimal-controls{display:none!important;}
     .window.minimal-mode .footer{display:none!important;}
     .window.minimal-mode #weaponBaseInfoNormal{display:none!important;}
-    .window.minimal-mode .list{padding:80px 1px 1px 1px;pointer-events:auto!important;}
+    .window.minimal-mode .list{padding:6px 1px 1px;pointer-events:auto!important;}
     .window.minimal-mode .list::-webkit-scrollbar{display:none!important;}
     .window.minimal-mode .list{scrollbar-width:none!important;-ms-overflow-style:none!important;}
     .window.minimal-mode .leveling-step,
@@ -84,7 +76,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     /* Ultra Minimal Mode - click-through with no interactivity */
     .window.ultra-minimal-mode{border:none!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;}
     .window.ultra-minimal-mode .header{-webkit-app-region:no-drag;pointer-events:none!important;padding:0!important;background:transparent!important;border:none!important;min-height:0!important;height:0!important;overflow:visible!important;}
-  .window.ultra-minimal-mode .drag-handle{display:flex!important;flex-direction:column;position:absolute;top:0;left:0;right:0;height:auto;background:rgba(32,36,44,0.95);border-bottom:1px solid rgba(74,158,255,0.2);padding:4px 6px;gap:2px;z-index:100;pointer-events:auto!important;-webkit-app-region:drag;}
+  .window.ultra-minimal-mode .drag-handle{display:flex!important;flex-direction:column;position:relative;flex:none;height:auto;background:rgba(32,36,44,0.95);border-bottom:1px solid rgba(74,158,255,0.2);padding:4px 6px;gap:2px;z-index:100;pointer-events:auto!important;-webkit-app-region:drag;}
     .window.ultra-minimal-mode .ultra-drag-overlay{display:block!important;}
     .window.ultra-minimal-mode #minimalCharacterInfo{pointer-events:none!important;}
     .window.ultra-minimal-mode .drag-handle-row{display:flex;align-items:center;gap:4px;width:100%;position:relative;z-index:10;}
@@ -121,7 +113,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     .window.ultra-minimal-mode .leveling-step.current{background:rgba(50,54,64,0.9)!important;border-color:rgba(74,158,255,0.3)!important;}
     .window.ultra-minimal-mode .leveling-group{padding:8px;margin-bottom:4px;border-radius:3px;background:rgba(32,36,44,0.85)!important;border:1px solid rgba(74,222,128,0.15)!important;}
     .window.ultra-minimal-mode .leveling-group.current{border-top-left-radius:0 !important;border-top-right-radius:0 !important;background:rgba(40,50,44,0.9)!important;border-color:rgba(74,222,128,0.3)!important;}
-    .window.ultra-minimal-mode .list{padding:80px 1px 0 0;pointer-events:none!important;}
+    .window.ultra-minimal-mode .list{padding:6px 1px 0 0;pointer-events:none!important;}
     .window.ultra-minimal-mode .zone-header{margin-bottom:5px;padding-bottom:5px;border:none}
     .window.ultra-minimal-mode .list::-webkit-scrollbar{display:none!important;}
     .window.ultra-minimal-mode .list{scrollbar-width:none!important;-ms-overflow-style:none!important;}
@@ -162,7 +154,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
   .window.minimal-mode .leveling-group.current{background:rgba(40,50,44,1)!important;}
     .header{padding:6px 10px;background:rgba(26,26,26,0.92);cursor:default;-webkit-app-region:drag;display:flex;align-items:center;gap:8px;border-bottom:1px solid rgba(254,192,118,0.25);border-radius:8px 8px 0 0;}
     .zone-icon{font-size:14px;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,0.5);}
-    .header-content{flex:1;display:flex;flex-direction:column;gap:4px;}
+    .header-content{flex:1;display:flex;min-width:0;flex-direction:column;gap:4px;}
     .act-selector-wrapper{position:relative;-webkit-app-region:no-drag;}
     .act-selector-btn{display:flex;align-items:center;gap:6px;padding:4px 10px;background:rgba(50,54,62,0.85);border:1px solid rgba(254,192,118,0.3);border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;color:#FEC076;transition:all 0.12s;min-width:160px;box-shadow:0 1px 4px rgba(0,0,0,0.2);}
     .act-selector-btn:hover{background:rgba(60,64,72,0.95);border-color:rgba(254,192,118,0.5);box-shadow:0 2px 6px rgba(0,0,0,0.3);}
@@ -190,7 +182,38 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     .act-progress-text{font-size:9px;color:rgba(255,255,255,0.6);font-weight:600;min-width:45px;text-align:right;}
     .act-complete-badge{font-size:10px;color:#4ade80;font-weight:700;}
     .title{font-size:12px;font-weight:600;color:#FEC076;text-shadow:0 1px 2px rgba(0,0,0,0.4);}
-    .subtitle{font-size:9px;color:rgba(255,255,255,0.55);font-weight:500;}
+    .subtitle{font-size:10px;color:rgba(255,255,255,0.72);font-weight:500;}
+    .zone-tracker{display:flex;align-items:center;gap:6px;-webkit-app-region:no-drag;}
+    .zone-tracker button{cursor:pointer;color:#b8c2cd;background:none;border:0;font:inherit;font-size:11px;padding:1px 0;line-height:15px;}
+    .zone-tracker button:hover{text-decoration:underline;}
+    #zoneStatus{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}
+    #zoneStatus[data-tone=ok]{color:#85dca4;}
+    #zoneStatus[data-tone=warn],#syncZone{color:#fec076;}
+    #syncZone{margin-left:auto;white-space:nowrap;font-weight:600;}
+    #zoneSyncPanel{font-size:11px;color:#e3e7ed;line-height:1.45;-webkit-app-region:no-drag;}
+    #zoneSyncPanel button{padding:3px 8px;margin:4px 6px 0 0;border:1px solid #706957;border-radius:4px;color:#eee;background:#343840;font:inherit;cursor:pointer;}
+    #zoneSyncPanel #confirmZoneSync{color:#ffe1b5;background:#493a26;border-color:#ab8047;}
+    #zoneSyncPanel button:hover{border-color:#fec076;}
+    /* Both the handle and the reward stay above the scrolling (or wide) route. */
+    #zoneRewards{flex:none;margin:6px 10px 0;padding:7px 10px;background:linear-gradient(100deg,#332c20,#262520);border:1px solid #6c5531;border-radius:6px;
+      color:#f3ece2;font-size:clamp(11px,var(--font-size),16px);line-height:1.35;pointer-events:none;}
+    .window:is(.minimal-mode,.ultra-minimal-mode) #zoneRewards{margin:3px 1px 0;padding:5px 8px;border-radius:3px;}
+    .reward-title{display:flex;align-items:center;gap:2px 8px;margin-bottom:3px;font-weight:600;}
+    .reward-bonus{color:#ffcf77;font-weight:700;}
+    .reward-title .reward-bonus{display:inline-flex;align-items:center;gap:6px;}
+    .reward-place{min-width:0;color:#d7cbb8;overflow-wrap:anywhere;}
+    .reward-row+.reward-row .reward-place{display:none;}
+    .ultra-minimal-mode .reward-row.collected+.reward-row .reward-place{display:inline;}
+    .reward-row+.reward-row{margin-top:5px;}
+    .reward-row.collected .reward-bonus{color:#98dfb1;}
+    .reward-confirm{font-size:0.94em;display:inline-flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap;font-weight:500;
+      pointer-events:auto;cursor:pointer;-webkit-app-region:no-drag;color:#e8dfcc;}
+    .reward-confirm input{margin:0;color-scheme:dark;accent-color:#81d7a2;cursor:pointer;}
+    .reward-confirm:hover{color:white;}
+    .ultra-minimal-mode :is(.reward-confirm,.reward-row.collected),
+    .ultra-minimal-mode #zoneRewards:not(:has(.reward-row:not(.collected))){display:none;}
+    #passiveGain{flex:none;padding:5px 10px;color:#abf4c3;background:#1e382d;font-size:12px;font-weight:600;
+      pointer-events:none;line-height:1.35;text-align:center;}
     .header-buttons{display:flex;gap:4px;-webkit-app-region:no-drag;}
     .header-btn{width:22px;height:22px;border:1px solid rgba(255,255,255,0.2);border-radius:4px;background:rgba(50,54,62,0.7);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;transition:all 0.12s;color:rgba(255,255,255,0.75);padding:0;line-height:1;}
     .header-btn:hover{background:rgba(74,158,255,0.7);border-color:rgba(74,158,255,0.9);color:#fff;}
@@ -275,9 +298,9 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     .layout-tip-icon:hover .tooltip{opacity:1;}
     
     /* Timer Tooltip Styles */
-    .timer-tooltip{position:fixed;bottom:auto;left:auto;background:linear-gradient(135deg, rgba(30,30,40,0.98) 0%, rgba(20,20,30,0.98) 100%);border:2px solid rgba(254,192,118,0.6);padding:12px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.7), 0 0 20px rgba(254,192,118,0.2);pointer-events:none;opacity:0;transition:opacity 0.3s ease, transform 0.3s ease;z-index:99999;min-width:220px;}
-    .timer-display:hover .timer-tooltip{opacity:1;}
-    .timer-tooltip-header{font-size:13px;font-weight:700;color:#fec076;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(254,192,118,0.3);text-align:center;letter-spacing:0.5px;text-transform:uppercase;}
+    .timer-tooltip{position:fixed;pointer-events:none;z-index:99999;box-sizing:border-box;width:min(268px,calc(100vw - 16px));padding:10px 14px;background:#1d1f26;border:1px solid rgba(254,192,118,.6);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.6);}
+    .timer-tooltip[hidden]{display:none;}
+    .drag-handle-info .drag-handle-timer{-webkit-app-region:no-drag;}
     .timer-tooltip-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;color:#e0e0e0;}
     .timer-tooltip-row.current{background:rgba(254,192,118,0.1);margin:0 -8px;padding:6px 8px;border-radius:5px;border-left:3px solid #fec076;}
     .timer-tooltip-row.total{margin-top:8px;padding-top:10px;border-top:1px solid rgba(254,192,118,0.3);font-weight:700;font-size:13px;color:#fec076;}
@@ -366,7 +389,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
       <button class='header-btn' id='backToNormalBtn' title='Back to Normal'>⬆</button>
     </div>
     <div class='drag-handle-info'>
-      <div class='drag-handle-timer' id='dragHandleTimer'>Act1 00:00</div>
+      <div class='drag-handle-timer' id='dragHandleTimer'>Act 1 00:00</div>
       <div class='drag-handle-progress'>
         <div class='drag-handle-progress-bar'><div class='drag-handle-progress-fill' id='dragHandleProgressFill' style='width:0%'></div></div>
         <div class='drag-handle-progress-text' id='dragHandleProgressText'>0%</div>
@@ -396,6 +419,14 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
         </div>
       </div>
       <div class='subtitle' id='headerSubtitle'>Loading...</div>
+      <div class='zone-tracker'>
+        <button id='zoneStatus' aria-live='polite'>Checking game log...</button>
+        <button id='syncZone' hidden>Sync guide</button>
+      </div>
+      <div id='zoneSyncPanel' hidden>
+        <div id='zoneSyncText'></div>
+        <button id='confirmZoneSync'>Sync guide</button><button id='cancelZoneSync'>Cancel</button>
+      </div>
     </div>
     <div class='header-buttons'>
       <button class='header-btn' id='minimalBtn' title='Minimize to compact view'>◧</button>
@@ -410,7 +441,7 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     <button class='control-btn' id='nextBtn' title='Next step'>Next ▶</button>
   </div>
   <div class='timer-row'>
-    <div class='timer-display' id='timerDisplay'><span id='timerText'>Act1 00:00</span></div>
+    <div class='timer-display' id='timerDisplay'><span id='timerText'>Act 1 00:00</span></div>
     <div id='characterInfo' style='font-size:11px;color:rgba(255,255,255,0.8);font-weight:600;margin-left:auto;margin-right:8px;display:none;'></div>
     <div class='timer-controls'>
       <button class='timer-btn' id='timerStartPause' title='Start/Pause timer'>Start</button>
@@ -418,6 +449,8 @@ export function buildLevelingPopoutHtml(overlayVersion: OverlayVersion = 'poe1')
     </div>
   </div>
   <div id='weaponBaseInfoNormal' style='font-size:10px;color:rgba(254,192,118,0.95);font-weight:600;padding:4px 8px;background:rgba(40,44,52,0.7);border-top:1px solid rgba(254,192,118,0.2);display:none;text-align:center;'></div>
+  <div id='passiveGain' role='status' hidden></div>
+  <aside id='zoneRewards' aria-live='polite' aria-atomic='true' hidden></aside>
   <div class='list' id='stepsList'></div>
   
   <!-- Footer with update badge -->
@@ -453,75 +486,11 @@ const {ipcRenderer} = require('electron');
 // Overlay version
 const overlayVersion = '${overlayVersion}';
 
-// Load gem database for colors and quest data for gem matching
-let gemDatabase = null;
-const gemsByName = new Map();
-let questsDatabase = null;
-let gemColours = null;
-let questNameIndex = null;
-
-// Security: Escape HTML to prevent XSS attacks
-function escapeHtml(str) {
-  if (str == null) return '';
-  const div = document.createElement('div');
-  div.textContent = String(str);
-  return div.innerHTML;
+// Text is used both inside cards and in quoted title attributes.
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => htmlEntities[ch]);
 }
-
-async function loadGemDatabase() {
-  if (gemDatabase) return gemDatabase;
-  try {
-    gemDatabase = require(${guideDataPath('gems')});
-    for (const entry of Object.entries(gemDatabase)) {
-      const names = [entry[1].name];
-      if (overlayVersion === 'poe1' && entry[1].oldName) names.push(entry[1].oldName);
-      for (const name of names) {
-        if (!gemsByName.has(name.toLowerCase())) gemsByName.set(name.toLowerCase(), entry);
-      }
-    }
-    console.log('[GemDB] Loaded', Object.keys(gemDatabase).length, 'gems');
-  } catch (err) {
-    console.error('[GemDB] Failed to load gem database:', err);
-    gemDatabase = {};
-  }
-  return gemDatabase;
-}
-
-async function loadQuestsDatabase() {
-  if (questsDatabase) return questsDatabase;
-  try {
-    questsDatabase = require(${guideDataPath('quests')});
-    questNameIndex = null;
-    console.log('[QuestsDB] Loaded', Object.keys(questsDatabase).length, 'quests');
-  } catch (err) {
-    console.error('[QuestsDB] Failed to load quests database:', err);
-    questsDatabase = {};
-    questNameIndex = null;
-  }
-  return questsDatabase;
-}
-
-async function loadGemColours() {
-  if (gemColours) return gemColours;
-  try {
-    gemColours = require(${guideDataPath('gem-colours')});
-    console.log('[GemColours] Loaded gem color mapping:', gemColours);
-  } catch (err) {
-    console.error('[GemColours] Failed to load gem colours:', err);
-    // Fallback colors
-    gemColours = {
-      'strength': '#ff3333',
-      'dexterity': '#33ff33',
-      'intelligence': '#3333ff',
-      'none': '#ffffff'
-    };
-  }
-  return gemColours;
-}
-
-
-// Initialize databases
-Promise.all([loadGemDatabase(), loadQuestsDatabase(), loadGemColours()]);
 
 let state = {
   mode: 'tall',
@@ -554,22 +523,19 @@ let state = {
     currentAct: 1
   },
   actTimers: {}, // Store completion time for each act: { 1: 1234567, 2: 2345678, ... }
-  globalTakenGems: new Set(), // Track gem IDs that have been taken as quest rewards
   currentZoneId: null, // Track current zone for level color coding
   currentZoneName: null
 };
 
 let timerInterval = null;
 let actCompletionTimeout = null;
-let paddingAdjustTimeout = null;
 let layoutTooltipTimeout = null;
 let settingsTransitionFrame = null;
 let timerTooltipRequestSeq = 0;
 let weaponBaseTooltipHtml = '';
 let pendingRender = false;
 let pendingCharacterUpdate = false;
-let pendingPaddingAdjust = false;
-let pendingTooltipRefresh = false;
+const partialActTimes = new Map();
 let pendingStartupUpdateCheck = false;
 let triggerStartupUpdateCheckFn = null;
 
@@ -635,29 +601,10 @@ function scheduleActCompletionCheck(delay, fallbackRender = false) {
   }, delay);
 }
 
-function scheduleAdjustListPadding(delay) {
-  clearTimeout(paddingAdjustTimeout);
-  paddingAdjustTimeout = null;
-
-  if (isDocumentHidden()) {
-    pendingPaddingAdjust = true;
-    return;
-  }
-  paddingAdjustTimeout = setTimeout(() => {
-    paddingAdjustTimeout = null;
-    adjustListPadding();
-  }, delay);
-}
-
 function handleVisibilityChange() {
 
   if (isDocumentHidden()) {
     stopTimerTick();
-    if (paddingAdjustTimeout !== null) {
-      clearTimeout(paddingAdjustTimeout);
-      paddingAdjustTimeout = null;
-      pendingPaddingAdjust = true;
-    }
     if (layoutTooltipTimeout !== null) {
       clearTimeout(layoutTooltipTimeout);
       layoutTooltipTimeout = null;
@@ -668,6 +615,7 @@ function handleVisibilityChange() {
       document.body.classList.remove('no-transitions');
     }
     hideWeaponBaseTooltip();
+    hideTimerTooltip();
     return;
   }
 
@@ -676,15 +624,8 @@ function handleVisibilityChange() {
   }
   if (pendingRender) {
     render();
-  } else if (pendingPaddingAdjust) {
-    adjustListPadding();
-  }
-  if (pendingTooltipRefresh) {
-    pendingTooltipRefresh = false;
-    const currentAct = state.levelingData && state.levelingData.acts[state.currentActIndex];
-    if (currentAct) {
-      buildTimerTooltip(currentAct);
-    }
+  } else {
+    syncUltraHeaderHeight();
   }
   if (pendingStartupUpdateCheck) {
     pendingStartupUpdateCheck = false;
@@ -789,8 +730,6 @@ const STEP_TYPES = {
   optional: { icon: 'ℹ', color: '#9E9E9E', label: 'Optional' }
 };
 
-function escapeHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-
 // Clean skill set title for display: extract "Act X" or "Level X" patterns, otherwise truncate
 function cleanSkillSetTitle(title) {
   if (!title) return '';
@@ -813,7 +752,7 @@ function cleanSkillSetTitle(title) {
 }
 
 function cleanDescription(desc) {
-  return (desc || '').replace(/^\\\[LEAGUE START\\\]\s*/i, '');
+  return (desc || '').replace(/^\\[LEAGUE START\\]\\s*/i, '');
 }
 
 function getLeagueIcon(step) {
@@ -871,372 +810,9 @@ function getHintIcon(hint) {
   return '💡';
 }
 
-// Track which gems have been shown to avoid duplicates (used during seeding)
-const shownGems = new Set();
-// Cache gems per step (populated during seeding, used during render)
-const stepGemCache = new Map(); // key: "actNum-stepIndex" -> value: array of gem objects
-
-function normalizeNpcName(name) {
-  return (name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\\s]/g, ' ')
-    .replace(/\\s+/g, ' ')
-    .trim();
-}
-
-function npcMatches(candidateNpc, stepNpc) {
-  if (!stepNpc) return true;
-  const filter = normalizeNpcName(stepNpc);
-  if (!filter) return true;
-  const candidate = normalizeNpcName(candidateNpc);
-  if (!candidate) return false;
-  return candidate === filter || candidate.includes(filter) || filter.includes(candidate);
-}
-
-function normalizeQuestKey(name) {
-  return (name || '')
-    .toLowerCase()
-    .replace(/\\(.*?\\)/g, '')
-  .replace(/['’\`]/g, '')
-    .replace(/[^a-z0-9\\s]/g, ' ')
-    .replace(/\\b(act|part)\\s*\\d+\\b/g, '')
-    .replace(/\\bquest\\b/g, '')
-    .replace(/\\s+/g, ' ')
-    .trim();
-}
-
-function getQuestKeyVariants(rawName) {
-  const variants = new Set();
-  const primary = normalizeQuestKey(rawName);
-  if (primary) {
-    variants.add(primary);
-    if (primary.startsWith('the ')) {
-      variants.add(primary.replace(/^the\\s+/, ''));
-    }
-  }
-  return Array.from(variants);
-}
-
-function splitStepQuestNames(raw) {
-  if (!raw) return [];
-  const cleaned = raw
-    .replace(/\\(.*?\\)/g, '')
-    .replace(/Quest Reward:?/ig, '')
-    .replace(/Rewards:?/ig, '')
-    .replace(/Optional:?/ig, '');
-  // "Sharp and Cruel" is a single quest. Only split unrecognized titles.
-  if (questsDatabase && ensureQuestNameIndex()[normalizeQuestKey(cleaned)]) return [cleaned.trim()];
-  return cleaned
-    .split(/\\s*(?:&|,|\\/|\\+| and )\\s*/i)
-    .map(part => part.trim())
-    .filter(Boolean);
-}
-
-function ensureQuestNameIndex() {
-  if (questNameIndex) return questNameIndex;
-  questNameIndex = {};
-  if (!questsDatabase) return questNameIndex;
-  Object.values(questsDatabase).forEach((quest) => {
-    const variants = getQuestKeyVariants(quest.name);
-    variants.forEach((key) => {
-      if (!questNameIndex[key]) {
-        questNameIndex[key] = [];
-      }
-      questNameIndex[key].push(quest.id);
-    });
-  });
-  return questNameIndex;
-}
-
-function findQuestIdsForStep(step, actNumber, stepNpc) {
-  if (!step || !step.quest) return [];
-  const index = ensureQuestNameIndex();
-  const questIds = new Set();
-  const questNames = splitStepQuestNames(step.quest);
-
-  questNames.forEach((rawName) => {
-    const variants = getQuestKeyVariants(rawName);
-    let matched = false;
-    variants.forEach((variant) => {
-      const matches = index[variant];
-      if (matches) {
-        matches.forEach((id) => questIds.add(id));
-        matched = true;
-      }
-    });
-
-    if (!matched) {
-      const relaxed = variants
-        .map(v => v.replace(/\\b(the|a|an)\\s+/g, '').trim())
-        .filter(Boolean);
-      relaxed.forEach((variant) => {
-        const matches = index[variant];
-        if (matches) {
-          matches.forEach((id) => questIds.add(id));
-        }
-      });
-    }
-  });
-
-  if (questIds.size === 0 && stepNpc) {
-    Object.entries(questsDatabase || {}).forEach(([questId, quest]) => {
-      if (actNumber && quest.act && parseInt(quest.act, 10) !== actNumber) {
-        return;
-      }
-      const rewardOffers = Object.values(quest.reward_offers || {});
-      const hasMatchingNpc = rewardOffers.some((offer) => {
-        if (npcMatches(offer.quest_npc || '', stepNpc)) {
-          return true;
-        }
-        if (!offer.vendor) {
-          return false;
-        }
-        return Object.values(offer.vendor).some((vendorInfo) => npcMatches((vendorInfo && vendorInfo.npc) || '', stepNpc));
-      });
-      if (hasMatchingNpc) {
-        questIds.add(questId);
-      }
-    });
-  }
-
-  return Array.from(questIds);
-}
-
-function isClassValid(classList, characterClass) {
-  if (!Array.isArray(classList)) return false;
-  if (classList.length === 0) return true;
-  const normalizedClass = (characterClass || '').toLowerCase();
-  return classList.some((c) => c.toLowerCase() === normalizedClass);
-}
-
-function isLastOccurrenceOfQuest(currentStep, questName, allSteps) {
-  const normalizedQuestName = normalizeQuestKey(questName);
-  const currentStepIndex = allSteps.findIndex(s => s.id === currentStep.id);
-  
-  // Look ahead to see if this quest appears in any later steps
-  for (let i = currentStepIndex + 1; i < allSteps.length; i++) {
-    const futureStep = allSteps[i];
-    if (futureStep.quest) {
-      const futureQuestNames = splitStepQuestNames(futureStep.quest);
-      for (const fqName of futureQuestNames) {
-        const variants = getQuestKeyVariants(fqName);
-        if (variants.some(v => v === normalizedQuestName)) {
-          return false; // Quest appears again later
-        }
-      }
-    }
-  }
-  
-  return true; // This is the last occurrence
-}
-
-function getPobGemsForStep(step, actNumber, allSteps = [], stepIndex = 0, isSeeding = false) {
-  if (!state.pobBuild || !state.pobBuild.gems) {
-    return [];
-  }
-
-  // Allow both 'npc_quest' and 'optional' types (optional includes vendor-only steps)
-  if (step.type !== 'npc_quest' && step.type !== 'optional') return [];
-
-  // Create cache key for this step
-  const cacheKey = actNumber + '-' + stepIndex;
-  
-  // During rendering, return cached result if available
-  if (!isSeeding && stepGemCache.has(cacheKey)) {
-    return stepGemCache.get(cacheKey);
-  }
-
-  // ALWAYS use PoB class if available, fallback to saved character class, then default
-  const characterClass = state.pobBuild?.className || state.characterClass || 'Marauder';
-
-  function extractStepNpc(desc) {
-    if (!desc || typeof desc !== 'string') return null;
-    const stripped = desc.replace(/^\[[^\]]*\]\s*/, '').trim();
-    const patterns = [
-      /^(?:Talk|Speak)\s+to\s+([A-Za-z'\s-]+)/i,
-      /^Turn in quests?\s+to\s+([A-Za-z'\s-]+)/i,
-      /^Return to\s+([A-Za-z'\s-]+)/i,
-      /^Visit\s+([A-Za-z'\s-]+)/i,
-      /^Give\s+.+\s+to\s+([A-Za-z'\s-]+)/i,
-      /(?:Get|Buy).*gems.*from\s+([A-Za-z'\s-]+)/i
-    ];
-
-    for (const pattern of patterns) {
-      const match = stripped.match(pattern);
-      if (match) {
-        return match[1].split(/(?:,|\s+and\s+|\s*&\s*)/i)[0].trim();
-      }
-    }
-    return null;
-  }
-
-  const stepNpc = extractStepNpc(step.description || '');
-  let questIds = [];
-  
-  // Try to find quest IDs from the step's quest field
-  if (step.quest) {
-    questIds = findQuestIdsForStep(step, actNumber, stepNpc);
-  }
-
-  
-  // If no quest or no quest IDs found, but we have an NPC, find vendor quests for this NPC
-  if (questIds.length === 0 && stepNpc && questsDatabase) {
-    const npcLower = stepNpc.toLowerCase();
-    for (const [qId, qData] of Object.entries(questsDatabase)) {
-      // FIX: act is a string, not a number!
-      if (String(qData.act) !== String(actNumber)) continue;
-      if (!qData.reward_offers) continue;
-      
-      for (const offer of Object.values(qData.reward_offers)) {
-        // Check if this offer has vendor gems
-        if (!offer.vendor || Object.keys(offer.vendor).length === 0) continue;
-        
-        // Check if ANY vendor gem has the matching NPC
-        for (const gemData of Object.values(offer.vendor)) {
-          const gemNpcLower = (gemData.npc || '').toLowerCase();
-          if (gemNpcLower.includes(npcLower) || npcLower.includes(gemNpcLower)) {
-            questIds.push(qId);
-            break; // Found a match, move to next quest
-          }
-        }
-      }
-    }
-  }
-
-  if (questIds.length === 0) {
-    if (isSeeding) stepGemCache.set(cacheKey, []);
-    return [];
-  }
-
-  // Check if this is the last occurrence of the quest(s)
-  const questNames = step.quest ? splitStepQuestNames(step.quest) : [];
-  const isLastOccurrence = questNames.length > 0 
-    ? questNames.every(qName => isLastOccurrenceOfQuest(step, qName, allSteps))
-    : true; // For vendor-only steps (no quest), treat as last occurrence
-
-  const takeGems = [];
-  const buyGems = [];
-  const takenGemIds = new Set();
-  const takenQuestIds = new Set();
-  const vendorGemIds = new Set();
-
-  for (const questId of questIds) {
-    const questData = questsDatabase[questId];
-    if (!questData || !questData.reward_offers) {
-      continue;
-    }
-
-    const rewardOffers = Object.values(questData.reward_offers || {});
-    if (rewardOffers.length === 0) continue;
-
-    // Iterate through POB gems (flat array)
-    for (const pobGem of state.pobBuild.gems) {
-      // PoB can omit the suffix or prefix a support gem's name instead.
-      const key = pobGem.name.replace(/^Support:\\s*/i, '').trim().toLowerCase();
-      const gemEntry = gemsByName.get(key) ?? gemsByName.get(key + ' support');
-
-      if (!gemEntry) {
-        continue;
-      }
-
-      const [gemId, gemData] = gemEntry;
-
-      // ONLY show rewards on the LAST occurrence of the quest (when it's complete)
-      if (!isLastOccurrence) {
-        continue;
-      }
-
-      // FIRST PASS: Check ALL reward offers for quest rewards (TAKE)
-      // This ensures we prioritize quest rewards over vendor rewards
-      let foundAsQuestReward = false;
-      
-      if (!takenGemIds.has(gemId)) {
-        for (const rewardOffer of rewardOffers) {
-          const questRewards = rewardOffer.quest || {};
-          const questReward = questRewards[gemId];
-          if (questReward) {
-            const classValid = isClassValid(questReward.classes || [], characterClass);
-            if (classValid) {
-              // Only actually add as TAKE if we haven't already taken a gem from this quest
-              if (!takenQuestIds.has(questId)) {
-                takeGems.push({
-                  gemId,
-                  name: gemData.name,
-                  questId: questData.id || questId,
-                  questName: questData.name,
-                  questAct: questData.act,
-                  rewardType: 'quest',
-                  npc: rewardOffer.quest_npc,
-                  isSupport: gemData.is_support,
-                  skillSetTitle: pobGem.skillSetTitle,
-                });
-                takenGemIds.add(gemId);
-                takenQuestIds.add(questId);
-                state.globalTakenGems.add(gemId);
-                foundAsQuestReward = true;
-              }
-              break;
-            }
-          }
-        }
-      }
-
-      // SECOND PASS: Check vendor rewards (BUY)
-      // Show as BUY if: not taken as quest reward AND (not already taken from another source)
-      if (!foundAsQuestReward && !takenGemIds.has(gemId) && !state.globalTakenGems.has(gemId) && !vendorGemIds.has(gemId)) {
-        for (const rewardOffer of rewardOffers) {
-          const vendorRewards = rewardOffer.vendor || {};
-          const vendorReward = vendorRewards[gemId];
-          if (vendorReward && isClassValid(vendorReward.classes || [], characterClass)) {
-            buyGems.push({
-              gemId,
-              name: gemData.name,
-              questId: questData.id || questId,
-              questName: questData.name,
-              questAct: questData.act,
-              rewardType: 'vendor',
-              npc: vendorReward.npc || rewardOffer.quest_npc,
-              isSupport: gemData.is_support,
-              skillSetTitle: pobGem.skillSetTitle,
-            });
-            vendorGemIds.add(gemId);
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  const allGems = [...takeGems, ...buyGems];
-  
-  // During seeding: Filter by shownGems and cache the result
-  if (isSeeding) {
-    const filteredResults = allGems.filter((gem) => {
-      const gemKey = gem.name.toLowerCase();
-      if (shownGems.has(gemKey)) {
-        return false; // Skip duplicates
-      }
-      shownGems.add(gemKey); // Mark as shown
-      return true;
-    });
-    
-    const results = filteredResults.map((gem) => ({
-      name: gem.name,
-      rewardType: gem.rewardType,
-      act: parseInt(gem.questAct) || actNumber,
-      quest: gem.questName,
-      vendor: gem.npc,
-      isSupport: gem.isSupport,
-      skillSetTitle: gem.skillSetTitle
-    }));
-    
-    stepGemCache.set(cacheKey, results); // Cache for later rendering
-    return results;
-  }
-  
-  // During rendering: This shouldn't happen as we return cached results above
-  // But just in case, return empty
-  return [];
+function gemsForStep(step) {
+  const plan = state.showOptional ? state.pobBuild?.gems : state.pobBuild?.requiredGems;
+  return plan?.[step.id];
 }
 
 function renderPobGemList(gems, currentActNumber) {
@@ -1245,9 +821,8 @@ function renderPobGemList(gems, currentActNumber) {
   let html = '<div class="pob-gems-wrapper">';
   
   gems.forEach(gem => {
-    const color = getGemColor(gem);
+    const color = gem.color;
     const verb = gem.rewardType === 'vendor' ? 'Buy' : 'Take';
-    const cost = gem.rewardType === 'vendor' ? getGemCost(gem) : '';
     const npcName = gem.vendor || 'NPC';
     
     // Get gem image path
@@ -1259,15 +834,9 @@ function renderPobGemList(gems, currentActNumber) {
     const fullTitle = gem.skillSetTitle || '';
     const isTruncated = skillSetTag.endsWith('...');
     
-    // Check if this gem is from the current act's skill set
-    let isCurrentAct = false;
-    if (gem.skillSetTitle && currentActNumber) {
-      const skillSet = gem.skillSetTitle.toLowerCase();
-      const actPattern = 'act ' + currentActNumber;
-      isCurrentAct = skillSet.indexOf(actPattern) === 0;
-    }
+    const skillAct = gem.skillSetTitle?.match(/^act\\s+(\\d+)\\b/i);
+    const isCurrentAct = skillAct && Number(skillAct[1]) === currentActNumber;
 
-    
     // Apply extra saturation/brightness for current act gems - make it VERY obvious
     const gemPillStyle = isCurrentAct 
       ? 'border-left:3px solid ' + color + ';background:' + color + '50;' // Much brighter, thicker border
@@ -1278,14 +847,11 @@ function renderPobGemList(gems, currentActNumber) {
     html += '<span class="pob-gem-pill" style="' + gemPillStyle + '">';
     // Add gem image placeholder with data attribute (will be resolved after render)
     if (imagePath) {
-      html += '<img data-gem-img="' + imagePath + '" class="' + imageClass + '" style="display:none;" />';
+      html += '<img data-gem-img="' + escapeHtml(imagePath) + '" class="' + imageClass + '" style="display:none;" />';
     }
     html += '<span class="pob-gem-verb">' + verb + '</span>';
     html += '<span class="pob-gem-name-inline">' + escapeHtml(gem.name) + '</span>';
     html += '<span class="pob-gem-vendor">' + escapeHtml(npcName) + '</span>';
-    if (cost) {
-      html += '<span class="pob-gem-cost">' + cost + '</span>';
-    }
     // Add skill set tag if available, with tooltip for truncated names
     if (skillSetTag) {
       // Extra saturation for current act skill set tags too - make it VERY obvious
@@ -1347,83 +913,27 @@ async function resolveGemImageIpc(localPath) {
   }
 }
 
-function getGemColor(gem) {
-  // Try to get color from gem database using gem-colours.json mapping
-  if (gemDatabase && gemColours) {
-    const gemEntry = gemsByName.get(gem.name.toLowerCase())?.[1];
-    if (gemEntry) {
-      // Use gem-colours.json mapping (loaded from leveling data)
-      return gemColours[gemEntry.primary_attribute] || gemColours['none'] || '#9d7dff';
-    }
-  }
-  
-  // Fallback based on support gem status
-  if (gem.isSupport) {
-    return '#4a9eff'; // Blue for support
-  }
-  return '#4ade80'; // Green default
-}
-
-function getGemCost(gem) {
-  // Disable inline cost icons (blue diamond etc.) per user request
-  return '';
-}
-
-// Build a PoE stash-search regex from the next unchecked gem task.
-// Iterates steps in the current act starting from the first unchecked step.
-// Finds the first step that has cached gems (stepGemCache). If the first
-// unchecked step has no gems, keeps looking forward until one is found.
-// Collects gem names from that single step only (not all future steps).
-// Caps at 10 gems and returns them joined with "|" (regex OR).
-// Returns null if no gems are found.
+// Only search for gems from the next unfinished acquisition step.
 function buildAutoGemRegex() {
-  if (!state.levelingData || !state.pobBuild) return null;
-
-  const act = state.levelingData.acts[state.currentActIndex];
-  if (!act) return null;
-
-  const allSteps = visibleActSteps(act);
-
-  // Find the first unchecked step index
-  let startIndex = -1;
-  for (let i = 0; i < allSteps.length; i++) {
-    if (!state.completedSteps.has(allSteps[i].id)) {
-      startIndex = i;
-      break;
-    }
+  const act = state.levelingData?.acts[state.currentActIndex];
+  if (!act || !state.pobBuild) return null;
+  for (const step of visibleActSteps(act)) {
+    if (state.completedSteps.has(step.id)) continue;
+    const gems = gemsForStep(step);
+    if (gems?.length) return gems.slice(0, 10).map(g => g.name).join('|');
   }
-
-  if (startIndex === -1) {
-    // All steps completed in current act — no gems to search for
-    return null;
-  }
-
-  // From the first unchecked step onward, find the first step with gems
-  for (let i = startIndex; i < allSteps.length; i++) {
-    const step = allSteps[i];
-    const stepIndex = act.steps.findIndex(s => s.id === step.id);
-    const cacheKey = act.actNumber + '-' + stepIndex;
-    const cachedGems = stepGemCache.get(cacheKey);
-
-    if (cachedGems && cachedGems.length > 0) {
-      // Found a step with gems — build regex from this step only
-      const MAX_GEMS = 10;
-      const gemNames = cachedGems
-        .slice(0, MAX_GEMS)
-        .map(g => g.name);
-
-      if (gemNames.length > 0) {
-        // Use "|" OR regex — works in PoE stash search
-        return gemNames.join('|');
-      }
-    }
-  }
-
   return null;
 }
 
+const routesWithoutOptional = new WeakMap();
 function visibleActSteps(act) {
-  return state.showOptional ? act.steps : act.steps.filter(s => s.type !== 'optional' && s.hidden !== 'optional');
+  if (state.showOptional) return act.steps;
+  if (!routesWithoutOptional.has(act)) {
+    routesWithoutOptional.set(act, act.steps
+      .filter(s => s.type !== 'optional' && s.hidden !== 'optional')
+      .map(s => s.whenOptionalHidden ? { ...s, ...s.whenOptionalHidden } : s));
+  }
+  return routesWithoutOptional.get(act);
 }
 
 function groupStepsByZone(steps) {
@@ -1443,7 +953,7 @@ function groupStepsByZone(steps) {
       
       if (sameZone) {
         lastGroup.steps.push(step);
-        lastGroup.allChecked = lastGroup.steps.every(s => state.completedSteps.has(s.id));
+        lastGroup.allChecked = lastGroup.allChecked && state.completedSteps.has(step.id);
         continue;
       }
     }
@@ -1459,27 +969,31 @@ function groupStepsByZone(steps) {
   return grouped;
 }
 
-function saveState() {
-  ipcRenderer.invoke('set-current-act-index', state.currentActIndex);
-  ipcRenderer.invoke('save-act-timers', state.actTimers);
-  // Save UI settings
-  ipcRenderer.invoke('save-leveling-settings', {
-    opacity: state.opacity,
-    fontSize: state.fontSize,
-    zoom: state.zoom,
+function saveState(completedAct) {
+  return ipcRenderer.invoke('save-guide-state', {
+    currentActIndex: state.currentActIndex,
+    actTimers: state.actTimers,
+    completedAct,
     minimalMode: state.minimalMode,
-    mode: state.mode,
-    visibleSteps: state.visibleSteps,
-    showHints: state.showHints,
-    showOptional: state.showOptional,
-    groupByZone: state.groupByZone,
-    showTreeNodeDetails: state.showTreeNodeDetails,
-    autoDetectLevelingSets: state.autoDetectLevelingSets,
-    autoDetectZones: state.autoDetectZones,
-    autoDetectMode: state.autoDetectMode,
-    currentZoneId: state.currentZoneId,
-    currentZoneName: state.currentZoneName
+    pobImportCardHidden: state.pobImportCardHidden
   });
+}
+
+// A manual jump or a zone sync can leave an act unfinished. Keep its
+// elapsed time separate so a later completion records only that act.
+function selectGuideAct(index) {
+  if (index === state.currentActIndex || !state.levelingData?.acts[index]) return;
+  clearTimeout(actCompletionTimeout);
+  const oldAct = state.timer.currentAct;
+  const elapsed = syncTimerElapsed();
+  if (elapsed && !state.actTimers[oldAct]) partialActTimes.set(oldAct, elapsed);
+  else partialActTimes.delete(oldAct);
+  state.currentActIndex = index;
+  state.timer.currentAct = state.levelingData.acts[index].actNumber;
+  state.timer.elapsed = partialActTimes.get(state.timer.currentAct) || 0;
+  partialActTimes.delete(state.timer.currentAct);
+  state.timer.startTime = Date.now() - state.timer.elapsed;
+  syncTimerSchedule();
 }
 
 function checkActCompletionAndAdvance() {
@@ -1492,73 +1006,22 @@ function checkActCompletionAndAdvance() {
   
   const allSteps = visibleActSteps(currentAct);
   
-  const completedCount = allSteps.filter(s => state.completedSteps.has(s.id)).length;
-  const allCompleted = allSteps.length > 0 && completedCount === allSteps.length;
-  
-  console.log('[Act ' + currentAct.actNumber + '] Completion check: ' + (allCompleted ? 'COMPLETE' : 'INCOMPLETE') + ' (' + completedCount + '/' + allSteps.length + ')');
-  
-  if (allCompleted) {
-    // Save completion time for this act
-    const actNum = currentAct.actNumber;
-    const completedElapsed = syncTimerElapsed();
-    if (!state.actTimers[actNum] && completedElapsed > 0) {
-      state.actTimers[actNum] = completedElapsed;
-      
-      // Save this run to history database
-      ipcRenderer.invoke('save-run', actNum, completedElapsed).then(() => {
-
-        console.log('Act ' + actNum + ' run saved to history: ' + formatTime(completedElapsed));
-        // Rebuild tooltip after saving to show updated comparison
-        buildTimerTooltip(currentAct);
-      });
-      
-      saveState();
-      console.log('Act ' + actNum + ' completed in ' + formatTime(completedElapsed));
-    }
-    
-    // Auto-advance to next act if available
-    if (state.currentActIndex < acts.length - 1) {
-      const nextActIndex = state.currentActIndex + 1;
-      console.log('Auto-advancing from Act ' + actNum + ' to Act ' + acts[nextActIndex].actNumber);
-      
-      state.currentActIndex = nextActIndex;
-      state.timer.currentAct = state.currentActIndex + 1;
-      
-      // Reset timer for next act (start fresh)
-      state.timer.startTime = Date.now();
-      state.timer.elapsed = 0;
-      syncTimerSchedule();
-      
-      saveState();
-      render(); // Re-render to show new act
-    } else {
-      pauseTimer();
-      console.log('All acts completed!');
-      render(); // Still need to re-render to update UI
-    }
-  } else {
-    // Not complete, just re-render to update UI
+  if (!allSteps.length || !allSteps.every(step => state.completedSteps.has(step.id))) {
     render();
+    return;
   }
-}
-
-function formatTime(ms) {
-  const totalSeconds = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  
-  if (hours > 0) {
-    return \`\${hours}h \${minutes}m \${seconds}s\`;
-  } else if (minutes > 0) {
-    return \`\${minutes}m \${seconds}s\`;
+  const actNum = currentAct.actNumber;
+  const elapsed = syncTimerElapsed();
+  if (!state.actTimers[actNum] && elapsed > 0) state.actTimers[actNum] = elapsed;
+  if (state.currentActIndex < acts.length - 1) {
+    selectGuideAct(state.currentActIndex + 1);
   } else {
-    return \`\${seconds}s\`;
+    pauseTimer();
   }
+  saveState(actNum);
+  render();
 }
 
-// Share the same mouse behavior when restoring a saved mode and when
-// switching modes from the header. The guide body is click-through only in Ultra.
 function updateViewMode() {
   const mainWindow = document.getElementById('mainWindow');
   const windowFrame = document.getElementById('windowFrame');
@@ -1572,7 +1035,7 @@ function updateViewMode() {
   windowFrame.classList.toggle('frame-minimal', minimal);
   windowFrame.classList.toggle('frame-ultra', ultra);
   applyBasicUiTuning({ opacity: state.opacity });
-  adjustListPadding();
+  syncUltraHeaderHeight();
 }
 
 const ultraHeader = document.getElementById('dragHandle');
@@ -1582,7 +1045,8 @@ ultraHeader?.addEventListener('mouseenter', () => {
 ultraHeader?.addEventListener('mouseleave', () => {
   if (!isDocumentHidden() && state.minimalMode === 'ultra') ipcRenderer.send('set-ignore-mouse-events', true);
 });
-window.addEventListener('resize', adjustListPadding);
+// Keep only the handle interactive in Ultra, even when its content wraps.
+new ResizeObserver(syncUltraHeaderHeight).observe(ultraHeader);
 document.addEventListener('visibilitychange', handleVisibilityChange);
 function formatTime(ms) {
   const totalSeconds = Math.floor(ms / 1000);
@@ -1626,6 +1090,8 @@ function renderActSwitcher() {
   }
   
   // Build dropdown items
+  if (!actDropdown.classList.contains('open')) return;
+  const totalTime = Object.values(state.actTimers).reduce((sum, t) => sum + t, 0);
   const dropdownItems = acts.map((act, index) => {
     const actSteps = visibleActSteps(act);
     const completedInAct = actSteps.filter(s => state.completedSteps.has(s.id)).length;
@@ -1640,10 +1106,9 @@ function renderActSwitcher() {
     // Calculate time info for tooltip
     const actNum = act.actNumber;
     const actTime = state.actTimers[actNum];
-    const timeStr = actTime ? formatTime(actTime) : 'Not completed';
-    const totalTime = Object.values(state.actTimers).reduce((sum, t) => sum + t, 0);
-    const totalTimeStr = totalTime > 0 ? formatTime(totalTime) : '0s';
-    const tooltipTitle = \`Act \${actNum} Time: \${timeStr}\\nTotal Time: \${totalTimeStr}\`;
+    const timeStr = actTime ? formatTime(actTime) : isComplete ? 'Completed without a timer' : 'Not completed';
+    const totalTimeStr = formatTime(totalTime);
+    const tooltipTitle = \`Act \${actNum} Time: \${timeStr}\\nCompleted acts: \${totalTimeStr}\`;
     
     return \`<div class="\${classes.join(' ')}" data-act-index="\${index}" title="\${escapeHtml(tooltipTitle)}">
       <div class="act-dropdown-num">Act \${act.actNumber}</div>
@@ -1677,6 +1142,7 @@ actSelectorBtnEl?.addEventListener('click', (e) => {
   } else {
     actDropdownEl.classList.add('open');
     actSelectorBtnEl.classList.add('open');
+    renderActSwitcher();
   }
 });
 
@@ -1692,150 +1158,153 @@ actDropdownEl?.addEventListener('click', (e) => {
   if (!item) return;
   e.stopPropagation();
   const actIndex = parseInt(item.getAttribute('data-act-index'), 10);
-  if (!isNaN(actIndex) && actIndex !== state.currentActIndex) {
-    state.currentActIndex = actIndex;
-    state.timer.currentAct = actIndex + 1;
+  actDropdownEl.classList.remove('open');
+  actSelectorBtnEl.classList.remove('open');
+  if (Number.isInteger(actIndex) && actIndex !== state.currentActIndex) {
+    selectGuideAct(actIndex);
     saveState();
-    if (actDropdownEl) actDropdownEl.classList.remove('open');
-    if (actSelectorBtnEl) actSelectorBtnEl.classList.remove('open');
-
-    // Notify gems window of act change
-    ipcRenderer.send('leveling-act-changed', actIndex + 1);
-
     render();
   }
 });
 
-function positionTimerTooltip() {
-  const timerDisplay = document.getElementById('timerDisplay');
-  if (!timerDisplay) return;
-  const tooltip = timerDisplay.querySelector('.timer-tooltip');
-  if (!tooltip) return;
-  const rect = timerDisplay.getBoundingClientRect();
-  const tooltipRect = tooltip.getBoundingClientRect();
-  
-  // Position above the timer, centered
-  const left = rect.left + (rect.width / 2) - (tooltipRect.width / 2);
-  const bottom = window.innerHeight - rect.top + 10;
-  
-  tooltip.style.left = Math.max(10, left) + 'px';
-  tooltip.style.bottom = bottom + 'px';
+// Keep this outside the zoomed guide, where the scrollable list and
+// compact header would otherwise clip it. Only read history on hover.
+const timerTooltip = document.createElement('div');
+timerTooltip.className = 'timer-tooltip';
+timerTooltip.setAttribute('role', 'tooltip');
+timerTooltip.hidden = true;
+document.body.appendChild(timerTooltip);
+let timerAnchor = null;
+let timerComparison = null;
+let timerHistoryAct = 0;
+
+function hideTimerTooltip() {
+  timerTooltipRequestSeq++;
+  timerAnchor = null;
+  timerHistoryAct = 0;
+  timerComparison = null;
+  timerTooltip.hidden = true;
 }
 
-document.getElementById('timerDisplay')?.addEventListener('mouseenter', positionTimerTooltip);
+function positionTimerTooltip() {
+  if (!timerAnchor || timerTooltip.hidden) return;
+  const rect = timerAnchor.getBoundingClientRect();
+  if (!rect.width || !rect.height) return hideTimerTooltip();
+  const { width, height } = timerTooltip.getBoundingClientRect();
+  // The header uses CSS zoom. The tooltip is attached to the unscaled body.
+  const scale = state.zoom / 100;
+  const left = (rect.left + rect.width / 2) * scale - width / 2;
+  const top = rect.bottom * scale + height + 16 <= window.innerHeight
+    ? rect.bottom * scale + 8 : rect.top * scale - height - 8;
+  timerTooltip.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px';
+  timerTooltip.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
+}
 
-// Build timer tooltip with run comparison data
+function paintTimerTooltip() {
+  if (!timerAnchor || isDocumentHidden()) return;
+  const act = state.timer.currentAct;
+  const saved = state.actTimers[act];
+  const elapsed = getCurrentTimerElapsed();
+  const total = Object.values(state.actTimers).reduce((n, t) => n + t, 0) +
+    [...partialActTimes.values()].reduce((n, t) => n + t, 0) + (saved ? 0 : elapsed);
+  const row = (label, time, kind = '') =>
+    '<div class="timer-tooltip-row ' + kind + '"><span class="timer-tooltip-label">' + label +
+    '</span><span class="timer-tooltip-value">' + formatTime(time) + '</span></div>';
+  const status = saved ? 'Completed' : state.timer.isRunning ? 'Running' : elapsed ? 'Paused' : 'Ready';
+  let html = row('Act ' + act + ' · ' + status, saved || elapsed, 'current');
+  if (timerComparison?.totalRuns) {
+    html += row('Best', timerComparison.best) + row('Last', timerComparison.previous) +
+      row('Average (' + timerComparison.totalRuns + ')', timerComparison.average);
+  }
+  html += row('This run', total, 'total');
+  timerTooltip.innerHTML = html;
+  timerTooltip.hidden = false;
+  positionTimerTooltip();
+}
+
 async function buildTimerTooltip(act) {
-  if (!act) return;
-  if (isDocumentHidden()) {
-    pendingTooltipRefresh = true;
-    return;
-  }
-  const timerDisplay = document.getElementById('timerDisplay');
-  if (!timerDisplay) return;
-  
-  const requestSeq = ++timerTooltipRequestSeq;
-  const currentActNum = act.actNumber;
-  const currentActTime = state.actTimers[currentActNum];
-  
-  // Get current elapsed time for live comparison
-  const currentElapsed = getCurrentTimerElapsed();
-  const isCurrentActRunning = state.timer.currentAct === currentActNum;
-  
-  // Use completed time if available, otherwise use current elapsed if this is the active act
-  const displayTime = currentActTime || (isCurrentActRunning ? currentElapsed : null);
-  const currentActTimeStr = displayTime ? formatTime(displayTime) : 'Not started';
-  
-  // Fetch comparison data from run history
-  const comparison = await ipcRenderer.invoke('get-run-comparison', currentActNum);
-  if (requestSeq !== timerTooltipRequestSeq) return;
-  if (isDocumentHidden()) {
-    pendingTooltipRefresh = true;
-    return;
-  }
-  
-  // Calculate total time
-  const totalTime = Object.values(state.actTimers).reduce((sum, t) => sum + t, 0);
-  const totalTimeStr = totalTime > 0 ? formatTime(totalTime) : '0s';
-  
-  // Build styled tooltip HTML
-  const acts = state.levelingData.acts;
-  let tooltipHTML = '<div class="timer-tooltip">';
-  tooltipHTML += '<div class="timer-tooltip-header">⏱️ Act Timers</div>';
-  
-  // Current act (highlighted) with comparison
-  tooltipHTML += '<div class="timer-tooltip-row current">';
-  tooltipHTML += '<span class="timer-tooltip-label">▶ Act ' + currentActNum + '</span>';
-  tooltipHTML += '<span class="timer-tooltip-value">' + currentActTimeStr;
-  
-  // Add live comparison even during run
-  if (displayTime && comparison && comparison.totalRuns > 0) {
-    const isBetter = comparison.best && displayTime <= comparison.best;
-    const diffFromBest = comparison.best ? displayTime - comparison.best : 0;
-    
-    if (comparison.best && diffFromBest !== 0) {
-      const sign = diffFromBest > 0 ? '+' : '';
-      const color = diffFromBest > 0 ? '#ff6b6b' : '#4ade80';
-      tooltipHTML += ' <span style="color:' + color + ';font-size:10px;margin-left:4px;">(' + sign + formatTime(Math.abs(diffFromBest)) + ' vs best)</span>';
-    }
-    
-    if (isBetter && currentActTime) {
-      tooltipHTML += ' <span style="color:#4ade80;font-size:10px;margin-left:4px;">🏆 NEW BEST!</span>';
-    } else if (isBetter && isCurrentActRunning) {
-      tooltipHTML += ' <span style="color:#4ade80;font-size:10px;margin-left:4px;">✨ On pace!</span>';
-    }
-  } else if (displayTime && comparison && comparison.totalRuns === 0) {
-    tooltipHTML += ' <span style="color:#9ca3af;font-size:10px;margin-left:4px;">(First run!)</span>';
-  }
-  
-  tooltipHTML += '</span>';
-  tooltipHTML += '</div>';
-  
-  // Show comparison stats if available
-  if (comparison && comparison.totalRuns > 0) {
-    if (comparison.best) {
-      tooltipHTML += '<div class="timer-tooltip-row">';
-      tooltipHTML += '<span class="timer-tooltip-label">🏆 Personal Best</span>';
-      tooltipHTML += '<span class="timer-tooltip-value" style="color:#4ade80;">' + formatTime(comparison.best) + '</span>';
-      tooltipHTML += '</div>';
-    }
-    
-    if (comparison.average) {
-      tooltipHTML += '<div class="timer-tooltip-row">';
-      tooltipHTML += '<span class="timer-tooltip-label">📊 Average (' + comparison.totalRuns + ' runs)</span>';
-      tooltipHTML += '<span class="timer-tooltip-value" style="color:#9ca3af;">' + formatTime(comparison.average) + '</span>';
-      tooltipHTML += '</div>';
-    }
-  }
-  
-  // Other completed acts
-  acts.forEach((a, idx) => {
-    const aNum = a.actNumber;
-    if (aNum !== currentActNum) {
-      const aTime = state.actTimers[aNum];
-      if (aTime) {
-        tooltipHTML += '<div class="timer-tooltip-row">';
-        tooltipHTML += '<span class="timer-tooltip-label">Act ' + aNum + '</span>';
-        tooltipHTML += '<span class="timer-tooltip-value">' + formatTime(aTime) + '</span>';
-        tooltipHTML += '</div>';
-      }
-    }
+  if (!act || !timerAnchor || isDocumentHidden()) return;
+  const seq = ++timerTooltipRequestSeq;
+  timerHistoryAct = act.actNumber;
+  timerComparison = null;
+  paintTimerTooltip();
+  try {
+    const comparison = await ipcRenderer.invoke('get-run-comparison', timerHistoryAct);
+    if (seq !== timerTooltipRequestSeq || !timerAnchor) return;
+    timerComparison = comparison;
+    paintTimerTooltip();
+  } catch { /* The local timer still works when history is unavailable. */ }
+}
+
+for (const anchor of [document.getElementById('timerDisplay'), document.getElementById('dragHandleTimer')]) {
+  anchor.addEventListener('mouseenter', () => {
+    timerAnchor = anchor;
+    buildTimerTooltip(state.levelingData?.acts[state.currentActIndex]);
   });
-  
-  // Total time (highlighted)
-  tooltipHTML += '<div class="timer-tooltip-row total">';
-  tooltipHTML += '<span class="timer-tooltip-label">📊 Total Time</span>';
-  tooltipHTML += '<span class="timer-tooltip-value">' + totalTimeStr + '</span>';
-  tooltipHTML += '</div>';
-  
-  tooltipHTML += '</div>';
-  
-  // Remove old tooltip if exists
-  const oldTooltip = timerDisplay.querySelector('.timer-tooltip');
-  if (oldTooltip) oldTooltip.remove();
-  
-  // Add new tooltip
-  timerDisplay.insertAdjacentHTML('beforeend', tooltipHTML);
+  anchor.addEventListener('mouseleave', hideTimerTooltip);
+}
+window.addEventListener('resize', positionTimerTooltip);
+
+function taskRow(step, actNumber) {
+  const checked = state.completedSteps.has(step.id);
+  const type = STEP_TYPES[step.type] || STEP_TYPES.navigation;
+  const hint = state.showHints && step.hint
+    ? '<div class="task-hint">' + getHintIcon(step.hint) + ' ' + escapeHtml(step.hint) + '</div>' : '';
+  const reward = step.reward ? '<div class="task-reward">🎁 ' + escapeHtml(step.reward) + '</div>' : '';
+  return '<div class="task-item"><div class="task-checkbox">' +
+    '<input type="checkbox" data-action="toggle-step" data-step-id="' + escapeHtml(step.id) + '" ' +
+    (checked ? 'checked' : '') + ' style="accent-color:' + type.color + ';" /></div>' +
+    '<div class="task-bullet" style="color:' + type.color + ';">' + type.icon + '</div>' +
+    '<div class="task-content"><div class="task-desc' + (checked ? ' checked' : '') + '">' +
+    escapeHtml(cleanDescription(step.description)) + getLeagueIcon(step) + getLayoutTipIcon(step) + '</div>' +
+    hint + reward + renderPobGemList(gemsForStep(step), actNumber) + '</div></div>';
+}
+
+function zoneCard(group, index, actNumber) {
+  const id = escapeHtml(group.steps[0].id);
+  const name = escapeHtml(group.zone);
+  const multi = group.steps.length > 1;
+  const check = multi ? '<input type="checkbox" class="zone-checkbox" data-action="toggle-zone" data-first-step-id="' + id + '" />' : '';
+  const skip = index === 1 ? '' : '<button class="skip-to-btn" data-action="skip-to" data-first-step-id="' + id +
+    '" title="Skip to this zone (auto-complete all previous steps)">⏭️</button>';
+  return '<div class="leveling-group' + (index === 1 ? ' current' : '') +
+    '" data-visible="true"><div class="zone-header" data-zone="' + name + '">' +
+    check + '<div class="zone-name">📍 ' + name + (multi ? ' (' + group.steps.length + ' tasks)' : '') +
+    '</div>' + skip + '</div><div class="task-list">' +
+    group.steps.map(step => taskRow(step, actNumber)).join('') + '</div></div>';
+}
+
+// Repeated visits to a town have different first step IDs. Keep only visible
+// cards and their images, and preserve unchanged nodes across progress updates.
+let guideRows = new Map();
+function updateGuideRows(list, rows) {
+  const next = new Map();
+  for (const [id, html, index] of rows) {
+    let row = guideRows.get(id);
+    if (!row || row.html !== html) {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      row = { html, node: template.content.firstElementChild };
+    }
+    if (index && index !== row.index) {
+      row.index = index;
+      row.node.dataset.incompleteIndex = index;
+      row.node.style.opacity = Math.max(0.5, 1 - (index - 1) * 0.15);
+    }
+    next.set(id, row);
+  }
+  for (const [id, row] of guideRows) {
+    if (next.get(id) !== row) row.node.remove();
+  }
+  let cursor = list.firstElementChild;
+  for (const {node} of next.values()) {
+    if (node === cursor) cursor = cursor.nextElementSibling;
+    else {
+      list.insertBefore(node, cursor);
+      resolveGemImagesIn(node);
+    }
+  }
+  guideRows = next;
 }
 
 function render() {
@@ -1846,16 +1315,12 @@ function render() {
   }
   pendingRender = false;
   
-  console.log('[render] Starting render, pobBuild:', !!state.pobBuild, 'gems:', state.pobBuild?.gems?.length || 0, 'shownGems size:', shownGems.size);
   
-  // Don't clear shownGems here - it's populated once on PoB import and persists
   
   const list = document.getElementById('stepsList');
   const headerSubtitle = document.getElementById('headerSubtitle');
   const progressFill = document.getElementById('progressFill');
   const progressText = document.getElementById('progressText');
-  const progressFillFooter = document.getElementById('progressFillFooter');
-  const progressTextFooter = document.getElementById('progressTextFooter');
   document.documentElement.style.setProperty('--font-size', state.fontSize + 'px');
   document.getElementById('mainWindow').style.zoom = (state.zoom / 100).toFixed(2);
   updateViewMode();
@@ -1878,15 +1343,7 @@ function render() {
   const progressPct = totalSteps > 0 ? Math.round((completedCount / totalSteps) * 100) : 0;
   progressFill.style.width = progressPct + '%';
   progressText.textContent = progressPct + '%';
-  if (progressFillFooter) {
-    progressFillFooter.style.width = progressPct + '%';
-    
-    // Build timer tooltip with run comparisons
-    buildTimerTooltip(act);
-  }
-  if (progressTextFooter) progressTextFooter.textContent = progressPct + '%';
-  
-  // Update drag-handle progress (for ultra minimal mode; timer text updated by updateTimerDisplay)
+
   const dragHandleProgressFill = document.getElementById('dragHandleProgressFill');
   const dragHandleProgressText = document.getElementById('dragHandleProgressText');
   
@@ -1903,14 +1360,16 @@ function render() {
   // Update header
   if (firstIncompleteGroup) {
     const currentZone = firstIncompleteGroup.zone;
-    headerSubtitle.textContent = currentZone + ' • ' + completedCount + '/' + totalSteps + ' completed';
+    headerSubtitle.textContent = 'Guide · ' + currentZone + ' • ' + completedCount + '/' + totalSteps + ' completed';
   } else {
     headerSubtitle.textContent = act.actName + ' Complete! 🎉 (' + completedCount + '/' + totalSteps + ')';
   }
 
+  renderTracking();
+
   // Build PoB Import Card (only show if no PoB build imported AND not hidden)
   const POB_IMPORT_TASK_ID = 'pob-import-task';
-  const showPobImportCard = !state.pobImportCardHidden && (!state.pobBuild || !state.pobBuild.gems || state.pobBuild.gems.length === 0);
+  const showPobImportCard = !state.pobImportCardHidden && !state.pobBuild;
   
   let pobImportCardHtml = '';
   if (showPobImportCard) {
@@ -1937,80 +1396,17 @@ function render() {
   }
 
   // Render ALL groups once; hide completed groups and any incomplete groups beyond the visible limit
-  let incompleteCounter = 0;
-  const stepsHtml = grouped.map((group) => {
-    const isIncomplete = !group.allChecked;
-    const currentIndex = isIncomplete ? (++incompleteCounter) : 0;
-    const withinLimit = isIncomplete && currentIndex <= visibleLimit;
-    const isCurrent = isIncomplete && currentIndex === 1;
-    const baseDisplay = isIncomplete ? (withinLimit ? '' : 'display:none;') : 'display:none;'; // always hide completed groups
-    const isMultiStep = group.steps.length > 1;
-    
-    if (isMultiStep) {
-      const pos = isCurrent ? 1 : currentIndex;
-      const groupOpacity = isCurrent ? 1 : Math.max(0.5, 1 - ((pos - 1) * 0.15));
-      const currentClass = isCurrent ? ' current' : '';
-      // Store the first step ID of this zone for skip-to functionality
-      const firstStepId = group.steps[0]?.id || '';
-      // Hide skip-to button on the first incomplete zone
-      const skipToBtn = isCurrent ? '' : '<button class="skip-to-btn" data-action="skip-to" data-first-step-id="'+firstStepId+'" title="Skip to this zone (auto-complete all previous steps)">⏭️</button>';
-  return '<div class="leveling-group'+currentClass+'" data-incomplete-index="'+currentIndex+'" data-visible="'+(withinLimit?'true':'false')+'" style="'+baseDisplay+'opacity:'+groupOpacity+';"><div class="zone-header" data-zone="'+escapeHtml(group.zone)+'"><input type="checkbox" class="zone-checkbox" data-action="toggle-zone" data-first-step-id="'+firstStepId+'" '+(group.allChecked?'checked':'')+' /><div class="zone-name">📍 '+escapeHtml(group.zone)+' ('+group.steps.length+' tasks)'+'</div>'+skipToBtn+'</div><div class="task-list">'+group.steps.map(step => {
-        const stepIndex = act.steps.findIndex(s => s.id === step.id);
-        const checked = state.completedSteps.has(step.id);
-    const stepType = STEP_TYPES[step.type] || STEP_TYPES.navigation;
-    const cleanDesc = cleanDescription(step.description);
-        const leagueIcon = getLeagueIcon(step);
-  const layoutTipIcon = step.layoutTip ? getLayoutTipIcon(step) : '';
-        const hintIcon = getHintIcon(step.hint);
-        const hintHtml = state.showHints && step.hint ? '<div class="task-hint">'+hintIcon+' '+escapeHtml(step.hint)+'</div>' : '';
-        const rewardHtml = step.reward ? '<div class="task-reward">🎁 '+escapeHtml(step.reward)+'</div>' : '';
-        
-        // Get PoB gems for this step (never let errors break UI)
-        let pobGems = [];
-        try {
-          pobGems = getPobGemsForStep(step, act.actNumber, act.steps, stepIndex, false);
-        } catch (err) {
-          console.error('[LevelingPopout] getPobGemsForStep failed for step', step.id, err);
-          pobGems = [];
-        }
-        const pobGemsHtml = renderPobGemList(pobGems, act.actNumber);
-        
-  return '<div class="task-item"><div class="task-checkbox"><input type="checkbox" data-action="toggle-step" data-step-id="'+step.id+'" '+(checked?'checked':'')+' style="accent-color:'+stepType.color+';" /></div><div class="task-bullet" style="color:'+stepType.color+';">'+stepType.icon+'</div><div class="task-content"><div class="task-desc '+(checked?'checked':'')+'">'+escapeHtml(cleanDesc)+leagueIcon+layoutTipIcon+'</div>'+hintHtml+rewardHtml+pobGemsHtml+'</div></div>';
-      }).join('')+'</div></div>';
-    } else {
-      // Single task - render exactly like multi-task groups
-      const step = group.steps[0];
-      const stepIndex = act.steps.findIndex(s => s.id === step.id);
-      const checked = state.completedSteps.has(step.id);
-      const stepType = STEP_TYPES[step.type] || STEP_TYPES.navigation;
-      const pos = isCurrent ? 1 : currentIndex;
-      const groupOpacity = isCurrent ? 1 : Math.max(0.5, 1 - ((pos - 1) * 0.15));
-      const currentClass = isCurrent ? ' current' : '';
-      const skipToBtn = isCurrent ? '' : '<button class="skip-to-btn" data-action="skip-to" data-first-step-id="'+step.id+'" title="Skip to this task (auto-complete all previous steps)">⏭️</button>';
-      
-      const cleanDesc = cleanDescription(step.description);
-      const leagueIcon = getLeagueIcon(step);
-      const layoutTipIcon = step.layoutTip ? getLayoutTipIcon(step) : '';
-      const hintIcon = getHintIcon(step.hint);
-      const hintHtml = state.showHints && step.hint ? '<div class="task-hint">'+hintIcon+' '+escapeHtml(step.hint)+'</div>' : '';
-      const rewardHtml = step.reward ? '<div class="task-reward">🎁 '+escapeHtml(step.reward)+'</div>' : '';
-      
-      // Get PoB gems for this step
-      let pobGems = [];
-      try {
-        pobGems = getPobGemsForStep(step, act.actNumber, act.steps, stepIndex, false);
-      } catch (err) {
-        console.error('[LevelingPopout] getPobGemsForStep failed for step', step.id, err);
-        pobGems = [];
-      }
-      const pobGemsHtml = renderPobGemList(pobGems, act.actNumber);
-      
-      // Use exact same structure as multi-task: leveling-group → zone-header + task-list → task-item
-      return '<div class="leveling-group'+currentClass+'" data-incomplete-index="'+currentIndex+'" data-visible="'+(withinLimit?'true':'false')+'" style="'+baseDisplay+'opacity:'+groupOpacity+';"><div class="zone-header" data-zone="'+escapeHtml(group.zone)+'"><div class="zone-name">📍 '+escapeHtml(group.zone)+'</div>'+skipToBtn+'</div><div class="task-list"><div class="task-item"><div class="task-checkbox"><input type="checkbox" data-action="toggle-step" data-step-id="'+step.id+'" '+(checked?'checked':'')+' style="accent-color:'+stepType.color+';" /></div><div class="task-bullet" style="color:'+stepType.color+';">'+stepType.icon+'</div><div class="task-content"><div class="task-desc '+(checked?'checked':'')+'">'+escapeHtml(cleanDesc)+leagueIcon+layoutTipIcon+'</div>'+hintHtml+rewardHtml+pobGemsHtml+'</div></div></div></div>';
-    }
-  }).join('');
-  
-  list.innerHTML = pobImportCardHtml + stepsHtml;
+  const rows = [];
+  if (pobImportCardHtml) rows.push([POB_IMPORT_TASK_ID, pobImportCardHtml]);
+  let index = 0;
+  for (const group of grouped) {
+    if (group.allChecked) continue;
+    ++index;
+    rows.push([group.steps[0].id, zoneCard(group, index, act.actNumber), index]);
+    if (index >= visibleLimit) break;
+  }
+  updateGuideRows(list, rows);
+  list.querySelector('.active-side-area')?.classList.remove('active-side-area');
   const sideStep = allSteps.find(step => zonesMatch(step.sideZoneId, state.currentZoneId));
   if (sideStep) {
     const task = list.querySelector('[data-step-id="' + sideStep.id + '"]')?.closest('.task-item');
@@ -2018,7 +1414,6 @@ function render() {
   }
   
   // Resolve gem images for VISIBLE groups only
-  resolveGemImagesIn(list);
   
   // Update timer display to reflect current act selection
   updateTimerDisplay();
@@ -2195,83 +1590,40 @@ function applyBasicUiTuning(updates) {
   if (updates.zoomLevel !== undefined) {
     const zoomDecimal = (updates.zoomLevel / 100).toFixed(2);
     mainWindow.style.zoom = zoomDecimal;
-    adjustListPadding();
+    syncUltraHeaderHeight();
   }
   if (updates.visibleSteps !== undefined) {
-    applyVisibleStepsLimit(updates.visibleSteps);
+    render();
   }
 }
 
-// Toggle visibility of groups cheaply based on visible step limit
-function applyVisibleStepsLimit(limit) {
-  const list = document.getElementById('stepsList');
-  if (!list) return;
-  const groups = list.querySelectorAll('.leveling-group[data-incomplete-index]');
-  const visibleLimit = (limit && limit > 0) ? limit : Number.MAX_SAFE_INTEGER;
-  groups.forEach((group) => {
-    const idx = parseInt(group.getAttribute('data-incomplete-index') || '0', 10);
-    if (!idx) {
-      // Completed groups are always hidden
-      group.style.display = 'none';
-      group.setAttribute('data-visible', 'false');
-      return;
-    }
-    const shouldShow = idx <= visibleLimit;
-    const wasVisible = group.getAttribute('data-visible') === 'true';
-    if (shouldShow) {
-      group.style.display = '';
-      group.setAttribute('data-visible', 'true');
-      if (!wasVisible) {
-        // Lazy-resolve images for newly shown groups only
-        resolveGemImagesIn(group);
-      }
-    } else {
-      group.style.display = 'none';
-      group.setAttribute('data-visible', 'false');
+// Load only the newly visible gem icons, keeping existing cards intact.
+function resolveGemImagesIn(row) {
+  row.querySelectorAll('img[data-gem-img]').forEach(async img => {
+    const path = await resolveGemImageIpc(img.dataset.gemImg);
+    if (path && img.isConnected) {
+      img.src = path;
+      img.style.display = '';
     }
   });
-}
-
-// Resolve gem images within a scope (document or container)
-function resolveGemImagesIn(root) {
-  const scope = root || document;
-  const selector = '.leveling-group[data-visible="true"] img[data-gem-img]';
-  const gemImages = scope.querySelectorAll(selector);
-  console.log('[LevelingPopout] Resolving', gemImages.length, 'gem images in scope');
-  gemImages.forEach(async (img) => {
-    const localPath = img.getAttribute('data-gem-img');
-    if (localPath && !img.getAttribute('data-img-resolved')) {
-      try {
-        const resolvedPath = await resolveGemImageIpc(localPath);
-        if (!img.isConnected) return;
-        if (resolvedPath) {
-          img.src = resolvedPath;
-          img.style.display = '';
-          img.setAttribute('data-img-resolved', 'true');
-          console.log('[LevelingPopout] Image resolved:', localPath, '->', resolvedPath);
-        } else {
-          console.warn('[LevelingPopout] Image not found:', localPath);
-        }
-      } catch (err) {
-        console.error('[LevelingPopout] Failed to resolve gem image:', localPath, err);
-      }
-    }
-  });
-  
-  // On first render with build loaded, check if we should show weapon base
-  if (!window._startupWeaponBaseChecked && state.pobBuild && state.pobBuild.weaponBaseProgression) {
-    window._startupWeaponBaseChecked = true;
-    if (state.currentZoneId && state.currentZoneName) {
-      console.log('[RENDER] First render with build, checking weapon base for zone:', state.currentZoneId, state.currentZoneName);
-      updateWeaponBaseDisplay(state.currentZoneId, state.currentZoneName);
-    }
-  }
 }
 
 // Load data and saved progress
 ipcRenderer.invoke('get-leveling-data').then(async (result) => {
 
   state.levelingData = result.data;
+  collectedRewards = new Set(result.collectedRewards);
+  for (const act of result.data?.acts || []) {
+    for (const step of act.steps) {
+      if (!step.zoneReward || !step.zoneId) continue;
+      const key = step.zoneId.toLowerCase();
+      if (!rewardSteps.has(key)) rewardSteps.set(key, []);
+      rewardSteps.get(key).push(step);
+    }
+  }
+  for (const rewards of rewardSteps.values()) {
+    rewards.sort((a, b) => (b.zoneReward.passives || 0) - (a.zoneReward.passives || 0));
+  }
   
   // Debug: Log loaded acts
   if (state.levelingData && state.levelingData.acts) {
@@ -2305,6 +1657,7 @@ ipcRenderer.invoke('get-leveling-data').then(async (result) => {
     // Handle both 'zoom' and 'zoomLevel' for backwards compatibility
     if (result.settings.zoom !== undefined) state.zoom = result.settings.zoom;
     if (result.settings.zoomLevel !== undefined) state.zoom = result.settings.zoomLevel;
+    state.pobImportCardHidden = result.settings.pobImportCardHidden === true;
     if (result.settings.minimalMode !== undefined) state.minimalMode = result.settings.minimalMode;
     if (result.settings.mode !== undefined) state.mode = result.settings.mode;
     if (result.settings.visibleSteps !== undefined) state.visibleSteps = result.settings.visibleSteps;
@@ -2320,14 +1673,13 @@ ipcRenderer.invoke('get-leveling-data').then(async (result) => {
     console.log('Loaded UI settings:', result.settings);
   }
   
-  // The watcher can start before this window is ready to receive zone events.
-  const currentZone = await ipcRenderer.invoke('get-current-zone');
-
-  if (currentZone && !state.lastDetectedZoneId) {
-    state.lastDetectedZoneId = currentZone.zoneId;
-    state.currentZoneId = currentZone.zoneId;
-    state.currentZoneName = currentZone.zoneName;
-  }
+  // The initial log tail provides context. Never treat past visits as new
+  // transitions or overwrite a live event with a stale saved zone.
+  const initialTracking = await ipcRenderer.invoke('get-client-tracking');
+  trackingReady = true;
+  if (pendingTracking.length) {
+    for (const update of pendingTracking.splice(0)) receiveTracking(update.status, update.live);
+  } else receiveTracking(initialTracking, false);
 
   // Load saved character info
   if (result.characterName) state.characterName = result.characterName;
@@ -2336,16 +1688,9 @@ ipcRenderer.invoke('get-leveling-data').then(async (result) => {
     state.characterLevel = result.characterLevel;
   }
   
-  // Load PoB build after data is loaded (await it so weapon base progression is loaded)
-  await loadPobBuild();
-
-  
-  // Update character display
-  updateCharacterDisplay();
-  
-  // Weapon base display is now handled inside loadPobBuild() after the build loads
-  
-  render();
+  const version = guideBuildVersion;
+  const build = await ipcRenderer.invoke('get-guide-build');
+  if (version === guideBuildVersion) setGuideBuild(build);
 
 }).catch(err => {
 
@@ -2392,7 +1737,6 @@ ipcRenderer.on('leveling-settings-changed', (event, updates) => {
     } else {
       applyBasicUiTuning(updates);
     }
-    // Intentionally skip saveState here to avoid disk churn during slider drags
     return;
   }
 
@@ -2412,7 +1756,6 @@ ipcRenderer.on('leveling-settings-changed', (event, updates) => {
     });
   }
   
-  saveState();
 });
 
 // Function to open settings with PoB Import tab (global for onclick handler)
@@ -2612,6 +1955,7 @@ if (resetProgressBtn) {
     
     state.currentActIndex = freshData.currentActIndex || 0;
     state.actTimers = freshData.actTimers || {};
+    partialActTimes.clear();
     
     // Reset timer state
     state.timer.isRunning = false;
@@ -2703,13 +2047,6 @@ if (importPobBtn) {
     input.value = '';
     
     // Reload PoB build data and update UI
-    loadPobBuild();
-    
-    // Re-render to hide the PoB import card
-    setTimeout(() => {
-      render();
-    }, 100);
-    
     setTimeout(() => {
       status.style.display = 'none';
     }, 3000);
@@ -2720,103 +2057,25 @@ if (importPobBtn) {
   });
 }
 
-async function loadPobBuild() {
-
-  console.log('[LOAD POB BUILD] Starting loadPobBuild...');
-  const build = await ipcRenderer.invoke('get-pob-build');
-
-  console.log('[LOAD POB BUILD] get-pob-build returned:', build ? 'BUILD EXISTS' : 'NO BUILD');
+// Build notifications already carry the guide summary. Re-reading the whole
+// build here would send the import, equipment and tree through IPC twice.
+let guideBuildVersion = 0;
+function setGuideBuild(build) {
+  guideBuildVersion++;
   state.pobBuild = build;
-  state.globalTakenGems.clear();
-  shownGems.clear(); // Clear deduplication tracker
-  stepGemCache.clear(); // Clear step gem cache
-  
-  if (build) {
-    // Process ALL acts in order to populate cache with deduplicated gems
-    if (state.levelingData && state.levelingData.acts) {
-      for (const act of state.levelingData.acts) {
-        for (let stepIndex = 0; stepIndex < act.steps.length; stepIndex++) {
-          const step = act.steps[stepIndex];
-          try {
-            // Pass isSeeding=true - this will filter by shownGems and cache results
-            getPobGemsForStep(step, act.actNumber, act.steps, stepIndex, true);
-          } catch (err) {
-            // Ignore errors, continue processing
-          }
-        }
-      }
-    }
-    
-    // Auto-set character class from POB if not already set
-    if (build.className && !state.characterClass) {
-      state.characterClass = build.className;
-      // Save character info
-      ipcRenderer.invoke('set-character-info', {
-        name: state.characterName,
-        class: state.characterClass,
-        level: state.characterLevel
-      });
-      updateCharacterDisplay();
-    }
-    
-    // Show tree icon
-    const treeIcon = document.getElementById('treeIcon');
-    if (treeIcon) {
-      treeIcon.classList.add('visible');
-      updateTreeTooltip();
-    }
-    
-    // Update build info display if visible
-    const buildInfo = document.getElementById('pobBuildInfo');
-    if (buildInfo && buildInfo.style.display !== 'none') {
-      const firstTreeSpec = build.treeSpecs[0];
-      const className = escapeHtml(build.className);
-      const ascendancyName = build.ascendancyName ? escapeHtml(build.ascendancyName) : '';
-      const level = parseInt(build.level, 10) || 0;
-      const nodeCount = Array.isArray(firstTreeSpec.allocatedNodes) ? firstTreeSpec.allocatedNodes.length : 0;
-      const gemCount = Array.isArray(build.gems) ? build.gems.length : 0;
-      
-      buildInfo.innerHTML = \`
-        <strong>\${className}</strong> \${ascendancyName ? '(' + ascendancyName + ')' : ''}<br>
-        Level \${level} | \${nodeCount} passive nodes | \${gemCount} gems
-      \`;
-    }
-    
-    // Re-render the leveling steps to populate gem rewards with the new build
-    render();
+  if (build?.className && !state.characterClass) {
+    state.characterClass = build.className;
+    ipcRenderer.invoke('set-character-info', {
+      name: state.characterName, class: state.characterClass, level: state.characterLevel
+    });
   }
+  updateCharacterDisplay();
+  render();
 }
 
-// Listen for PoB import events
-ipcRenderer.on('pob-build-imported', (event, build) => {
-
-  console.log('PoB build imported:', build);
-  loadPobBuild();
-});
-
-// Listen for PoB build updates (activate)
-ipcRenderer.on('pob-build-updated', (event, build) => {
-
-  console.log('PoB build updated/activated:', build);
-  loadPobBuild();
-});
-
-// Listen for PoB build removal
-ipcRenderer.on('pob-build-removed', () => {
-
-  console.log('[levelingPopout] PoB build removed - clearing gem recommendations');
-  state.pobBuild = null;
-  state.globalTakenGems.clear(); // Reset taken gems tracker
-  
-  // Hide tree icon
-  const treeIcon = document.getElementById('treeIcon');
-  if (treeIcon) {
-    treeIcon.classList.remove('visible');
-  }
-  
-  // Re-render to clear gem recommendations from tasks
-  render();
-});
+ipcRenderer.on('pob-build-imported', (_, build) => setGuideBuild(build));
+ipcRenderer.on('pob-build-updated', (_, build) => setGuideBuild(build));
+ipcRenderer.on('pob-build-removed', () => setGuideBuild(null));
 
 // Listen for character level-up events
 ipcRenderer.on('character-level-up', (event, data) => {
@@ -2839,7 +2098,10 @@ ipcRenderer.on('character-level-up', (event, data) => {
 
     // Clear completed steps and act timers
     state.completedSteps.clear();
+    collectedRewards = new Set();
+    clearPassiveGain();
     state.actTimers = {};
+    partialActTimes.clear();
 
     // Reset to Act 1
     state.currentActIndex = 0;
@@ -2852,15 +2114,17 @@ ipcRenderer.on('character-level-up', (event, data) => {
     state.timer.currentAct = 1;
     updateTimerDisplay();
 
-    // Persist and re-render
-    saveState();
-    render(); // render() will call updateTimerDisplay()
+    render();
   }
 });
 
 // Timer functions
 function updateTimerDisplay() {
   const elapsed = syncTimerElapsed();
+  if (timerAnchor) {
+    if (state.timer.currentAct !== timerHistoryAct) buildTimerTooltip(state.levelingData?.acts[state.currentActIndex]);
+    else paintTimerTooltip();
+  }
   const totalSeconds = Math.floor(elapsed / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -2868,7 +2132,7 @@ function updateTimerDisplay() {
   
   // Show the currently selected act if timer isn't running, otherwise show timer's tracked act
   const displayActNum = state.timer.isRunning ? state.timer.currentAct : (state.currentActIndex + 1);
-  const displayText = 'Act' + displayActNum + ' ' + timeStr;
+  const displayText = 'Act ' + displayActNum + ' ' + timeStr;
   
   // Update main timer display text only (not the entire element to preserve tooltip)
   const mainDisplayText = document.getElementById('timerText');
@@ -2894,9 +2158,7 @@ function updateCharacterDisplay() {
   let displayText = '';
   
   // Also update weapon base display when character info changes (includes startup)
-  if (state.currentZoneId && state.currentZoneName) {
-    updateWeaponBaseDisplay(state.currentZoneId, state.currentZoneName);
-  }
+  updateWeaponBaseDisplay(state.currentZoneId || '', state.currentZoneName || '');
   
   if (state.characterName && state.characterClass && state.characterLevel !== null) {
     displayText = state.characterName + ' (' + state.characterClass + ') Lv.' + state.characterLevel;
@@ -3026,8 +2288,6 @@ function updateWeaponBaseDisplay(zoneId, zoneName) {
     hideWeaponBaseTooltip();
     weaponBaseInfoEl.style.display = 'none';
     weaponBaseInfoNormalEl.style.display = 'none';
-    // Force list padding adjustment to remove gap
-    scheduleAdjustListPadding(10);
     return;
   }
 
@@ -3122,46 +2382,21 @@ function updateWeaponBaseDisplay(zoneId, zoneName) {
   
   weaponBaseInfoNormalEl.textContent = displayText;
   weaponBaseInfoNormalEl.style.display = 'block';
-  
-  // Ensure list padding is updated when weapon base info is shown
-  scheduleAdjustListPadding(50);
 }
 
-
-
-// Function to dynamically adjust list padding based on drag-handle height
 let lastUltraHeight = 0;
-function adjustListPadding() {
-
-  if (isDocumentHidden()) {
-    pendingPaddingAdjust = true;
-    return;
-  }
-  pendingPaddingAdjust = false;
-  const dragHandle = document.getElementById('dragHandle');
-  const list = document.getElementById('stepsList');
-  if (!dragHandle || !list) return;
+function syncUltraHeaderHeight() {
+  if (isDocumentHidden()) return;
   
   // Electron 28 reports this rectangle in unzoomed CSS pixels. The main
   // process compares it with cursor coordinates in window pixels.
   const height = state.minimalMode === 'ultra'
-    ? Math.round(dragHandle.getBoundingClientRect().bottom * state.zoom / 100)
+    ? Math.round(ultraHeader.getBoundingClientRect().bottom * state.zoom / 100)
     : 0;
   if (height !== lastUltraHeight) {
     lastUltraHeight = height;
     ipcRenderer.send('ultra-mode-change', height);
   }
-
-  // In normal mode, clear inline padding to let CSS take over
-  if (state.minimalMode === 'normal') {
-    list.style.paddingTop = '';
-    return;
-  }
-  
-  const handleHeight = dragHandle.offsetHeight;
-  const newPadding = (handleHeight + 8) + 'px'; // +8px gap to ensure space
-  list.style.paddingTop = newPadding;
-  console.log('[Padding] Adjusted list padding to', newPadding, 'for drag-handle height', handleHeight + 'px');
 }
 
 
@@ -3254,8 +2489,7 @@ function handlePrevBtn() {
     // No completed zones in current act - try to jump to previous act
     if (state.currentActIndex > 0) {
       console.log('[PREV] No completed zones, jumping to previous act');
-      state.currentActIndex--;
-      state.timer.currentAct = state.currentActIndex + 1;
+      selectGuideAct(state.currentActIndex - 1);
       saveState();
       render();
     } else {
@@ -3314,16 +2548,231 @@ function zonesMatch(left, right) {
   return !!left && !!right && left.toLowerCase() === right.toLowerCase();
 }
 
-ipcRenderer.on('zone-entered', (event, { zoneId, zoneName }) => {
+let trackingReady = false;
+let tracking = { phase: 'locating', zone: null };
+const pendingTracking = [];
+const statusButton = document.getElementById('zoneStatus');
+const syncButton = document.getElementById('syncZone');
+const syncPanel = document.getElementById('zoneSyncPanel');
+const rewardSteps = new Map();
+const rewardBox = document.getElementById('zoneRewards');
+const grantBox = document.getElementById('passiveGain');
+let collectedRewards = new Set();
+let rewardMarkup = '';
+let grantTimeout;
+function clearPassiveGain() {
+  clearTimeout(grantTimeout);
+  grantBox.hidden = true;
+  grantBox.textContent = '';
+}
+
+// A book can be kept and used later in another area. A grant is a receipt
+// for points only. Never choose a quest or change the route on this signal.
+ipcRenderer.on('passive-points-received', (_, points) => {
+  if (!trackingReady || !state.autoDetectZones) return;
+  clearPassiveGain();
+  grantBox.textContent = 'Received ' + points + (points === 1 ? ' passive skill point' : ' passive skill points');
+  grantBox.hidden = false;
+  grantTimeout = setTimeout(clearPassiveGain, 10000);
+});
+
+rewardBox.addEventListener('change', async (event) => {
+  const input = event.target;
+  const id = input.dataset.reward;
+  if (!id) return;
+  const run = collectedRewards;
+  const checked = input.checked;
+  input.disabled = true;
+  const saved = await ipcRenderer.invoke('set-leveling-reward', id, checked).catch(() => false);
+  if (run !== collectedRewards) return;
+  if (!saved) {
+    input.disabled = false;
+    input.checked = !checked;
+    input.title = 'Could not save this reward. Try again.';
+    return;
+  }
+  if (checked) run.add(id);
+  else run.delete(id);
+  renderTracking();
+});
+
+// Leaving an area can advance the guide without the player using a book.
+// Field rewards therefore follow the actual area, even on a return visit.
+// For repeated town visits only show the hand-ins on the current visit.
+function renderZoneRewards(detected, steps, position) {
+  const expected = steps[position];
+  const outside = state.autoDetectZones && tracking.phase === 'outside';
+  const id = detected?.zoneId || (!outside && expected?.zoneId);
+  const inArea = id && rewardSteps.get(id.toLowerCase());
+  let rewards = inArea || [];
+  if (rewards.some(s => s.zoneReward.visitOnly)) {
+    const visit = new Set();
+    for (let i = position; i >= 0 && i < steps.length && zonesMatch(id, steps[i].zoneId); i++) {
+      if (!state.completedSteps.has(steps[i].id)) visit.add(steps[i].id);
+    }
+    rewards = rewards.filter(s => !s.zoneReward.visitOnly || visit.has(s.id));
+  }
+  if (!rewards.length) {
+    rewardBox.hidden = true;
+    rewardBox.replaceChildren();
+    return;
+  }
+
+  const label = r => r.passives ? '+' + r.passives + (r.passives === 1 ? ' passive' : ' passives') : r.label;
+  const place = detected ? detected.zoneName : 'Guide · ' + expected.zone;
+  const html = rewards.map(step => {
+    const r = step.zoneReward;
+    const done = collectedRewards.has(r.id);
+    const icon = r.passives
+      ? '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 4Q5 2 1 3v10q4-1 7 1 3-2 7-1V3q-4-1-7 1v10"/></svg>'
+      : '<span aria-hidden="true">◆</span>';
+    const control = r.id ? '<label class="reward-confirm" title="Mark this reward after gaining the points. This does not change route progress.">' +
+      '<input type="checkbox" data-reward="' + escapeHtml(r.id) + '" aria-label="Collected · ' + escapeHtml(r.hint) +
+      '"' + (done ? ' checked' : '') + '>Collected</label>' : '';
+    return '<div class="reward-row' + (done ? ' collected' : '') + '"><div class="reward-title">' +
+      '<span class="reward-bonus">' + icon + escapeHtml(label(r)) + '</span>' +
+      '<span class="reward-place">' + escapeHtml(place) + '</span>' + control + '</div>' +
+      (done && rewards.length === 1 ? '' : '<div class="reward-hint">' + escapeHtml(r.hint) + '</div>') + '</div>';
+  }).join('');
+  // Keep keyboard focus on the existing control during unrelated updates.
+  if (rewardBox.hidden || rewardMarkup !== html) {
+    rewardMarkup = html;
+    rewardBox.innerHTML = html;
+  }
+  rewardBox.hidden = false;
+}
+
+// Offer the first uncompleted visit in the detected act. For an old save
+// already past the start, offer a reversible new run instead of skipping.
+function zoneSyncTarget() {
+  const zone = tracking.zone;
+  if (!state.levelingData || !zone || tracking.phase !== 'tracking' || !state.autoDetectZones) return;
+  // Some routes return to an earlier act's town. Keep the current visit
+  // when the guide already points there, even if that older act is unfinished.
+  const current = state.levelingData.acts[state.currentActIndex];
+  if (current && current.actNumber !== zone.actNumber) {
+    const expected = visibleActSteps(current).find(s => !state.completedSteps.has(s.id));
+    if (zonesMatch(expected?.zoneId, zone.zoneId)) return;
+  }
+  const index = state.levelingData.acts.findIndex(a => a.actNumber === zone.actNumber);
+  if (index < 0) return;
+  const act = state.levelingData.acts[index];
+  const pending = visibleActSteps(act).filter(s => !state.completedSteps.has(s.id));
+  if (act.steps.some(s => zonesMatch(s.zoneId, pending[0]?.zoneId) && zonesMatch(s.sideZoneId, zone.zoneId))) return;
+  const pos = pending.findIndex(s => zonesMatch(s.zoneId, zone.zoneId));
+  if (index === 0 && pos < 0 && state.completedSteps.size &&
+      (zonesMatch(act.steps[0]?.zoneId, zone.zoneId) ||
+        (!pending.length && state.currentActIndex > 0 && act.steps.some(s => zonesMatch(s.zoneId, zone.zoneId))))) {
+    return { newRun: true };
+  }
+  if (pos < 0 || (pos === 0 && index === state.currentActIndex)) return;
+  return { index, before: pending.slice(0, pos), target: pending[pos] };
+}
+
+function renderTracking() {
+  const zone = tracking.zone;
+  const messages = {
+    locating: 'Looking for Client.txt...',
+    reading: 'Reading Client.txt...',
+    waiting: 'Connected · Waiting for zone',
+    missing: 'Log not found · Set up tracking',
+    unreadable: 'Cannot read log · Check path',
+    outside: 'Connected · No guide zone',
+  };
+  const enabled = state.autoDetectZones;
+  if (!enabled) clearPassiveGain();
+  const known = enabled && zone && tracking.phase === 'tracking';
+  statusButton.textContent = !enabled ? 'Zone tracking off · Settings' : known
+    ? 'Detected · ' + zone.zoneName
+    : messages[tracking.phase] || 'Waiting for zone';
+  statusButton.title = (known ? 'Act ' + zone.actNumber + ' · ' + zone.zoneName : statusButton.textContent) +
+    ' · Open log settings';
+  statusButton.dataset.tone = known ? 'ok' : enabled && ['missing','unreadable'].includes(tracking.phase) ? 'warn' : '';
+  const current = state.levelingData?.acts[state.currentActIndex];
+  const steps = current ? visibleActSteps(current) : [];
+  const position = steps.findIndex(s => !state.completedSteps.has(s.id));
+  const expected = steps[position];
+  renderZoneRewards(known ? zone : null, steps, position);
+  document.getElementById('headerSubtitle').hidden = !!known && zonesMatch(expected?.zoneId, zone.zoneId);
+  const sync = zoneSyncTarget();
+  syncButton.hidden = !sync;
+  syncButton.textContent = sync?.newRun ? 'New run' : 'Sync guide';
+  syncPanel.hidden = true;
+}
+
+statusButton.addEventListener('click', () => ipcRenderer.invoke('open-leveling-settings', 'integration'));
+syncButton.addEventListener('click', () => {
+  const sync = zoneSyncTarget();
+  if (!sync) return;
+  const n = sync.before?.length;
+  document.getElementById('zoneSyncText').textContent = sync.newRun
+    ? 'Start at Act 1? Your current run becomes the only backup. Restore it in Settings > Advanced.'
+    : 'Go to ' + sync.target.zone + ' in Act ' + state.levelingData.acts[sync.index].actNumber +
+      (n ? ' and mark ' + n + ' earlier ' + (n === 1 ? 'step' : 'steps') + ' in this act complete?' : '?');
+  document.getElementById('confirmZoneSync').textContent = sync.newRun ? 'Start new run' : 'Sync guide';
+  syncPanel.dataset.action = sync.newRun ? 'new' : 'sync';
+  syncPanel.hidden = false;
+  syncButton.hidden = true;
+});
+document.getElementById('cancelZoneSync').addEventListener('click', renderTracking);
+document.getElementById('confirmZoneSync').addEventListener('click', () => {
+  const sync = zoneSyncTarget();
+  if (!sync || syncPanel.hidden) return;
+  if (syncPanel.dataset.action === 'new') {
+    if (sync.newRun) ipcRenderer.invoke('switch-leveling-run', 'new').then(started => {
+      if (!started) renderTracking();
+    });
+    syncPanel.hidden = true;
+    return;
+  }
+  if (sync.newRun) return;
+  for (const step of sync.before) state.completedSteps.add(step.id);
+  ipcRenderer.invoke('save-leveling-progress', Array.from(state.completedSteps));
+  if (state.currentActIndex !== sync.index) {
+    selectGuideAct(sync.index);
+    saveState();
+  }
+  render();
+});
+
+ipcRenderer.on('leveling-run-switched', (_, run) => {
+  clearTimeout(actCompletionTimeout);
+  pauseTimer();
+  state.completedSteps = new Set(run.progress);
+  collectedRewards = new Set(run.collectedRewards);
+  clearPassiveGain();
+  state.currentActIndex = run.currentActIndex;
+  state.actTimers = run.actTimers;
+  partialActTimes.clear();
+  hideTimerTooltip();
+  state.timer = { isRunning: false, startTime: 0, elapsed: 0, currentAct: run.currentActIndex + 1 };
+  state.characterName = run.characterName ?? null;
+  state.characterLevel = run.characterLevel ?? null;
+  state.characterClass = run.characterClass ?? state.pobBuild?.className ?? null;
+  updateTimerDisplay();
+  updateCharacterDisplay();
+  render();
+});
+
+ipcRenderer.on('client-tracking', (_, status) => receiveTracking(status, false));
+ipcRenderer.on('zone-entered', (_, zone) => receiveTracking({ phase: 'tracking', zone }, true));
+function receiveTracking(status, live) {
+  if (!trackingReady) {
+    pendingTracking.push({ status, live });
+    return;
+  }
+  tracking = status;
+  const zoneId = status.zone?.zoneId ?? null;
+  const zoneName = status.zone?.zoneName ?? null;
 
   const previous = state.lastDetectedZoneId;
   state.lastDetectedZoneId = zoneId;
   state.currentZoneId = zoneId;
   state.currentZoneName = zoneName;
-  saveState();
+  renderTracking();
   updateCharacterDisplay();
 
-  if (!state.levelingData || !state.autoDetectZones) return;
+  if (!live || !state.levelingData || !state.autoDetectZones || zonesMatch(previous, zoneId)) return;
   const acts = state.levelingData.acts;
   const act = acts[state.currentActIndex];
   if (!act) return;
@@ -3354,7 +2803,11 @@ ipcRenderer.on('zone-entered', (event, { zoneId, zoneName }) => {
 
   if (state.autoDetectMode === 'strict' && !zonesMatch(previous, source)) return;
   if (state.autoDetectMode !== 'trust') {
-    if (!zonesMatch(exit?.nextZoneId, zoneId) && !zonesMatch(exit?.alternativeNextZoneId, zoneId)) return;
+    // Hiding optional visits can remove a whole section of the route.
+    // Keep both the actual exit and the next visible destination valid.
+    const nextVisible = !state.showOptional && (steps[end] || visibleActSteps(acts[state.currentActIndex + 1] || { steps: [] })[0]);
+    if (!zonesMatch(exit?.nextZoneId, zoneId) && !zonesMatch(exit?.alternativeNextZoneId, zoneId) &&
+        !zonesMatch(nextVisible?.zoneId, zoneId)) return;
   } else if (!exit && overlayVersion === 'poe2') {
     // Leaving the Refuge cannot confirm that the final reward was claimed.
     return;
@@ -3363,8 +2816,7 @@ ipcRenderer.on('zone-entered', (event, { zoneId, zoneName }) => {
   visit.forEach(step => state.completedSteps.add(step.id));
   ipcRenderer.invoke('save-leveling-progress', Array.from(state.completedSteps));
   checkActCompletionAndAdvance();
-  scheduleAdjustListPadding(100);
-});
+}
 
 // Listen for hotkey actions
 ipcRenderer.on('hotkey-action', (event, action) => {

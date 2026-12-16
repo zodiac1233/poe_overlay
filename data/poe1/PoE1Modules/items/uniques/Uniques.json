@@ -6514,13 +6514,13 @@
             "-30% to Cold Resistance",
             "Evasion Rating is increased by Overcapped Cold Resistance",
             "Acrobatics",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)",
             "(Modifiers to Chance to Suppress Spell Damage instead apply to Chance to Dodge Spell Hits at 50% of their value. Maximum Chance to Dodge Spell Hits is 75%)",
             "(40% of Damage from Suppressed Hits and Ailments they inflict is prevented)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)",
             "(Modifiers to Chance to Suppress Spell Damage instead apply to Chance to Dodge Spell Hits at 50% of their value. Maximum Chance to Dodge Spell Hits is 75%)",
             "(40% of Damage from Suppressed Hits and Ailments they inflict is prevented)"
@@ -6538,14 +6538,14 @@
             "-30% to Cold Resistance",
             "Evasion Rating is increased by Overcapped Cold Resistance",
             "Versatile Combatant",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)",
             "(-10% to maximum Chance to Block Attack Damage, -10% to maximum Chance to Block Spell Damage, +2% Chance to Block Spell Damage for each 1% Overcapped Chance to Block Attack Damage)",
             "(Overcapped Chance to Block is the amount by which Uncapped Chance to Block is higher than Maximum Chance to Block)",
             "(Uncapped Chance to Block is the value Chance to Block would have if ignoring Maximum Chance to Block)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)",
             "(-10% to maximum Chance to Block Attack Damage, -10% to maximum Chance to Block Spell Damage, +2% Chance to Block Spell Damage for each 1% Overcapped Chance to Block Attack Damage)",
             "(Overcapped Chance to Block is the amount by which Uncapped Chance to Block is higher than Maximum Chance to Block)",
@@ -8200,11 +8200,11 @@
             "-30% to Fire Resistance",
             "(-200–-100) Fire Damage taken from Hits",
             "Armour is increased by Overcapped Fire Resistance",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)"
           ]
         },
@@ -8219,10 +8219,10 @@
             "+(60–100) to maximum Life",
             "-30% to Fire Resistance",
             "Minion Life is increased by their Overcapped Fire Resistance",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)"
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)"
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)"
           ]
         },
         {
@@ -15559,11 +15559,11 @@
             "(10–20)% increased maximum Mana",
             "-30% to Lightning Resistance",
             "Critical Strike Chance is increased by Overcapped Lightning Resistance",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)",
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)",
             "(Uncapped Resistance is the value Resistance would have if ignoring Maximum Resistance)"
           ]
         },
@@ -18960,10 +18960,10 @@
             "(65–75)% reduced Fire Resistance",
             "Take (300–500) Fire Damage when you Use a Skill",
             "Damage Penetrates Fire Resistance equal to your Overcapped Fire Resistance, up to a maximum of 200%",
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)"
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)"
           ],
           "textBlocks": [
-            "(Overcapped Resistance is the amount by whch Uncapped Resistance is higher than Maximum Resistance)"
+            "(Overcapped Resistance is the amount by which Uncapped Resistance is higher than Maximum Resistance)"
           ]
         },
         {

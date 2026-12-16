@@ -294,7 +294,7 @@ function resolveAvailableSlugs(candidates: string[], available: Map<string, stri
   return resolved;
 }
 
-function prepareBases(
+export function prepareBases(
   raw: RawBaseGroups | null | undefined,
   availableCategories: Map<string, string> | null = null
 ): PreparedBase[] {
@@ -1172,7 +1172,7 @@ async function openModifiers(btn: HTMLButtonElement): Promise<void> {
   }
 
   try {
-    (window as any).openModifiersCategory?.(slugs, { bypassDebounce: true });
+    window.openModifiersCategory?.(slugs);
   } catch (err) {
     console.warn('[PoE1 Bases] Failed to open modifiers via helper', err);
     try {

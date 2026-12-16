@@ -1,0 +1,466 @@
+// The tests inject a transport. They never contact the Trade website.
+require('tsx/cjs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PriceMarket, listingRow } = require('../src/main/price/market.ts');
+const { gunzipSync, gzipSync } = require('node:zlib');
+const browserQuery = link => JSON.parse(gunzipSync(Buffer.from(new URL(link).pathname.split('/').at(-1), 'base64url')));
+const { buildRequest } = require('../src/main/price/query.ts');
+const { planPriceCheck } = require('../src/main/price/item.ts');
+const { compareListings } = require('../src/main/price/compare.ts');
+const { groupAffixes, listingSide, filterSide } = require('../src/renderer/price/affixes.ts');
+
+const life = 'explicit.stat_3299347043';
+test('checked flat attack damage compares the actual range, even on a cached or hashless listing', async () => {
+  for (const game of ['poe1','poe2']) {
+    const copy = ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',
+      'Armour: 54','Energy Shield: 20','--------','Item Level: 78','--------',
+      'Adds 1 to 43(30-50) Lightning damage to Attacks'].join('\n');
+    const plan = await planPriceCheck(copy,game,1);
+    const filter = plan.card.filters.find(f=>f.label.startsWith('Adds'));
+    assert.equal(filter.value,22);
+    const selected = [{key:'p-ar',min:47},{key:filter.key,min:19}];
+    const item = {name:'Wake of Destruction',baseType:'Secured Leggings',extended:{ar:69,es:25},
+      implicitMods:['Adds 1 to 23 Lightning damage to Attacks'],
+      explicitMods:['Adds 1 to 98 Lightning damage to Spells','Adds 1 to 56 Cold Damage to Attacks',
+        {description:'Adds 1 to 49 [Lightning|Lightning damage] to Attacks'}]};
+    const cached = listingRow({...hit(),item},new Set(),game);
+    const original = structuredClone(cached);
+    const [row] = compareListings(plan,selected,[cached]);
+    assert.deepEqual(row.comparisons.map(s => [s.label.toLowerCase(),s.yours,s.listed,s.difference]),[
+      ['lightning damage to attacks','1–43','1–49',3], ['armour','54','69',15]
+    ]);
+    assert.deepEqual(row.details.filter(d=>d.matched).map(d=>d.text),['Adds 1 to 49 Lightning damage to Attacks']);
+    const next = await planPriceCheck(copy.replace('1 to 43','2 to 42'),game,2);
+    assert.equal(compareListings(next,selected,[cached])[0].comparisons[0].yours,'2–42');
+    assert.deepEqual(cached,original);
+    const id = plan.targets.get(filter.key).id;
+    for (const hash of [id, id.split('.')[1], 'explicit.stat_999']) {
+      item.explicitMods.at(-1).hash = hash;
+      const [listed] = compareListings(plan,selected,[listingRow({...hit(),item},new Set([id]),game)]);
+      assert.equal(listed.comparisons[0].listed,hash === 'explicit.stat_999' ? undefined : '1–49');
+    }
+    item.explicitMods.pop();
+    const [unknown] = compareListings(plan,selected,[listingRow({...hit(),item},new Set(),game)]);
+    assert.equal(unknown.comparisons[0].listed,undefined);
+    assert.equal(unknown.comparisons[0].difference,undefined);
+    assert.ok(!unknown.details.some(d=>d.matched));
+  }
+});
+
+test('Ruby comparisons follow selected stat text and source across Trade metadata formats', async () => {
+  const plan = await planPriceCheck(['Item Class: Jewels','Rarity: Rare','Honour Spark','Ruby','--------',
+    'Item Level: 47','--------','12% increased Damage with Swords','18% increased Flammability Magnitude'
+  ].join('\n'),'poe2',1);
+  const selected = plan.card.filters.filter(f=>f.source==='explicit').map(({key})=>({key}));
+  const lines = ['10% increased Damage with [Sword|Swords]', '12% increased Thorns damage',
+    '17% increased [Flammability] Magnitude', '22% increased Stun Buildup with Maces',
+    '10% increased Damage with Maces', '6% increased Damage with Swords while Dual Wielding'];
+  const ids = ['explicit.stat_83050999', '', 'explicit.stat_2968503605'];
+  for (const variant of ['opaque','numeric','options','legacy']) {
+    const item = {name:'Chimeric Glisten', baseType:'Ruby', ilvl:34, implicitMods:['9% increased Flammability Magnitude'],
+      explicitMods:lines.map((description,i)=>({description, mods:[{tier:i<2?'P1':'S1'}],
+        hash: variant==='opaque' ? 'display.'+i : variant==='numeric' ? ids[i]?.split('_')[1] : ids[i]+'|0'}))};
+    if (variant==='legacy') {
+      item.explicitMods = lines;
+      item.extended = {hashes:{explicit:ids.slice().reverse().map(id=>[id,[]])}};
+    }
+    const [row] = compareListings(plan,selected,[listingRow({...hit(),item},new Set(),'poe2')]);
+    assert.deepEqual(row.comparisons.map(s=>[s.yours,s.listed,s.difference]),[['12%','10%',-2],['18%','17%',-1]],variant);
+    assert.equal(row.details.filter(d=>d.matched).length,2);
+  }
+});
+
+test('selected resistance totals and explicit rolls keep their own scope and unit', async () => {
+  const plan = await planPriceCheck(['Item Class: Rings','Rarity: Rare','Fire Coil','Ruby Ring','--------',
+    'Item Level: 80','--------','+22% to Fire Resistance (implicit)','--------','+40% to Fire Resistance',
+    '+5% to all Elemental Resistances'].join('\n'),'poe1',1);
+  const selected = plan.card.filters.filter(f=>f.source==='total'||f.label.startsWith('+40')).map(({key})=>({key}));
+  const item = {baseType:'Ruby Ring', implicitMods:['+20% to Fire Resistance'],
+    explicitMods:['+35% to Fire Resistance','+9% to all Elemental Resistances']};
+  const [row] = compareListings(plan,selected,[listingRow({...hit(),item})]);
+  assert.deepEqual(row.comparisons.map(s=>[s.yours,s.listed,s.difference]),[['77%','82%',5],['40%','35%',-5]]);
+});
+const request = (extra = {}) => ({
+  game: 'poe2', league: 'Standard', signedInMode: false, ...extra,
+  body: { query: {status:{option:'securable'}, stats:[{type:'and', filters:[{id:life}]}], filters:{}}, sort:{ price:'asc'} }
+});
+const hit = (index=1) => ({
+  item: {
+    name:'<<set:M>>Test '+index, typeLine:'[Bows|Short Bow]', ilvl:84,
+    properties:[{name:'Physical Damage',values:[['175-225',1]]}, {name:'Attacks per Second',values:[['1.50',1]]}],
+    sockets:[{group:0},{group:0},{group:0},{group:1}],
+    explicitMods:[{hash:life,description:'+50 to [Life|maximum Life]',mods:[{tier:'P2'}]},'20% increased Attack Speed'],
+    implicitMods:['[ShamanOnlyMods|Bonded]: +4 to Strength'],
+    extended:{hashes:{explicit:[[life,[0]],['explicit.stat_210067635',[1,2]]]},mods:{explicit:[{}, {tier:'S1'},{tier:'S3'}]}}
+  },
+  listing: {price:{currency:'divine',amount:index+1}, indexed:'2026-08-01T02:01:20Z', account:{name:'Seller '+index}}
+});
+const mock = (count=16) => {
+  const calls=[];
+  const transport = async (url, init, signed) => {
+    calls.push({url,init,signed});
+    return Response.json(init.method==='POST'
+      ? {id:'abc-123_', result:Array.from({length:count},(_, i) => 'item'+i), total:count, inexact:count>100}
+      : {result:Array.from({length:Math.min(count,10)},(_, i)=>hit(i))});
+  };
+  return {transport,calls};
+};
+
+test('group interleaved prefixes and suffixes without moving the trade metadata to a different stat', () => {
+  const lines = ['11% increased Damage with Maces', '8% increased amount of Life Leeched',
+    'Damage Penetrates 6% Fire Resistance', 'Gain 1 Rage when Hit by an Enemy'];
+  const mods = ['P1','S1','P1','S1'].map(tier => ({tier}));
+  for (const game of ['poe1','poe2']) {
+    const item = { name:'Fulgent Joy', baseType:'Ruby', ilvl:80, implicitMods:['Implicit effect'] };
+    if (game === 'poe1') {
+      item.explicitMods = lines;
+      item.extended = {mods:{explicit:mods}, hashes:{explicit:lines.map((_,i) => ['stat'+i,[i]])}};
+    } else {
+      item.explicitMods = lines.map((description,i) => ({description, hash:'stat'+i, mods:[mods[i]]}));
+    }
+    const {details} = listingRow({...hit(),item}, new Set(['stat1']), game);
+    const original = structuredClone(details);
+    const group = groupAffixes(details, listingSide);
+    assert.deepEqual(group.lines.map(d => d.text ?? d),
+      ['Item level 80','Implicit · Implicit effect',lines[0],lines[2],lines[1],lines[3]]);
+    assert.equal(group.firstSuffix, group.lines[4]);
+    assert.equal(group.firstSuffix.matched, true);
+    assert.deepEqual(details, original);
+  }
+});
+
+test('only separate unambiguous affixes, preserving special lines, mixed rolls and badge order', () => {
+  const rune = {tiers:[]}, suffix = {tiers:['S2','S1']}, prefix = {tiers:['P4']};
+  const hybrid = {tiers:['P1','S1']}, unknown = {tiers:['T1']}, crafted = {tiers:['P2']};
+  const group = groupAffixes([rune,suffix,hybrid,prefix,unknown,crafted],listingSide);
+  assert.deepEqual(group.lines,[rune,prefix,crafted,suffix,hybrid,unknown]);
+  assert.equal(group.firstSuffix, suffix);
+  assert.deepEqual(suffix.tiers,['S2','S1']);
+  for (const oneSide of [[rune,suffix,hybrid],[unknown,prefix],[rune],[]]) {
+    assert.deepEqual(groupAffixes(oneSide,listingSide),{lines:oneSide,firstSuffix:undefined});
+  }
+  const merged = {contributors:[{side:'Prefix'},{side:'Prefix'}]};
+  const mixed = {contributors:[{side:'Suffix'},{side:'Prefix'}]};
+  const explicit = {side:'Suffix'};
+  assert.deepEqual(groupAffixes([explicit,mixed,merged],filterSide),
+    {lines:[merged,explicit,mixed],firstSuffix:explicit});
+});
+
+test('rune graphics use socketed names before totals and follow the right mod in a listing', () => {
+  const data = hit();
+  const rune = '36% increased Physical Damage';
+  Object.assign(data.item, {baseType:'Warmonger Bow', runeMods:[{description:rune,hash:'rune.stat_1'}],
+    sockets:[{group:0},{group:0}], socketedItems:[
+      {socket:0, typeLine:'[Rune|Perfect Iron Rune]',icon:'https://example.invalid/unknown.png'},
+      {socket:1, baseType:'Iron Rune'}
+    ]});
+  const lines = () => listingRow(data,new Set(['rune.stat_1']),'poe2').details.filter(d=>d.runeArt);
+  assert.deepEqual(lines(),[{text:rune,tiers:[],matched:true,source:'rune',statId:'rune.stat_1',runeArt:[
+    {name:'Perfect Iron Rune',imageLocal:'augments/perfect_iron_rune.webp'},
+    {name:'Iron Rune',imageLocal:'augments/iron_rune.webp'}
+  ]}]);
+  data.item.socketedItems = [{name:'Lesser Desert Rune'}, {typeLine:'Lesser Iron Rune'}];
+  data.item.runeMods = ['14% increased Physical Damage','Adds 4 to 6 Fire Damage'];
+  const names = () => lines().map(l=>l.runeArt.map(a=>a.name));
+  assert.deepEqual(names(),[['Lesser Iron Rune'],['Lesser Desert Rune']]);
+  delete data.item.socketedItems;
+  assert.deepEqual(names(),[['Lesser Iron Rune'],['Lesser Desert Rune']]);
+  data.item.runeMods = [rune];
+  assert.deepEqual(names(),[[]]);
+  data.item.socketedItems = [{typeLine:'Unknown',icon:'https://example.invalid/unknown.png'}];
+  assert.deepEqual(names(),[[]]);
+  assert.ok(listingRow(data,new Set(),'poe1').details.every(d=>!d.runeArt));
+});
+
+test('one search and one page, maximum ten offers, manual link reuses the same search', async () => {
+  const {transport,calls}=mock(192);
+  const market=new PriceMarket(transport);
+  const req=request();
+  const link=market.browserUrl(req);
+  assert.deepEqual(browserQuery(link),req.body.query);
+  assert.equal(calls.length,0);
+  const result=await market.search(req);
+  assert.equal(result.message,undefined);
+  assert.equal(result.rows.length,10);
+  assert.equal(result.total,192);
+  assert.equal(result.inexact,true);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].url,'https://www.pathofexile.com/api/trade2/search/Standard');
+  assert.deepEqual(JSON.parse(calls[0].init.body),req.body);
+  assert.equal(calls[0].init.method,'POST');
+  assert.equal(calls[0].init.credentials,'omit');
+  assert.equal(calls[0].init.redirect,'error');
+  assert.equal(calls[1].init.method,'GET');
+  assert.equal(calls[1].url,'https://www.pathofexile.com/api/trade2/fetch/item0,item1,item2,item3,item4,item5,item6,item7,item8,item9?query=abc-123_');
+  assert.equal(market.browserUrl(req),'https://pathofexile2.com/trade/search/poe2/Standard/abc-123_');
+  const first = result.rows[0];
+  assert.equal(first.kind,'listing');
+  assert.equal(first.title,'Test 0');
+  assert.equal(first.price.currency,'divine');
+  assert.equal(first.seller,'Seller 0');
+  assert.equal(first.listedAt,Date.parse('2026-08-01T02:01:20Z'));
+  assert.equal(first.base,'Short Bow');
+  assert.deepEqual(first.summary,['300 pDPS','1.5 APS']);
+  assert.ok(first.details.includes('Sockets 4'));
+  assert.ok(!first.details.some(line => typeof line === 'string' && line.includes('linked')));
+  assert.ok(listingRow(hit(0),new Set(),'poe1').details.includes('Sockets 4 · 3 linked'));
+  assert.deepEqual(first.details.filter(d=>d.matched),[{text:'+50 to maximum Life',tiers:['P2'],matched:true,source:'explicit',statId:life}]);
+  assert.ok(first.details.some(d=>d.text==='Implicit · Bonded: +4 to Strength'));
+  assert.deepEqual(first.details.at(-1).tiers,['S1','S3']);
+});
+
+test('no results or invalid entries never become priced offers', async () => {
+  const {transport,calls}=mock(0);
+  const result=await new PriceMarket(transport).search(request());
+  assert.equal(calls.length,1);
+  assert.equal(result.total,0);
+  assert.deepEqual(result.rows,[]);
+  assert.equal(result.message,undefined);
+  for (const raw of [null, {},{...hit(),gone:true},{...hit(),listing:{}},{...hit(),item:{}},
+    { ...hit(), listing:{price:{amount:0,currency:'chaos'}} },{...hit(),listing:{price:{amount:NaN,currency:'chaos'}}}]) {
+    assert.equal(listingRow(raw),undefined);
+  }
+  const ring=hit();
+  ring.item={typeLine:'Iron Ring', extended:{ar:235,ev:75,es:15}, corrupted:true, explicitMods:[
+    {description:'+10 to Mana',flags:{crafted:true}},{description:'+4 to Strength',flags:['fractured']} ]};
+  const offer=listingRow(ring);
+  assert.equal(offer.title,'Iron Ring');
+  assert.deepEqual(offer.summary,['15 ES','235 Armour','75 Evasion']);
+  assert.ok(offer.details.includes('Corrupted'));
+  assert.ok(offer.details.some(d=>d.text==='Crafted · +10 to Mana'));
+  assert.ok(offer.details.some(d=>d.text==='Fractured · +4 to Strength'));
+});
+
+test('cache is isolated by game, league, identity mode and query, and expires', async () => {
+  let now=100000;
+  const {transport,calls}=mock();
+  const market=new PriceMarket(transport,()=>now);
+  await market.search(request());
+  assert.equal((await market.search(request())).cached,true);
+  assert.equal(calls.length,2);
+  for (const change of [{game:'poe1'},{league:'Hardcore'},{signedInMode:true}]) {
+    now+=2000;
+    assert.equal((await market.search(request(change))).cached,undefined);
+  }
+  assert.equal(calls.length,8);
+  assert.equal(calls.at(-1).init.credentials,'include');
+  assert.equal(calls.at(-1).signed,true);
+  now+=60000;
+  assert.equal((await market.search(request())).cached,undefined);
+  assert.equal(calls.length,10);
+  market.clearSession();
+  assert.deepEqual(browserQuery(market.browserUrl(request())),request().body.query);
+});
+
+test('server cooldown is respected across games and identity changes, with no scheduled retry', async () => {
+  let now=25000;
+  let count=0;
+  const market=new PriceMarket(async()=>{
+    if (count++ === 0) return new Response('',{status:429,headers:{'Retry-After':'12'}});
+    return Response.json({id:'different',result:[],total:0});
+  },()=>now);
+  const result=await market.search(request());
+  assert.equal(result.retryAt,37000);
+  assert.match(result.message,/limited/);
+  now+=11999;
+  market.clearSession();
+  assert.equal((await market.search(request({signedInMode:true,game:'poe1'}))).retryAt,37000);
+  assert.equal(count,1);
+  now+=2;
+  assert.equal(count,1);
+  assert.equal((await market.search(request())).total,0);
+  assert.equal(count,2);
+});
+
+test('rate windows from response headers are respected even on HTTP 200', async () => {
+  let now=15500;
+  const market=new PriceMarket(async()=>Response.json({id:'ok',result:[]},{headers:{
+    'X-Rate-Limit-Rules':'ip,account',
+    'X-Rate-Limit-IP':'5:10:60,12:60:180',
+    'X-Rate-Limit-IP-State':'3:10:0,12:60:0',
+    'X-Rate-Limit-Account':'10:10:30',
+    'X-Rate-Limit-Account-State':'1:10:0'
+  }}),()=>now);
+  const first=await market.search(request());
+  assert.equal(first.message,undefined);
+  now+=30000;
+  const second=await market.search(request({league:'Hardcore'}));
+  assert.equal(second.retryAt,75500);
+  assert.equal((await market.search(request())).cached,true);
+});
+
+test('blocked, malformed and rejected searches stop and keep the browser option available', async () => {
+  for(const [response,reason] of [
+    [new Response('internal error',{status:400}),/rejected/],
+    [new Response('sign in',{status:403}),/verification/],
+    [new Response('<html>verify</html>'),/unavailable/],
+    [Response.json({id:'../elsewhere',result:['A']}),/Unexpected/],
+    [Response.json({id:'A',result:['bad?raw=true']}),/Unexpected/],
+    [Response.json({error:{message:'untrusted'}}),/Unexpected/]
+  ]) {
+    let called=0;
+    const market=new PriceMarket(async()=>{called++;return response;});
+    const reply=await market.search(request());
+    assert.match(reply.message,reason);
+    assert.doesNotMatch(reply.message,/untrusted|internal error|<html>/);
+    assert.equal(called,1);
+    assert.deepEqual(browserQuery(market.browserUrl(request())),request().body.query);
+  }
+});
+
+test('closing a search aborts late responses before a second request or cache write', async () => {
+  let complete;
+  let received;
+  let calls=0;
+  const market=new PriceMarket(async(_,init)=>{
+    calls++;
+    received=init.signal;
+    return new Promise(resolve=>{complete=resolve});
+  });
+  const task=market.search(request());
+  market.cancel();
+  assert.ok(received.aborted);
+  complete(Response.json({id:'abc',result:['def']}));
+  const result=await task;
+  assert.match(result.message,/stopped/);
+  assert.equal(calls,1);
+  assert.deepEqual(browserQuery(market.browserUrl(request())),request().body.query);
+});
+
+test('optional price currency is validated and participates in query identity', async () => {
+  const plan=await planPriceCheck('Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 1/20','poe1',1);
+  const opts={revision:1, league:'Standard',status:'available',filters:[],currency:'divine'};
+  assert.deepEqual(buildRequest(plan,opts).body.query.filters.trade_filters.filters.price,{option:'divine'});
+  assert.throws(()=>buildRequest(plan,{...opts,currency:'unknown'}));
+});
+
+test('long compressed PoE2 searches can fetch and reopen the same results', async () => {
+  const req=request();
+  const id=gzipSync(JSON.stringify(req.body.query)).toString('base64url');
+  assert.ok(id.length>128);
+  const calls=[];
+  const market=new PriceMarket(async url=>{
+    calls.push(new URL(url));
+    return Response.json(calls.length===1?{id,result:['item'],total:1}:{result:[hit()]});
+  });
+  const result=await market.search(req);
+  assert.equal(result.rows.length,1);
+  assert.equal(calls[1].searchParams.get('query'),id);
+  assert.equal(new URL(market.browserUrl(req)).pathname.split('/').at(-1),id);
+  assert.deepEqual(browserQuery(market.browserUrl(req)),req.body.query);
+});
+
+test('only a definite empty search can omit its reference, and offers never accept unchecked paths', async () => {
+  const mock = async result => {
+    let requests=0;
+    const market=new PriceMarket(async () => { requests++;return Response.json(result); });
+    const reply=await market.search(request());
+    assert.equal(requests,1);
+    assert.deepEqual(browserQuery(market.browserUrl(request())),request().body.query);
+    return reply;
+  };
+  const empty=await mock({total:0,result:[]});
+  assert.equal(empty.total,0);
+  assert.equal(empty.message,undefined);
+  for(const invalid of [{result:[]},{result:['offer'],total:1},{total:0,error:{code:12},result:[]},
+    {id:'a'.repeat(8210),result:['offer']},{id:'valid',result:['../../test']},{id:'valid',result:['fake%2Fid']}]) {
+    const reply=await mock(invalid);
+    assert.match(reply.message,/Unexpected/);
+  }
+});
+
+test('auto pace matches windows by duration and respects the tightest account, IP and fetch budgets', async () => {
+  let now = 99_000;
+  const calls = [];
+  const market = new PriceMarket(async (_, {method}) => {
+    calls.push(method);
+    if (method === 'POST') return Response.json({id:'sale', result:['item1'],total:1},{headers:{
+      'X-Rate-Limit-Rules':'IP, Account',
+      'X-Rate-Limit-IP':'8:10:15,12:60:180',
+      'X-Rate-Limit-IP-State':'4:60:0,2:10:0',
+      'X-Rate-Limit-Account':'8:30:100',
+      'X-Rate-Limit-Account-State':'7:30:0'
+    }});
+    return Response.json({result:[hit()]},{headers:{
+      'X-Rate-Limit-Rules':'client',
+      'X-Rate-Limit-Client':'15:60:90',
+      'X-Rate-Limit-Client-State':'13:60:0'
+    }});
+  },()=>now);
+  const result = await market.search(request(),true);
+  assert.equal(result.readyAt,119_000);
+  assert.equal(market.nextSearchAt(),100_500);
+  assert.equal((await market.search(request(),true)).cached,true);
+  now+=19_999;
+  const pending=await market.search(request({league:'Hardcore'}),true);
+  assert.equal(pending.deferred,true);
+  assert.equal(pending.retryAt,119_000);
+  assert.deepEqual(calls,['POST','GET']);
+  now++;
+  assert.equal((await market.search(request({league:'Hardcore'}),true)).rows.length,1);
+  assert.deepEqual(calls,['POST','GET','POST','GET']);
+});
+
+test('active restrictions on a fetch response govern the next search even after the window closes', async () => {
+  let now = 15_000, calls = 0;
+  const market = new PriceMarket(async (_, {method}) => {
+    calls++;
+    if (method === 'POST') return Response.json({id:'sale',result:['hit'],total:1});
+    return Response.json({result:[hit()]},{headers:{
+      'X-Rate-Limit-Rules':'ip,account',
+      'X-Rate-Limit-IP':'4:10:30,12:60:90',
+      'X-Rate-Limit-IP-State':'12:60:0,2:10:0',
+      'X-Rate-Limit-Account':'10:60:90',
+      'X-Rate-Limit-Account-State':'8:60:87'
+    }});
+  },()=>now);
+  assert.equal((await market.search(request(),true)).readyAt,102_000);
+  now+=62_000;
+  market.clearSession();
+  for (const automatic of [false,true]) {
+    const result=await market.search(request({game:'poe1',signedInMode:true}),automatic);
+    assert.equal(result.deferred,true);
+    assert.equal(result.retryAt,102_000);
+  }
+  assert.equal(calls,2);
+});
+
+test('an HTTP 429 with a date Retry-After is a stop, not an auto resubmission request', async () => {
+  let now = Date.UTC(2026,0,10), calls = 0;
+  const market = new PriceMarket(async () => {
+    calls++;
+    return new Response('',{status:429,headers:{'Retry-After':new Date(now+80_000).toUTCString()}});
+  },()=>now);
+  const result=await market.search(request(),true);
+  assert.equal(result.deferred,undefined);
+  assert.equal(result.retryAt,now+80_000);
+  now+=70_000;
+  assert.equal((await market.search(request(),true)).deferred,true);
+  assert.equal(calls,1);
+});
+
+test('listing details show item property text, granted skills and modifier origins without duplicate Bonded headings', () => {
+  const row=listingRow({...hit(),item:{
+    typeLine:'[Equipment|Boots]',ilvl:77,
+    properties:[
+      {name:'Evasion Rating',values:[['1,035',1]]},
+      {name:'Spirit',values:[[42,0]]},
+      {name:'Lasts {0} Seconds',values:[['5.00',0]],displayMode:3},
+      {name:'Consumes %0 of %1 Charges on use',values:[['6',0],['24',0]],displayMode:3},
+      {name:'Charges remaining',values:[['54',0]],displayMode:1}
+    ],
+    requirements:[{name:'Level',values:[['40',0]]},{name:'Dex',values:[['31',0]]}],
+    grantedSkills:[{name:'[Skill|Grants Skill]: Level {0} [Fireball]',values:[['18',0]],displayMode:3}],
+    bondedMods:['[ShamanOnlyMods|Bonded]:',{description:'Bonded: +3 to Dexterity'},'Additional Arrow'],
+    crucibleMods:['+6 to Mana'], scourgeMods:['-7 to Strength'], enchantMods:['20% increased Movement Speed']
+  }},new Set(),'poe2');
+  assert.deepEqual(row.requirements,['Level 40','Dex 31']);
+  assert.equal(row.values['p-ev'],1035);
+  assert.equal(row.values['p-spirit'],42);
+  const lines=row.details.map(d=>d.text??d);
+  for (const line of ['Lasts 5.00 Seconds','Consumes 6 of 24 Charges on use','54 Charges remaining',
+    'Grants Skill: Level 18 Fireball','Bonded · +3 to Dexterity','Bonded · Additional Arrow',
+    'Scourge · -7 to Strength','Crucible · +6 to Mana']) assert.ok(lines.includes(line),line);
+  assert.ok(!lines.some(t=>/Bonded · Bonded|%0|\{0\}/.test(t)));
+});

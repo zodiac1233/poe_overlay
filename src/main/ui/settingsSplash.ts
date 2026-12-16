@@ -51,9 +51,11 @@ export interface SettingsSplashParams {
   settingsService: SettingsService;
   featureService: any; // FeatureService
   currentHotkey: string;
+  priceHotkey: string;
+  priceReady: boolean;
   getConfigDir: () => string;
   reloadData: () => void;
-  onHotkeySave: (newKey: string) => void;
+  onHotkeySave: (newKey: string, kind: 'craft' | 'price') => string | undefined;
   onLeagueSave: (league: string) => void;
   onFeatureConfigOpen: () => void;
   onRequestOverlayRestart: (options?: { message?: string; detail?: string }) => void;
@@ -64,6 +66,14 @@ export interface SettingsSplashParams {
 
 // Track active settings window to prevent multiple instances
 let activeSettingsWindow: BrowserWindow | null = null;
+let listeningForKey = false;
+
+// Already registered accelerator keys are intercepted before DOM keydown.
+export function captureSettingsShortcut(key: string): boolean {
+  if (!listeningForKey || !activeSettingsWindow?.isFocused()) return false;
+  activeSettingsWindow.webContents.send('settings-captured-shortcut', key);
+  return true;
+}
 
 /**
  * Show settings splash and wait for user interaction
@@ -79,6 +89,8 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
     settingsService,
     featureService,
     currentHotkey,
+    priceHotkey,
+    priceReady,
     getConfigDir,
     reloadData,
     onHotkeySave,
@@ -229,7 +241,9 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
     displayLeagueOptions,
     hasManualStoredLeague,
     Boolean(myModsEnabled),
-    Boolean(autoUpdateEnabled)
+    Boolean(autoUpdateEnabled),
+    priceHotkey,
+    priceReady
   );
   window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 
@@ -253,14 +267,17 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
     });
 
     // Handle hotkey save
-    window.webContents.ipc.on('settings-save-hotkey', (event, newKey: string) => {
+    window.webContents.ipc.on('settings-listen-hotkey', (_, active) => { listeningForKey = active === true; });
+    window.webContents.ipc.on('settings-save-hotkey', (event, newKey: string, kind = 'craft') => {
       try {
-        // Call the hotkey save callback with the new key
-        onHotkeySave(newKey);
-        // Send confirmation back to renderer
-        event.reply('settings-hotkey-saved', newKey);
+        const action = kind === 'price' ? 'price' : 'craft';
+        const problem = onHotkeySave(newKey, action);
+        if (problem) return event.reply('settings-hotkey-error', problem);
+        listeningForKey = false;
+        event.reply('settings-hotkey-saved', newKey, action);
       } catch (error) {
         console.error('Failed to save hotkey:', error);
+        event.reply('settings-hotkey-error', 'Could not save this shortcut. Try another key.');
       }
     });
 
@@ -425,7 +442,8 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
       const wasOpen = isTreeWindowOpen();
       const tree = createPassiveTreeWindow(() => {
         if (window.isDestroyed()) return;
-        sendTreeData([previewSpec], gameVer, 1, 1, false, 0, treeVer);
+        const guide = settingsService.get(gameVer === 'poe1' ? 'levelingWindowPoe1' : 'levelingWindowPoe2');
+        sendTreeData([previewSpec], gameVer, 1, 1, false, 0, treeVer, undefined, guide?.uiSettings?.showTreeNodeDetails);
         event.reply('settings-tree-preview-opened');
       });
       if (!wasOpen) previewWindow = tree;
@@ -452,6 +470,7 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
 
       // Clear the active settings window reference
       activeSettingsWindow = null;
+      listeningForKey = false;
       
       resolve();
     });
@@ -475,7 +494,9 @@ function buildSettingsSplashHtml(
   leagueOptions: LeagueOption[],
   hasManualStoredLeague: boolean,
   myModsEnabled: boolean,
-  autoUpdateEnabled: boolean
+  autoUpdateEnabled: boolean,
+  priceHotkey: string,
+  priceReady: boolean
 ): string {
   const normalizedOverlayVersion: OverlayVersion = isOverlayVersion(overlayVersion) ? overlayVersion : 'poe2';
   const escapeHtml = (value: string): string =>
@@ -1320,14 +1341,25 @@ function buildSettingsSplashHtml(
     <div class="section-desc">Customize your keyboard shortcuts</div>
     <div class="setting-item">
       <div class="setting-label">
-        <span class="setting-label-text">Toggle Hotkey</span>
-        <span class="setting-label-desc" id="currentHotkeyDisplay">Current: ${currentHotkey}</span>
+        <span class="setting-label-text">Craft · Inspect modifiers</span>
+        <span class="setting-label-desc" id="currentHotkeyDisplay">Current: ${escapeHtml(currentHotkey)}</span>
       </div>
       <button class="btn btn-secondary" id="hotkeyBtn">Change</button>
     </div>
+    <div class="setting-item">
+      <div class="setting-label">
+        <span class="setting-label-text">Price · Check trade listings</span>
+        <span class="setting-label-desc" id="priceHotkeyDisplay">${priceHotkey ? 'Current: ' + escapeHtml(priceHotkey) + (priceReady ? '' : ' (unavailable)') : 'Disabled'}</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-secondary" id="disablePriceHotkey" ${priceHotkey ? '' : 'disabled'}>Disable</button>
+        <button class="btn btn-secondary" id="priceHotkeyBtn">Change</button>
+      </div>
+    </div>
+    <div class="section-desc">Hover an item and use the Price shortcut to copy it once. Press Enter to search, or enable automatic searches in Price Check settings. To paste an item, open Price Check from the tray.</div>
     <div id="hotkeyCapture" class="hotkey-capture" style="display: none;">
       <div class="hotkey-capture-box">
-        <div class="hotkey-capture-title">Press any key or key combination</div>
+        <div class="hotkey-capture-title" id="captureTitle">Press a key or key combination</div>
         <div class="hotkey-capture-subtitle">A-Z and 0-9 work standalone. Other keys need Ctrl, Alt, or Shift.</div>
         <div id="hotkeyStatus" class="hotkey-status">Waiting for key press...</div>
         <div class="hotkey-capture-buttons">
@@ -1913,6 +1945,7 @@ function buildSettingsSplashHtml(
       
       // Hotkey configuration - inline capture
       let capturedKey = null;
+      let hotkeyAction = 'craft';
       const hotkeyBtn = document.getElementById('hotkeyBtn');
       const hotkeyCapture = document.getElementById('hotkeyCapture');
       const hotkeyStatus = document.getElementById('hotkeyStatus');
@@ -1920,32 +1953,59 @@ function buildSettingsSplashHtml(
       const hotkeyCancelBtn = document.getElementById('hotkeyCancelBtn');
       const currentHotkeyDisplay = document.getElementById('currentHotkeyDisplay');
       
-      hotkeyBtn.addEventListener('click', () => {
+      const priceDisplay = document.getElementById('priceHotkeyDisplay');
+      const disablePrice = document.getElementById('disablePriceHotkey');
+      function listenForKey(kind) {
+        hotkeyAction = kind;
+        ipcRenderer.send('settings-listen-hotkey', true);
+        document.getElementById('captureTitle').textContent = kind === 'price' ? 'Choose the Price shortcut' : 'Choose the Craft shortcut';
         hotkeyCapture.style.display = 'block';
+        hotkeyStatus.style.color = '';
         hotkeyStatus.textContent = 'Waiting for key press...';
         hotkeyStatus.className = 'hotkey-status';
         hotkeySaveBtn.disabled = true;
         capturedKey = null;
         window.focus();
-      });
+      }
+      hotkeyBtn.addEventListener('click', () => listenForKey('craft'));
+      document.getElementById('priceHotkeyBtn').addEventListener('click', () => listenForKey('price'));
+      disablePrice.addEventListener('click', () => ipcRenderer.send('settings-save-hotkey', '', 'price'));
       
       hotkeyCancelBtn.addEventListener('click', () => {
+        ipcRenderer.send('settings-listen-hotkey', false);
         hotkeyCapture.style.display = 'none';
         capturedKey = null;
       });
       
       hotkeySaveBtn.addEventListener('click', () => {
         if (capturedKey) {
-          ipcRenderer.send('settings-save-hotkey', capturedKey);
-          hotkeyCapture.style.display = 'none';
+          ipcRenderer.send('settings-save-hotkey', capturedKey, hotkeyAction);
         }
       });
       
       // Listen for hotkey saved confirmation
-      ipcRenderer.on('settings-hotkey-saved', (event, newKey) => {
-        currentHotkeyDisplay.textContent = 'Current: ' + newKey;
+      ipcRenderer.on('settings-hotkey-saved', (event, newKey, kind) => {
+        hotkeyCapture.style.display = 'none';
+        if (kind === 'price') {
+          priceDisplay.textContent = newKey ? 'Current: ' + newKey : 'Disabled';
+          disablePrice.disabled = !newKey;
+        } else currentHotkeyDisplay.textContent = 'Current: ' + newKey;
         capturedKey = null;
       });
+      ipcRenderer.on('settings-hotkey-error', (_, message) => {
+        hotkeyStatus.textContent = message;
+        hotkeyStatus.style.color = 'var(--accent-orange)';
+        hotkeySaveBtn.disabled = true;
+        capturedKey = null;
+      });
+      function useKey(key) {
+        capturedKey = key;
+        hotkeyStatus.textContent = 'Hotkey: ' + key;
+        hotkeyStatus.style.color = '';
+        hotkeyStatus.className = 'hotkey-status captured';
+        hotkeySaveBtn.disabled = false;
+      }
+      ipcRenderer.on('settings-captured-shortcut', (_, key) => useKey(key));
       
   // Capture key presses when hotkey capture is visible
       document.addEventListener('keydown', (e) => {
@@ -1981,14 +2041,10 @@ function buildSettingsSplashHtml(
         let key = e.key;
         
         // Handle special keys
-        if (key.startsWith('F') && /^F\d+$/.test(key)) {
-          key = key.toUpperCase();
+        if (key === ' ') {
+          key = 'Space';
         } else if (key.length === 1) {
           key = key.toUpperCase();
-        } else if (/^[0-9]$/.test(key)) {
-          key = key;
-        } else if (key === ' ') {
-          key = 'Space';
         } else {
           key = key.charAt(0).toUpperCase() + key.slice(1);
         }
@@ -2001,7 +2057,7 @@ function buildSettingsSplashHtml(
         hotkeyString += key;
         
         // Check if standalone A-Z or 0-9 is allowed
-        const isStandalone = /^[A-Z0-9]$/.test(key) && !hasCtrl && !hasAlt && !hasShift;
+        const isStandalone = /^(?:[A-Z0-9]|F[0-9]{1,2})$/.test(key) && !hasCtrl && !hasAlt && !hasShift;
         const hasModifier = hasCtrl || hasAlt || hasShift;
         
         // Validate: standalone only for A-Z and 0-9, others need modifiers
@@ -2014,10 +2070,7 @@ function buildSettingsSplashHtml(
         }
         
         // Update the UI
-        capturedKey = hotkeyString;
-        hotkeyStatus.textContent = 'Hotkey: ' + hotkeyString;
-        hotkeyStatus.className = 'hotkey-status captured';
-        hotkeySaveBtn.disabled = false;
+        useKey(hotkeyString);
       });
       
       // Font size presets

@@ -1,0 +1,16 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('priceCheck', {
+  start: () => ipcRenderer.invoke('price-start'),
+  ready: () => ipcRenderer.send('price-ready'),
+  onViewport: callback => { ipcRenderer.on('price-viewport', (_, view) => callback(view)); },
+  paste: text => ipcRenderer.invoke('price-paste', text),
+  project: (revision, edit) => ipcRenderer.invoke('price-project', revision, edit),
+  search: (selection, automatic) => ipcRenderer.invoke('price-search', selection, automatic),
+  rates: (revision, league, currency) => ipcRenderer.invoke('price-rates', revision, league, currency),
+  openTrade: selection => ipcRenderer.invoke('price-open', selection),
+  cancel: () => ipcRenderer.send('price-cancel'),
+  close: () => ipcRenderer.send('price-close'),
+  login: () => ipcRenderer.send('price-login'),
+  preferences: preferences => ipcRenderer.send('price-preferences', preferences)
+});

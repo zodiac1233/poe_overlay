@@ -41,6 +41,12 @@ This repository combines the PoE2 1.0 and PoE1 3.30 work on `main`. Pull request
 ### Leveling Overlay
 The leveling guide covers PoE1 Acts 1-10 and PoE2 Acts 1-6. It reads zone changes from `Client.txt` to advance the route. In PoE2, use **Quest Passives** to track rewards you have collected. The three dreams in Act 6 can be completed in any order.
 
+Click the detected zone below the act to open **Integration**. Turn on **Auto-detect Zone Changes**, then choose **Auto Detect** or browse to the game's `logs\Client.txt`. If you started the guide partway through an act, use **Sync guide** and confirm the number of earlier steps to mark complete.
+
+Look for the amber book above the steps. For example, Hunting Grounds shows **+2 passives** and explains where to find the Crowbell. These reminders stay visible with hints off and in compact views. With tracking off, the label says **Guide** and follows your selected step.
+
+When the English game log reports a passive point gain, a green message shows the amount once. You can use a saved book anywhere, so check **Collected** beside the reward you actually used in Normal or Minimal view. Uncheck it to undo. This records the reward for that guide run, including any linked town hand-in. It leaves route progress and the separate Quest Passives checklist alone. Ultra-Minimal stays click-through and hides confirmed reminders.
+
 **Key Features:**
 - Complete act-by-act guides for PoE1 and PoE2
 - Auto-detection of zone changes with progress tracking
@@ -54,7 +60,7 @@ The leveling guide covers PoE1 Acts 1-10 and PoE2 Acts 1-6. It reads zone change
 > **ℹ️ First-Time Setup**  
 > On first start, open the overlay with `Ctrl+Q` and navigate to **Tools → Leveling Overlay**. If you prefer to use only the leveling overlay, open the main settings and click the **Feature Selector** to uncheck everything except the leveling overlay. This will let you use only the leveling overlay, which opens with `Ctrl+Q` on start.
 
-_Images coming soon_
+When starting another character, use **New run** in the first area or **Leveling settings → Advanced → Start new run**. Each game keeps one previous set of steps and completed act times. Choose **Switch to previous run** to swap the two. Your build and run history stay in place.
 
 ### Merchant History
 One of the core motivations for this project. In-game, the vendor history is capped at the last 100 items and doesn't show the items themselves. XileHUD provides a local, searchable, and filterable history of your merchant interactions, allowing you to save and analyze more than just the last 100 transactions. Over recent versions, more filter options and quality-of-life features have been continuously added.
@@ -63,6 +69,34 @@ One of the core motivations for this project. In-game, the vendor history is cap
 
 ### Merchant History Insights
 Merchant history filters power more than just the table: currency totals, trade counts, and the earnings graph now rebuild from the filtered dataset, keeping every stat perfectly aligned with the data slice you're studying.
+
+### Price Check preview
+
+Hover over an item and press **Ctrl+D** for Price or **Ctrl+Q** for Craft. You can change these independently in **Settings > Controls**. If Ctrl+D was already your Craft shortcut, Price defaults to **Ctrl+Alt+D**. To use a copied English item, open **Price Check** from the tray and paste with **Ctrl+V**. An advanced copy with **Ctrl+Alt+C** includes more tier information.
+
+If the Price hotkey misses an item, the game keeps focus. Hover the item and try again. Price Check leaves space for the inventory when you check an item on the right, or the stash when you check one on the left. A white ring marks where you pressed the hotkey until you close Price Check or paste another item.
+
+Price Check follows the game window on its current display. Open **Settings** in Price Check to see the display resolution, scaling and overlay size. Opening from the game also shows its visible play area. In windowed mode, compare the overlay size with the game area. Opening from the tray uses the display under the pointer.
+
+Listings appear below the filters and scroll separately. Short windows use a side-by-side layout when space permits.
+
+Modifiers use one line by default. Hover for the full roll and affix name, or enable **Show modifier details on a second line** in Price Check settings. **More** beside Properties reveals quality up to 20% and DPS components without a corresponding local damage modifier. Checked properties stay visible when collapsed. Runes still affect totals and appear in the socket controls.
+
+- Choose the league in **Settings**. Under the item name, choose the exact base or item class and optionally enable minimum item level. **Include corrupted** shows both states when checked and only uncorrupted items when cleared.
+- **Auto-pick** suggests up to three filters by default. Use its cog to set your own rules per game and item category. Select pure and hybrid effects independently. P3+ includes P1, P2 and P3. **Any** allows unknown tiers when the effect can be identified. Start with the suggested 10% tolerance or change it. Discrete values like skill levels stay fixed.
+- For gear that requires level 64 or lower, tick **Max required level** to compare gear a character of that level can equip. It starts at the item's requirement and is independent of **Item level**. Scroll over the maximum to change it.
+- Click a filter in the summary to edit it. Scroll over a bound or use the arrow keys to change it. Hold **Shift** for ten steps. Right-click a bound to choose a tier minimum or maximum, or clear it. Choose one tier in each applicable column to add pure and hybrid values together. Unmatched modifiers are marked as skipped.
+- In PoE2, click the **socket icons** next to the socket count to preview augments. Hover an icon for the name. A multiplier shows repeated runes, and an outlined socket marks effects that could come from different augments. Choose augments one slot at a time, or set defaults in Price Check settings for martial weapons, armour, and wands and staves. Defaults fill empty and available additional slots. A note shows any extra sockets assumed. Corrupted items keep their existing socket count. The socket count filter appears only on corrupted gear or gear with more than the usual number of sockets. Unknown or socket-bound effects are preserved.
+- Both games offer a **20% quality** preview on eligible items. Arrows show changes to item properties. The reset arrow restores the original equipment. Previewing an item never changes it in game.
+- Select an item in the Currency list or use Price Check on a currency stack to see each unit in Exalted, Chaos and Divine Orbs. Scroll over Quantity to compare stack totals. Missing exchange rates display as N/A.
+- Press **Enter** for up to ten offers per selected currency. Hover a listing to compare properties, requirements and modifiers. A thin line separates prefixes from suffixes when both are known. Click to expand the details, or choose **Open on Trade** to inspect the full search. Personal sales stay in Merchant History.
+- Toggle **Ex**, **C**, **Div** and **Reg** independently. All four start enabled. Price Check searches each in turn, reuses cached pages and sorts the combined listings by Chaos value using rates from Merchant History. Missing conversions sort last. Change the menu to compare in Exalted, Divine or Trade order. **Any** or clearing the last toggle runs one unrestricted search. **Open on Trade** opens one currency if only one is selected, otherwise it opens all currencies.
+- In Price Check **Settings**, choose **Search on open and paste**, **Search after edits**, or both. The edit delay ranges from 400 ms to 5 seconds. Both are off by default. Each game has its own preferences.
+- Press **Esc**, click outside the panel or press Price again to close. Switching to another app closes the panel. The fullscreen price window is created on demand and destroyed when closed.
+
+Each search sends the selected filters and league to Trade. Guest mode is the default. Once you sign in, the sign-in row disappears and you can switch between guest and signed-in searches in Price Check Settings. Identical results are reused for up to a minute. Automatic searches wait for the latest edit and respect the remaining request budget. After a rate-limit error, wait for the cooldown and press Search or change a filter. Availability depends on the trade website, and its search format can change.
+
+The [catalog notice](resources/price/NOTICE.txt) lists the English translations and trade IDs adapted from Awakened PoE Trade and Exiled Exchange 2. Run `npm run test:price` for the offline rules and `npm run test:price:panel` from a desktop to exercise the built Electron panel with simulated listings.
 
 ### Detailed Modifier Overview
 Get an in-depth look at item modifiers with advanced filters, weighting, and more. Instantly understand the power of an item. Every possible filter option has been added, allowing you to see every modifier that can spawn on a specific item. 
@@ -150,7 +184,9 @@ Every major data panel now supports fuzzy matching. Type fragments or abbreviati
 The overlay is designed to be unobtrusive and can be quickly toggled with a hotkey, keeping you focused on the game.
 
 ### Local Database
-Most features are fully local and can be used offline. An internet connection and account authentication are only required for the Merchant History to fetch your data from the PoE servers.
+The item database, modifier tables and leveling routes work offline. Live price checks and Merchant History refreshes need an internet connection. Refreshing private sales also requires signing in.
+
+For PoE2 gloves, boots and helmets with all three defences, the normal modifier tiers come from the [Path of Building Community base tags and modifier data](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data). The special modifier lists cover effects shared by all six other defence combinations for the same slot and may be incomplete. Unknown roll weights are left blank. See the [data license](data/poe2/LICENSE-PoB.txt).
 
 ---
 
@@ -164,7 +200,7 @@ Install the fork once by hand. Earlier installations check the original project 
 **Select Game Version**  
 On first launch, choose whether you want to use the PoE1 or PoE2 version. You can always change your selection in Settings later. The overlay only loads features for the selected version to maximize performance, but you can easily switch between both on the fly.
 
-**Primary Hotkey (Ctrl+Q)**  
+**Craft Hotkey (Ctrl+Q)**
 In-game (Windowed or Borderless Fullscreen), simply hover your mouse over any item (gear, essence, omen, socketable, scarab, etc.) and press `Ctrl+Q`. The overlay automatically copies the item in the background and shows the correct panel instantly—no manual copy, no extra clicks. 
 
 If the copy doesn't work for you, it's most likely because PoE is running in admin mode. Windows does not allow non-admin applications to execute `Ctrl+C` in admin-privilege programs. Either start PoE without admin rights or start XileHUD in admin mode. 
@@ -189,7 +225,7 @@ Use **Settings** to check for a release. With automatic updates enabled, XileHUD
 
 ## 🔒 Privacy
 
-No telemetry or tracking is implemented. Account authentication is only required if you wish to use the Merchant History feature to fetch your data from your Path of Exile account. All other features work offline.
+The item catalogs and leveling guide work offline. Zone tracking reads your local game log. Price Check sends your selected filters and league to the trade site. It uses guest access by default. You can use your XileHUD sign-in for complex searches. Fetching your Merchant History requires sign-in. Currency comparisons use local rates and can request fresh data from poe.watch or PoE2 Scout.
 
 ---
 

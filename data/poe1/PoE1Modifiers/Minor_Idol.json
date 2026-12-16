@@ -2082,7 +2082,7 @@
     "category": "Minor_Idol",
     "domain": "normal",
     "side": "suffix",
-    "text_plain": "Ultimatum Encounters in your Maps have (15–20)% increased chance forthe final Round to include a Boss",
+    "text_plain": "Ultimatum Encounters in your Maps have (15–20)% increased chance for the final Round to include a Boss",
     "tier": 1,
     "ilvl": 68,
     "weight": 600,
@@ -2093,7 +2093,7 @@
       {
         "tier_name": "of Ultimatum",
         "tier_level": 68,
-        "text_plain": "68 Ultimatum Encounters in your Maps have (15–20)% increased chance forthe final Round to include a Boss",
+        "text_plain": "68 Ultimatum Encounters in your Maps have (15–20)% increased chance for the final Round to include a Boss",
         "weight": 600,
         "weight_pct": 1.462
       }

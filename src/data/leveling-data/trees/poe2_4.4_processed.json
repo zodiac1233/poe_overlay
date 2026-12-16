@@ -61302,7 +61302,7 @@
           "text": "As the Whispers Demand",
           "stats": [
             " Grants Skill: Ritual Sacrifice",
-            "Ritual Sacrifice can be used on yourself to remove 20% of maximum Life and grant a random Monster Modifier\nA maximum of one Modifer can be granted this way"
+            "Ritual Sacrifice can be used on yourself to remove 20% of maximum Life and grant a random Monster Modifier\nA maximum of one Modifier can be granted this way"
           ]
         },
         "34785": {
@@ -62324,7 +62324,7 @@
           "k": "Notable",
           "text": "Adaptive Capability",
           "stats": [
-            "Attribute Requirements of Gems can be satisified by your highest Attribute"
+            "Attribute Requirements of Gems can be satisfied by your highest Attribute"
           ]
         },
         "53762": {

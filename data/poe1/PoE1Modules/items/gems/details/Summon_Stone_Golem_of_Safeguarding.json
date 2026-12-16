@@ -342,7 +342,7 @@
     "Minions have 50% less Maximum Life",
     "Golems grant 15% of Melee Damage is taken from your Stone Golems' Life before you"
   ],
-  "gemDescription": "Summons a Stone Golem that takes a portion of the melee damage you recieve from enemy hits from its life before yours. In addition to its melee attack, the Stone Golem uses a rolling charge and a powerful slam that can taunt enemies.",
+  "gemDescription": "Summons a Stone Golem that takes a portion of the melee damage you receive from enemy hits from its life before yours. In addition to its melee attack, the Stone Golem uses a rolling charge and a powerful slam that can taunt enemies.",
   "explicitMods": [],
   "modDescriptions": [],
   "qualityMods": [

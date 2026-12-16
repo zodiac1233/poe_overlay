@@ -1,0 +1,219 @@
+import type { OverlayVersion } from '../types/overlayVersion.js';
+
+export type ListingStatus = 'securable' | 'available' | 'online' | 'any';
+export const priceCurrencies = ['divine', 'exalted', 'chaos', 'regal'] as const;
+export type PriceCurrency = typeof priceCurrencies[number];
+export const comparisonUnits = ['chaos', 'exalted', 'divine'] as const;
+export type ComparisonUnit = typeof comparisonUnits[number];
+export type PriceRate = { value: number; time: number; daily?: boolean };
+export type LocalRates = Record<string, PriceRate>;
+export type GearKind = 'armour' | 'weapon' | 'caster';
+export type RuneDefaults = Partial<Record<GearKind, string>>;
+export type GearEdit = { quality20: boolean; runes: string[] };
+export type RuneArt = { name: string; imageLocal: string };
+export type RuneChoice = RuneArt & { effect: string; limit?: string };
+export interface PriceGear {
+  kind: GearKind;
+  quality: number;
+  canImprove: boolean;
+  quality20: boolean;
+  sockets: number;
+  capacity: number;
+  original: string[];
+  runes: string[];
+  /** Slots whose rolled totals allow more than one combination of rune tiers. */
+  uncertain?: boolean[];
+  locked: boolean[];
+  choices: RuneChoice[];
+  notes: string[];
+}
+export const editDelays = [0, 400, 750, 1000, 1500, 2000, 3000, 5000] as const;
+export type PickRules = { properties: boolean; thresholds: Record<string, number> };
+export type TierChoice = { tier?: number; name?: string; min: number; max: number };
+export type TierGroup = { id: string; label: string; choices: TierChoice[] };
+export type PickOption = { id: string; label: string; side: string; count: number; domain: string };
+export interface PriceSettings {
+  pickRules?: Record<string, PickRules>;
+  currencies?: PriceCurrency[];
+  tradeOrder?: boolean;
+  searchOnOpen?: boolean;
+  editDelay?: number;
+  defaults?: RuneDefaults;
+  quality20?: boolean;
+  detailedMods?: boolean;
+  compare?: ComparisonUnit;
+}
+export type ModSource = 'explicit' | 'fractured' | 'desecrated' | 'crafted' | 'implicit' | 'enchant' | 'rune' | 'veiled' | 'mutated' | 'imbued';
+export type Range = { min?: number; max?: number };
+export type PriceFilter = {
+  key: string;
+  label: string;
+  source: ModSource | 'property' | 'total';
+  runeArt?: RuneArt[];
+  value?: number;
+  original?: number;
+  step?: number;
+  direction?: -1 | 0 | 1;
+  fixed?: boolean;
+  // Do not relax a roll past a meaningful whole-effect threshold.
+  minimumSuggested?: number;
+  bounds?: Range;
+  tierGroups?: TierGroup[];
+  rules?: { id: string; tier?: number }[];
+  hiddenSocketCount?: boolean;
+  tier?: number;
+  rank?: number;
+  contributors?: Array<{ tier?: number; inferred?: boolean; affix?: string; side?: string }>;
+  side?: 'Prefix' | 'Suffix';
+  affix?: string;
+  inferred?: boolean;
+  picked?: boolean;
+  secondary?: boolean;
+  unavailable?: string;
+};
+
+export interface PriceItem {
+  revision: number;
+  itemClass: string;
+  name: string;
+  base: string;
+  rarity: string;
+  /** Number of currency items in this copy, independent of the maximum stack size. */
+  stackSize?: number;
+  itemLevel?: number;
+  corrupted: boolean;
+  mirrored: boolean;
+  sanctified: boolean;
+  unidentified: boolean;
+  blight?: 'blighted' | 'ravaged';
+  canRelaxBase: boolean;
+  filters: PriceFilter[];
+  pickCategory?: string;
+  pickOptions?: PickOption[];
+  gear?: PriceGear;
+}
+
+type PixelSize = { width: number; height: number };
+export interface PriceViewport {
+  display: PixelSize;
+  scaleFactor: number;
+  gameArea?: PixelSize;
+  overlay: PixelSize;
+  /** One hotkey capture, in DIPs relative to the price window. Never saved. */
+  target?: { x: number; y: number; edge: 'left' | 'right'; panelWidth: number };
+}
+
+export interface PriceContext extends PriceSettings {
+  game: OverlayVersion;
+  loggedIn: boolean;
+  viewport?: PriceViewport;
+  leagues: string[];
+  league: string;
+  status: ListingStatus;
+  signedInMode: boolean;
+  side: 'left' | 'right';
+  tolerance: number;
+  item?: PriceItem;
+  message?: string;
+  defaultChoices?: Partial<Record<GearKind, string[]>>;
+}
+export interface PriceSelection {
+  revision: number;
+  league: string;
+  status: ListingStatus;
+  signedInMode: boolean;
+  exactBase: boolean;
+  currency?: PriceCurrency;
+  currencies?: PriceCurrency[];
+  includeCorrupted: boolean;
+  filters: Array<Range & { key: string }>;
+}
+
+// A sale is evidence of a completed trade. It must never enter a summary of
+// asking prices. A future adapter can read the active Merchant History store.
+export type ComparedStat = { key: string; label: string; yours: string; listed?: string; difference?: number };
+type Comparable = {
+  title: string;
+  base: string;
+  price: { amount: number; currency: string };
+  summary?: string[];
+  values?: Record<string, number>;
+  comparisons?: ComparedStat[];
+  rarity?: string;
+  requirements?: string[];
+  sockets?: string;
+  flags?: string[];
+  details: Array<string | { text: string; tiers: string[]; matched: boolean; runeArt?: RuneArt[]; source?: ModSource; statId?: string }>;
+};
+export type PriceListing = Comparable & {
+  kind: 'listing';
+  listingId?: string;
+  listedAt?: number;
+  seller?: string;
+  stock?: number;
+};
+export type PriceRow = PriceListing | (Comparable & { kind: 'sale'; soldAt: number });
+
+export type PriceResponse = {
+  rows: PriceListing[];
+  progress?: string;
+  loginRequired?: boolean;
+  total: number;
+  inexact: boolean;
+  checkedAt: number;
+  cached?: boolean;
+  message?: string;
+  retryAt?: number;
+  readyAt?: number;
+  deferred?: boolean;
+  rates?: LocalRates;
+};
+export type PricePreferences = Pick<PriceContext, 'league' | 'status' | 'signedInMode' | 'side' | 'tolerance'> & PriceSettings;
+export interface PriceBridge {
+  ready(): void;
+  start(): Promise<PriceContext>;
+  onViewport(callback: (view: PriceViewport) => void): void;
+  paste(text?: string): Promise<Pick<PriceContext, 'item' | 'message'>>;
+  project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;
+  search(selection: PriceSelection, automatic?: boolean | 'followup'): Promise<PriceResponse>;
+  rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;
+  openTrade(selection: PriceSelection): Promise<string | undefined>;
+  cancel(): void;
+  close(): void;
+  login(): void;
+  preferences(preferences: PricePreferences): void;
+}
+
+// Smaller is better for some stats. Always loosen towards worse outcomes,
+// including negative rolls, and never round a whole extra arrow down to zero.
+export function suggestedRange(filter: PriceFilter, tolerance: number): Range {
+  const { value, step = 1, direction = 1, bounds } = filter;
+  if (value === undefined) return {};
+  if (direction === 0) return { min: value, max: value };
+  const delta = filter.fixed ? 0 : Math.abs(value) * tolerance / 100;
+  const precision = Math.round(1 / step);
+  if (direction < 0) {
+    const max = Math.ceil((value + delta) * precision - 1e-7) / precision;
+    const ceiling = Math.min(bounds?.max ?? Infinity, value < 0 ? -step : Infinity);
+    return { max: Math.min(max, Math.max(value, ceiling)) };
+  }
+  const min = Math.floor((value - delta) * precision + 1e-7) / precision;
+  const floor = Math.max(bounds?.min ?? -Infinity, filter.minimumSuggested ?? -Infinity, value > 0 ? step : -Infinity);
+  return { min: Math.max(min, Math.min(value, floor)) };
+}
+
+export function adjustValue(current: number, delta: number, step: number, fast: boolean): number {
+  return Number((current + Math.sign(delta) * step * (fast ? 10 : 1)).toFixed(3));
+}
+
+// Custom choices replace the default modifier picks for this one category.
+// A zero threshold means any tier, including an unknown tier.
+export function selectedByRule(row: PriceFilter, rules?: PickRules) {
+  if (!rules || row.source === 'property' || row.source === 'total') {
+    return (!rules || rules.properties) && !!row.picked;
+  }
+  return !!row.rules?.some(({ id, tier }) => {
+    const threshold = rules.thresholds[id];
+    return threshold === 0 || (tier !== undefined && tier <= threshold);
+  });
+}

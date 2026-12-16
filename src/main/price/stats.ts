@@ -1,0 +1,122 @@
+import type { PriceItem } from '../../shared/price.js';
+
+type Damage = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos' | 'Elemental';
+type Defence = 'ar' | 'es' | 'ev' | 'ward';
+type LocalStat = Defence | 'speed' | 'phys' | 'spirit' | 'block';
+type Pair = [number, number];
+const defences = new Map<string, Defence>([['armour', 'ar'], ['evasion', 'ev'], ['energy shield', 'es'], ['runic ward', 'ward']]);
+const round = (n: number) => Math.round(n + 1e-8);
+const percent = (n: number) => 1 + n / 100;
+
+function localBonuses(lines: string[]) {
+  const inc: Record<LocalStat, number> = { ar: 0, ev: 0, es: 0, ward: 0, phys: 0, speed: 0, spirit: 0, block: 0 };
+  const flat: Record<LocalStat, number> = { ...inc };
+  const ranges: Record<Damage, Pair> = {
+    Physical: [0, 0], Fire: [0, 0], Cold: [0, 0], Lightning: [0, 0], Chaos: [0, 0], Elemental: [0, 0]
+  };
+  for (const l of lines) {
+    // Local item effects only. Exclude global, conditional, bonded, thorns,
+    // damage to attacks and "with this weapon" bonuses from the item header.
+    const incr = /^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$/i.exec(l);
+    if (incr) {
+      const n = Number(incr[1]) * (incr[2].toLowerCase() === 'reduced' ? -1 : 1);
+      const stat = incr[3].toLowerCase();
+      if (stat === 'physical damage') inc.phys += n;
+      else if (stat === 'attack speed') inc.speed += n;
+      else if (stat === 'spirit') inc.spirit += n;
+      else if (stat === 'block chance' || stat === 'chance to block') inc.block += n;
+      else {
+        const keys = stat.replace('evasion rating', 'evasion').split(/, (?:and )?| and /);
+        if (keys.every(k => defences.has(k))) for (const key of keys) inc[defences.get(key)!] += n;
+      }
+    }
+    const addition = /^([+-]?\d+) to (?:maximum )?(armour|evasion rating|energy shield|runic ward|spirit)$/i.exec(l);
+    if (addition) {
+      const key = addition[2].toLowerCase().replace(' rating', '');
+      flat[key === 'spirit' ? 'spirit' : defences.get(key)!] += Number(addition[1]);
+    }
+    const dmg = /^Adds (\d+) to (\d+) (Physical|Fire|Cold|Lightning|Chaos) damage$/i.exec(l);
+    if (dmg) {
+      const kind = (dmg[3][0].toUpperCase() + dmg[3].slice(1).toLowerCase()) as Damage;
+      ranges[kind][0] += Number(dmg[1]);
+      ranges[kind][1] += Number(dmg[2]);
+    }
+  }
+  return { inc, flat, ranges };
+}
+
+// The item header includes base damage, quality and runes. A separate DPS
+// filter is useful by default only for damage rolled on the weapon itself.
+export function damageRolls(affixes: string[]) {
+  const { inc, ranges } = localBonuses(affixes);
+  return {
+    physical: inc.phys !== 0 || ranges.Physical.some(Boolean),
+    elemental: [ranges.Fire, ranges.Cold, ranges.Lightning].some(pair => pair.some(Boolean))
+  };
+}
+
+// Invert only what changes. The item header already includes all local
+// effects, quality and existing augments. Unknown effects remain baked in.
+// Work from the original copy every time to avoid accumulating rounding.
+export function projectStats(card: PriceItem, header: string, affixes: string[], before: string[], after: string[]) {
+  const { kind: slot, quality, quality20 } = card.gear!;
+  const next: Record<string, number> = {};
+  const old = localBonuses([...affixes, ...before]);
+  const changed = localBonuses([...affixes, ...after]);
+  const prop = (key: string) => card.filters.find(f => f.key === 'p-' + key)?.value ?? 0;
+  function update(kind: LocalStat, total: number, qualityApplies: boolean, diff: number) {
+    const start = percent(old.inc[kind]) * (qualityApplies ? percent(quality) : 1);
+    const end = percent(changed.inc[kind]) * (qualityApplies ? percent(quality20 ? 20 : quality) : 1);
+    if (start <= 0 || end < 0 || (start === end && !diff)) return total;
+    return Math.max(0, (total / start + diff) * end);
+  }
+  if (quality20) next.quality = 20;
+  for (const kind of ['ar', 'ev', 'es', 'ward', 'block', 'spirit'] as const) {
+    const current = prop(kind);
+    const diff = changed.flat[kind] - old.flat[kind];
+    if (!current && !diff) continue;
+    // A wand can grant the player Energy Shield, and a martial weapon can
+    // grant Spirit. Those are searchable modifiers, not equipment totals.
+    if (!current && (kind === 'spirit' || slot !== 'armour')) continue;
+    const applyQuality = kind !== 'block' && kind !== 'spirit';
+    next[kind] = round(update(kind, current, applyQuality, diff));
+  }
+  const speed = prop('aps');
+  if (!speed) return next;
+  const aps = round(update('speed', speed, false, 0) * 100) / 100;
+  next.aps = aps;
+  const reload = prop('reload_time');
+  if (reload && card.itemClass === 'Crossbows' && changed.inc.speed > -100 && old.inc.speed > -100) {
+    next.reload_time = round(reload * percent(old.inc.speed) / percent(changed.inc.speed) * 100) / 100;
+  }
+  let physical = 0, elemental = 0, combined = 0, chaos = 0;
+  let hasPhysical = false;
+  for (const [, kind, text] of header.matchAll(/^(Physical|Fire|Cold|Lightning|Elemental|Chaos) Damage: (.*)$/gmi)) {
+    for (const [, min, max] of text.matchAll(/(\d+)\s*[-–]\s*(\d+)/g)) {
+      const sum = Number(min) + Number(max);
+      if (/physical/i.test(kind)) {
+        hasPhysical = true;
+        for (const i of [0, 1]) {
+          physical += round(update('phys', Number(i ? max : min), true, changed.ranges.Physical[i] - old.ranges.Physical[i]));
+        }
+      } else if (/chaos/i.test(kind)) chaos += sum;
+      else if (/elemental/i.test(kind)) combined += sum;
+      else elemental += sum;
+    }
+  }
+  if (!hasPhysical && !affixes.some(l => /^(?:(?:Deals?|Has) )?no Physical Damage$/i.test(l))) {
+    for (const i of [0, 1]) physical += round(update('phys', 0, true, changed.ranges.Physical[i] - old.ranges.Physical[i]));
+  }
+  elemental = combined || elemental;
+  for (const key of ['Fire', 'Cold', 'Lightning', 'Chaos'] as const) {
+    const amount = (pair: Pair) => pair[0] + pair[1];
+    const delta = amount(changed.ranges[key]) - amount(old.ranges[key]);
+    if (key === 'Chaos') chaos += delta;
+    else elemental += delta;
+  }
+  elemental = Math.max(0, elemental);
+  next.pdps = round(physical * aps / 2);
+  next.edps = round(elemental * aps / 2);
+  next.dps = round((physical + elemental + Math.max(0, chaos)) * aps / 2);
+  return next;
+}

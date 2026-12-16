@@ -4,10 +4,8 @@ import { registerOverlayWindow, bringToFront, updateOverlayWindowPinned } from '
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { SettingsService } from '../services/settingsService.js';
 import { getActiveBuild } from '../../shared/pob/buildManager.js';
-import gemsData from '../../data/leveling-data/gems.json';
-import gemColoursData from '../../data/leveling-data/gem-colours.json';
-import { loadLevelingData } from '../../shared/pob/levelingData.js';
-import type gemAcquisitionData from '../../data/leveling-data/gem-acquisition.json';
+import { levelingGemData } from '../../shared/pob/levelingGemData.js';
+import { levelingSetSelection } from './levelingSetSelection.js';
 
 interface LevelingGemsWindowOptions {
   settingsService: SettingsService;
@@ -66,16 +64,8 @@ export function openLevelingGemsWindow(options: LevelingGemsWindowOptions): Brow
   const autoDetectEnabled = (savedSettings as any).uiSettings?.autoDetectLevelingSets ?? true;
   
   // Determine initial act: use saved index if available and valid, otherwise use current game act
-  let initialAct;
-  if (savedGemsIndex >= 0 && !autoDetectEnabled) {
-    // User has manually selected a set and auto-detect is off
-    initialAct = savedGemsIndex + 1; // Convert 0-based index to 1-based act
-  } else {
-    // Use current game act
-    initialAct = currentActIndex + 1;
-  }
 
-  const html = buildLevelingGemsWindowHtml(pobBuild, initialAct, characterLevel, overlayVersion, ultraMinimal, autoDetectEnabled, savedGemsIndex, pinned);
+  const html = buildLevelingGemsWindowHtml(pobBuild, currentActIndex + 1, characterLevel, overlayVersion, ultraMinimal, autoDetectEnabled, savedGemsIndex, pinned);
   gemsWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
   rememberWindowBounds(gemsWindow, bounds => {
@@ -137,7 +127,12 @@ export function updateLevelingGemsWindowBuild(pobBuild: any, overlayVersion: Ove
   if (!gemsWindow || gemsWindow.isDestroyed()) return;
 
   // Send build update to renderer
-  gemsWindow.webContents.send('gems-window-build-updated', pobBuild);
+  gemsWindow.webContents.send('gems-window-build-updated', levelingGemData(pobBuild, overlayVersion));
+}
+
+export function setGemsAutoDetect(enabled: boolean) {
+  if (!gemsWindow || gemsWindow.isDestroyed()) return;
+  gemsWindow.webContents.send('gems-auto-detect', enabled);
 }
 
 export function updateLevelingGemsWindowCharacterLevel(level: number) {
@@ -159,73 +154,7 @@ export function isGemsWindowOpen(): boolean {
 }
 
 function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characterLevel: number, overlayVersion: OverlayVersion, ultraMinimal: boolean = false, autoDetectEnabled: boolean = true, savedGemsIndex: number = -1, pinned: boolean = true): string {
-  const className = pobBuild?.className || 'No Build Loaded';
-  const ascendancy = pobBuild?.ascendancyName || '';
-  const level = pobBuild?.level || 0;
-
-  // Keep existing builds intact and use current names for gem art and quest data.
-  const gemAliases = new Map<string, string>();
-  if (overlayVersion === 'poe1') {
-    for (const gem of Object.values(gemsData)) {
-      if (!('oldName' in gem) || !gem.oldName) continue;
-      gemAliases.set(gem.oldName.toLowerCase(), gem.name);
-      if (gem.is_support) gemAliases.set(gem.oldName.toLowerCase().replace(/ support$/, ''), gem.name);
-    }
-  }
-
-  // Extract unique gem names from the PoB build
-  const uniqueGemNames = new Set<string>();
-  if (pobBuild?.skillSets) {
-    for (const skillSet of pobBuild.skillSets) {
-      if (skillSet?.socketGroups) {
-        for (const group of skillSet.socketGroups) {
-          if (group?.gems) {
-            for (const gem of group.gems) {
-              const gemName = (gem.nameSpec || gem.gemId || '').replace(/^Support:\s*/, '').trim();
-              if (gemName) {
-                uniqueGemNames.add(gemName);
-                // Also add the "X Support" variant for supports
-                if (gem.supportGem || gem.isSupport || /support/i.test(gem.skillId || '')) {
-                  uniqueGemNames.add(gemName + ' Support');
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  } else if (pobBuild?.socketGroups) {
-    for (const group of pobBuild.socketGroups) {
-      if (group?.gems) {
-        for (const gem of group.gems) {
-          const gemName = (gem.nameSpec || gem.gemId || '').replace(/^Support:\s*/, '').trim();
-          if (gemName) {
-            uniqueGemNames.add(gemName);
-            if (gem.supportGem || gem.isSupport || /support/i.test(gem.skillId || '')) {
-              uniqueGemNames.add(gemName + ' Support');
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Filter acquisition data to only include gems used in this build
-  const filteredAcquisition: Record<string, any> = {};
-  const acquisitions: Record<string, unknown> = loadLevelingData<typeof gemAcquisitionData>('gem-acquisition.json');
-  for (const buildName of uniqueGemNames) {
-    const gemName = gemAliases.get(buildName.toLowerCase()) ?? buildName;
-    if (acquisitions[gemName]) {
-      filteredAcquisition[gemName] = acquisitions[gemName];
-    }
-  }
-
-  // Inject JSON data - escape < and > to prevent script breaking
-  const gemsJSON = JSON.stringify(gemsData).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-  const gemColoursJSON = JSON.stringify(gemColoursData).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-  const gemAcquisitionJSON = JSON.stringify(filteredAcquisition).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-  const pobBuildJSON = JSON.stringify(pobBuild).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-
+  const pobBuildJSON = JSON.stringify(levelingGemData(pobBuild, overlayVersion)).replace(/</g, '\\u003c');
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -970,7 +899,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
   <div class="header">
     <div class="header-title">
       <h1>💎 ${overlayVersion === 'poe2' ? 'Skill Gems' : 'Gem Links'}</h1>
-      <div class="header-subtitle">${pobBuild ? `${ascendancy || className} - Level ${level}` : 'No Build Loaded'}</div>
+      <div class="header-subtitle"></div>
     </div>
     <div class="header-controls">
       <div class="pin-btn active" onclick="togglePinned()" id="pinBtn" title="Toggle Always On Top">📌</div>
@@ -998,252 +927,30 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
   
   <script>
     const { ipcRenderer } = require('electron');
-    const path = require('path');
-    const fs = require('fs');
-    
-    // Initial build data injected from main process
     let currentBuild = ${pobBuildJSON};
     let currentAct = ${currentAct};
-    let characterLevel = ${characterLevel}; // Current character level from client.txt
-    let skillSetIndex = 0; // Current skill set index
-    let manualSelection = false; // Flag to track if user manually selected a set
+    let characterLevel = ${characterLevel};
     let isUltraMinimal = ${ultraMinimal};
     let isPinned = ${pinned};
     let autoDetectEnabled = ${autoDetectEnabled};
-    let savedGemsIndex = ${savedGemsIndex};
-  let gemDatabase = {};
-  let gemColours = {};
-  let gemAcquisition = {};
+    let selectedIndex = autoDetectEnabled ? -1 : ${savedGemsIndex};
+    let displayedIndex = -1;
     const overlayVersion = '${overlayVersion}';
-    
-    // Injected JSON data from main process
-  const INJECTED_GEMS_DATA = ${gemsJSON};
-  const INJECTED_GEM_COLOURS = ${gemColoursJSON};
-  const INJECTED_GEM_ACQUISITION = ${gemAcquisitionJSON};
-  const gemAliases = new Map(${JSON.stringify([...gemAliases]).replace(/</g, '\\u003c')});
+    const imageUrls = new Map();
+    const content = document.getElementById('content');
 
-    function currentGemName(name) {
-      return gemAliases.get(name.replace(/^Support:\\s*/i, '').trim().toLowerCase()) || name;
-    }
-    
-    // Load gem database
-    async function loadGemDatabase() {
-      try {
-        gemDatabase = INJECTED_GEMS_DATA;
-        console.log('[GemsWindow] Loaded', Object.keys(gemDatabase).length, 'gems from injected data');
-      } catch (err) {
-        console.error('[GemsWindow] Failed to load gem database:', err);
-        gemDatabase = {};
+    async function loadIcon(img) {
+      const path = img.dataset.gemImg;
+      if (!imageUrls.has(path)) {
+        imageUrls.set(path, ipcRenderer.invoke('get-bundled-image-path', path).catch(() => null));
       }
-    }
-    
-    // Load gem colors data
-    async function loadGemColors() {
-      try {
-        gemColours = INJECTED_GEM_COLOURS;
-        console.log('[GemsWindow] Loaded gem color mapping:', gemColours);
-      } catch (err) {
-        console.error('[GemsWindow] Failed to load gem colors:', err);
-        gemColours = {
-          'strength': '#ff3333',
-          'dexterity': '#33ff33',
-          'intelligence': '#3333ff',
-          'none': '#ffffff'
-        };
+      const url = await imageUrls.get(path);
+      if (url && img.isConnected) {
+        img.src = url;
+        img.style.display = '';
       }
-    }
-    
-    // Load acquisition dataset scraped from PoE Wiki
-    async function loadGemAcquisition() {
-      try {
-        gemAcquisition = INJECTED_GEM_ACQUISITION || {};
-        console.log('[GemsWindow] Loaded acquisition dataset with', Object.keys(gemAcquisition).length, 'entries');
-      } catch (err) {
-        console.error('[GemsWindow] Failed to load acquisition data:', err);
-        gemAcquisition = {};
-      }
-    }
-    
-    function getGemColor(gemName, isSupport) {
-      // PoE1 database uses "<Name> Support" naming; PoE2 uses base names
-      const lookupName = (overlayVersion === 'poe1' && isSupport && !/ Support$/i.test(gemName))
-        ? gemName + ' Support'
-        : gemName;
-      const cleanName = lookupName.replace(/^Support: /, '');
-      
-      // Try to get color from gem database (available for PoE1)
-      if (overlayVersion === 'poe1' && gemDatabase && gemColours && Object.keys(gemDatabase).length > 0) {
-        const gemEntry = Object.values(gemDatabase).find(
-          (g) => g.name.toLowerCase() === cleanName.toLowerCase()
-        );
-        if (gemEntry) {
-          const attribute = gemEntry.primary_attribute;
-          console.log(\`[GemsWindow] Gem "\${gemName}" (lookup: "\${cleanName}") -> attribute: \${attribute}\`);
-          
-          // Map full attribute name to short code for CSS class
-          if (attribute === 'strength') return 'str';
-          if (attribute === 'dexterity') return 'dex';
-          if (attribute === 'intelligence') return 'int';
-          
-          return 'int'; // Fallback
-        } else {
-          console.log(\`[GemsWindow] NO MATCH in database for: \${cleanName} (original: \${gemName}, isSupport: \${isSupport})\`);
-        }
-      }
-      
-      // Fallback to blue for unknown gems
-      return 'int';
-    }
-    
-    // Robust support detection that doesn't depend solely on PoB attribute
-    function computeIsSupport(gem) {
-      const gemName = currentGemName(gem.nameSpec || gem.gemId || '').trim();
-      const fromPob = gem.supportGem === true || gem.isSupport === true;
-      const nameHints = /^Support:\\s*/.test(gemName) || /\\s+Support$/i.test(gemName);
-      const skillIdHints = typeof gem.skillId === 'string' && /support/i.test(gem.skillId);
-      let dbHints = false;
-      try {
-        if (gemDatabase && Object.keys(gemDatabase).length > 0) {
-          const want = (gemName + ' Support').toLowerCase();
-          dbHints = Object.values(gemDatabase).some((g) => {
-            const n = g && g.name;
-            return typeof n === 'string' && n.toLowerCase() === want;
-          });
-        }
-      } catch {}
-      const result = !!(fromPob || nameHints || skillIdHints || dbHints);
-      if (!fromPob && result) {
-        console.log('[GemsWindow] Heuristic marked as support:', { gemName, skillId: gem.skillId, dbHints });
-      }
-      return result;
     }
 
-    function getGemIcon(gemName) {
-      if (gemName.startsWith('Support: ')) return '◆';
-      return '◇';
-    }
-    
-  // Helper to get gem image path - aligned with asset layout
-    function getGemImagePath(gemName, isSupport, gemVersion) {
-      // Remove "Support: " prefix
-      let cleanName = gemName.replace(/^Support: /, '');
-      
-      // For PoE2, also strip trailing " Support" suffix and version number since image files don't include them
-      if (overlayVersion === 'poe2') {
-        cleanName = cleanName.replace(/ \\d+$/, '').replace(/ Support$/i, '');
-      }
-      
-      // Convert to lowercase and replace spaces/special chars with underscores
-      const slug = cleanName
-        .toLowerCase()
-        .replace(/[:']/g, '')
-        .replace(/\\s+/g, '_')
-        .replace(/-/g, '_')
-        .replace(/[()]/g, '')
-        .trim();
-      
-      // PoE1 has separate _support images; PoE2 uses the base icon for supports
-      let filename = (overlayVersion === 'poe1' && isSupport && !slug.endsWith('_support')) ? (slug + '_support') : slug;
-      
-      // For PoE2, add roman numeral suffix based on gem version
-      // Support gems default to version 1 if no version specified
-      if (overlayVersion === 'poe2') {
-        const effectiveVersion = gemVersion || (isSupport ? 1 : undefined);
-        if (effectiveVersion) {
-          const romanSuffix = effectiveVersion === 1 ? '_i' : effectiveVersion === 2 ? '_ii' : effectiveVersion === 3 ? '_iii' : '';
-          if (romanSuffix) {
-            filename = filename + romanSuffix;
-          }
-        }
-      }
-      
-      // Determine game version folder
-      const folder = overlayVersion === 'poe1' ? 'poe1/gems' : 'gems';
-      
-      const finalPath = folder + '/' + filename + '.webp';
-      console.log(\`[GemsWindow] getGemImagePath("\${gemName}", isSupport=\${isSupport}, version=\${gemVersion}) -> "\${finalPath}"\`);
-      
-      // Return the bundled image path (relative, will be resolved via electronAPI)
-      return finalPath;
-    }
-    
-    // Async: resolve gem image via IPC with fallback support
-    async function resolveGemImage(img, localPath, oldName, isSupport) {
-      if (!localPath) return;
-      
-      // Generate fallback paths by trying different version suffixes
-      const fallbackPaths = [localPath];
-      
-      // If path has a version suffix, also try without it
-      if (/_i{1,3}\.webp$/.test(localPath)) {
-        const withoutVersion = localPath.replace(/_i{1,3}\.webp$/, '.webp');
-        fallbackPaths.push(withoutVersion);
-      }
-      // If path has no version suffix and is in poe2, try with _i suffix
-      else if (localPath.startsWith('gems/') && overlayVersion === 'poe2' && !localPath.includes('_i')) {
-        const withVersion = localPath.replace('.webp', '_i.webp');
-        fallbackPaths.push(withVersion);
-      }
-      
-      // If gem was renamed (has oldName), also try the old name as fallback
-      if (oldName && overlayVersion === 'poe2') {
-        const oldSlug = oldName.toLowerCase()
-          .replace(/[:']/g, '')
-          .replace(/\s+/g, '_')
-          .replace(/-/g, '_')
-          .replace(/[()]/g, '')
-          .trim();
-        
-        const versionMatch = localPath.match(/(_i{1,3})\.webp$/);
-        if (versionMatch) {
-          const versionSuffix = versionMatch[1];
-          const oldPathWithVersion = 'gems/' + oldSlug + versionSuffix + '.webp';
-          fallbackPaths.push(oldPathWithVersion);
-        }
-        const oldPathNoVersion = 'gems/' + oldSlug + '.webp';
-        fallbackPaths.push(oldPathNoVersion);
-      }
-      
-      // Deduplicate to avoid duplicate IPC calls
-      const tried = new Set();
-      const uniquePaths = [];
-      for (const path of fallbackPaths) {
-        const key = path.toLowerCase();
-        if (!tried.has(key)) {
-          tried.add(key);
-          uniquePaths.push(path);
-        }
-      }
-      
-      try {
-        for (const path of uniquePaths) {
-          const resolvedPath = await (async () => {
-            try { return await ipcRenderer.invoke('get-bundled-image-path', path); } catch (e) { return null; }
-          })() || (await (window.electronAPI?.getBundledImagePath?.(path)));
-          
-          if (resolvedPath) {
-            img.src = resolvedPath;
-            img.style.display = '';
-            console.log('[GemsWindow] Image resolved:', path, '->', resolvedPath);
-            return;
-          }
-        }
-        
-        // No fallback worked
-        console.warn('[GemsWindow] Image not found (tried:', uniquePaths.join(', '), ')');
-        img.style.display = 'none';
-        if (img.nextElementSibling) {
-          img.nextElementSibling.style.display = 'inline';
-        }
-      } catch (err) {
-        console.error('[GemsWindow] Error resolving image:', localPath, err);
-        img.style.display = 'none';
-        if (img.nextElementSibling) {
-          img.nextElementSibling.style.display = 'inline';
-        }
-      }
-    }
-    
     function escapeHtml(value) {
       if (value === null || value === undefined) return '';
       return String(value)
@@ -1252,31 +959,6 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-    }
-
-    function escapeAttr(value) {
-      return escapeHtml(value);
-    }
-
-    function resolveAcquisitionEntry(rawName, isSupport) {
-      const baseName = (rawName || '').replace(/^Support:\s*/, '').trim();
-      const candidates = [];
-      if (baseName) candidates.push(baseName);
-      if (isSupport) {
-        const supportName = baseName.endsWith('Support') ? baseName : (baseName ? baseName + ' Support' : '');
-        if (supportName && !candidates.includes(supportName)) {
-          candidates.unshift(supportName);
-        }
-      }
-
-      for (const candidate of candidates) {
-        const entry = gemAcquisition[candidate];
-        if (entry) {
-          return { entry, lookupName: candidate };
-        }
-      }
-
-      return { entry: null, lookupName: candidates[0] || baseName };
     }
 
     function entryHasContent(entry) {
@@ -1432,7 +1114,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
       
       // Add Details button to open main overlay - use lookupName for accurate matching
       const gemNameForDetails = lookupName || displayName;
-      html += '<button class="details-button" onclick="openGemInMainOverlay(&quot;' + escapeAttr(gemNameForDetails) + '&quot;)">';
+      html += '<button class="details-button" data-gem-details="' + escapeHtml(gemNameForDetails) + '">';
       html += '<span>📖</span>';
       html += '<span>View Details in Main Overlay</span>';
       html += '</button>';
@@ -1446,7 +1128,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
       html += buildItemAcquisitionSection(entry.itemAcquisition);
       
       // Add References section
-      const gemSlug = displayName.replace(/\s+/g, '_');
+      const gemSlug = gemNameForDetails.replace(/\\s+/g, '_');
       const wikiUrl = \`https://www.poewiki.net/wiki/\${encodeURIComponent(gemSlug)}\`;
       html += \`
         <div class="modal-section" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(144, 164, 174, 0.2);">
@@ -1454,7 +1136,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
           <div style="margin-top: 8px;">
             <a href="#" class="wiki-link" data-wiki-url="\${wikiUrl}" style="color: #4A9EFF; text-decoration: none; font-size: 13px; display: inline-flex; align-items: center; gap: 6px;">
               <span style="font-size: 14px;">🌐</span>
-              <span>PoE Wiki - \${displayName}</span>
+              <span>PoE Wiki - \${escapeHtml(displayName)}</span>
             </a>
           </div>
         </div>
@@ -1464,7 +1146,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
     }
     
     function openGemModal(displayName, lookupName) {
-      const entry = lookupName ? gemAcquisition[lookupName] : null;
+      const entry = currentBuild.acquisitionByName[lookupName];
       if (!entry || !entryHasContent(entry)) {
         console.log('[GemsWindow] No acquisition data for:', lookupName);
         return;
@@ -1494,457 +1176,93 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
       }
     }
 
-    function parseLevelRange(title) {
-      if (!title) return null;
-      
-      // Match level ranges like "Level 10-15" or "10-15"
-      const rangeMatch = title.match(/(\d+)\s*-\s*(\d+)/);
-      if (rangeMatch) {
-        const min = parseInt(rangeMatch[1], 10);
-        const max = parseInt(rangeMatch[2], 10);
-        if (!isNaN(min) && !isNaN(max)) {
-          return { min, max };
-        }
-      }
-      
-      // Match single level like "Level 14" or "14 level"
-      const singleMatch = title.match(/(?:level|lv|lvl)?\s*(\d+)/i);
-      if (singleMatch) {
-        const level = parseInt(singleMatch[1], 10);
-        if (!isNaN(level)) {
-          return { min: level, max: level };
-        }
-      }
-      
-      return null;
-    }
-    
-    // Helper to detect if a set name contains act reference
-    function hasActReference(title) {
-      if (!title) return false;
-      const lower = title.toLowerCase();
-      // Match "act 1", "act1", "act 2", etc.
-      return /act\s*\d+/.test(lower);
-    }
-    
-    // Helper to extract act number from title
-    function extractActNumber(title) {
-      if (!title) return null;
-      const match = title.toLowerCase().match(/act\s*(\d+)/);
-      if (match) {
-        return parseInt(match[1], 10);
-      }
-      return null;
-    }
-    
-    // Helper: filter out empty header-style skill sets (no gems in any socket group)
-    function filterNonEmptySkillSets(skillSets) {
-      if (!Array.isArray(skillSets)) return [];
-      return skillSets.filter(set => {
-        const groups = set && Array.isArray(set.socketGroups) ? set.socketGroups : [];
-        return groups.some(g => Array.isArray(g.gems) && g.gems.length > 0);
-      });
+    ${levelingSetSelection}
+
+    function selectedSet() {
+      const sets = currentBuild.skillSets;
+      if (!sets.length) return null;
+      const saved = sets.find(set => set.index === selectedIndex);
+      if (saved) return saved;
+      if (!autoDetectEnabled) return sets[0];
+      const match = matchingSetIndex(sets, currentAct, characterLevel);
+      return sets[match] || sets[Math.max(0, Math.min(currentAct - 1, sets.length - 1))];
     }
 
-    // Find best matching skill set based on act (preferred) or level (fallback)
-    function findBestSkillSet(skillSets, currentAct, characterLevel) {
-      if (!skillSets || skillSets.length === 0) return null;
-      const nonEmptySets = filterNonEmptySkillSets(skillSets);
-      if (nonEmptySets.length === 0) return null;
-      
-      console.log(\`[GemsWindow] Finding best skill set for act \${currentAct}, level \${characterLevel}\`);
-      
-      // First, try to find by act reference
-      for (let i = 0; i < nonEmptySets.length; i++) {
-        const set = nonEmptySets[i];
-        if (hasActReference(set.title)) {
-          const actNum = extractActNumber(set.title);
-          if (actNum === currentAct) {
-            console.log(\`[GemsWindow] Matched by act: "\${set.title}" (index \${i})\`);
-            return { set, index: i };
-          }
+    function renderGroup(gems) {
+      const count = gems.length;
+      const label = overlayVersion === 'poe2'
+        ? count + (count === 1 ? ' Gem' : ' Gems')
+        : (count >= 2 ? count + '-Link' : '1 Socket');
+      let html = '<div class="socket-group"><div class="socket-group-header"><span class="socket-count">'
+        + label + '</span></div><div class="gems-list">';
+      for (const gem of gems) {
+        const name = escapeHtml(gem.name || 'Unknown Gem');
+        const type = gem.support ? ' support' : '';
+        const art = overlayVersion === 'poe2' ? 'gem-image poe2' : 'gem-image';
+        html += '<div class="gem-item ' + (gem.color || 'int') + type + '">'
+          + '<img data-gem-img="' + escapeHtml(gem.image) + '" class="' + art + '" alt="" style="display:none">'
+          + '<span class="gem-name' + type + '">' + name + '</span>'
+          + '<div class="gem-meta"><span class="gem-level">L' + gem.level
+          + (gem.quality > 0 ? ' Q' + gem.quality : '') + '</span>';
+        if (entryHasContent(currentBuild.acquisitionByName[gem.name])) {
+          html += '<button class="gem-info-btn" data-gem-info="' + name
+            + '" title="How to get ' + name + '" aria-label="How to get ' + name + '">i</button>';
         }
+        html += '</div></div>';
       }
-      
-      // Fallback: match by level range
-      console.log(\`[GemsWindow] No act match found, trying level-based matching for level \${characterLevel}\`);
-      for (let i = 0; i < nonEmptySets.length; i++) {
-        const set = nonEmptySets[i];
-        const range = parseLevelRange(set.title);
-        if (range && characterLevel >= range.min && characterLevel <= range.max) {
-          console.log(\`[GemsWindow] Matched by level: "\${set.title}" (range \${range.min}-\${range.max}, index \${i})\`);
-          return { set, index: i };
-        }
-      }
-      
-      // Ultimate fallback: use index-based matching (old behavior)
-      const fallbackIndex = Math.min(currentAct - 1, nonEmptySets.length - 1);
-      console.log(\`[GemsWindow] Using fallback index-based match: index \${fallbackIndex}\`);
-      return { set: nonEmptySets[fallbackIndex], index: fallbackIndex };
+      return html + '</div></div>';
     }
-    
-    function renderGems() {
-      try {
-        console.log('[GemsWindow] renderGems() called');
-        const content = document.getElementById('content');
-        if (!content) {
-          console.error('[GemsWindow] Content element not found!');
-          return;
-        }
-        
-        // Check if we have skill sets (preferred) or fall back to socket groups
-        const hasSkillSets = currentBuild && currentBuild.skillSets && currentBuild.skillSets.length > 0;
-        const hasSocketGroups = currentBuild && currentBuild.socketGroups && currentBuild.socketGroups.length > 0;
-        
-        console.log('[GemsWindow] hasSkillSets:', hasSkillSets, 'hasSocketGroups:', hasSocketGroups);
-        
-        if (!hasSkillSets && !hasSocketGroups) {
-          const emptyHint = overlayVersion === 'poe2'
-            ? 'Import a build to see your skill gems'
-            : 'Import a build to see your gem links';
-          content.innerHTML = '<div class="no-build"><div class="no-build-icon">💎</div><div class="no-build-text">No gem setup available</div><div class="no-build-text" style="font-size: 12px; opacity: 0.7;">' + emptyHint + '</div></div>';
-          return;
-        }
-      
-      // Determine which skill set we're showing using smart matching
-      let currentSkillSetTitle = 'Act ' + currentAct;
-      let matchedSkillSet = null;
-      
-      // Only auto-detect if user hasn't manually selected a set
-      if (!manualSelection && hasSkillSets) {
-        skillSetIndex = currentAct - 1; // Default fallback
-        const result = findBestSkillSet(currentBuild.skillSets, currentAct, characterLevel);
-        if (result) {
-          matchedSkillSet = result.set;
-          skillSetIndex = result.index;
-          currentSkillSetTitle = result.set.title || ('Act ' + currentAct);
-        }
-      } else if (hasSkillSets && skillSetIndex < currentBuild.skillSets.length) {
-        // Use manually selected index
-        matchedSkillSet = currentBuild.skillSets[skillSetIndex];
-        currentSkillSetTitle = matchedSkillSet.title || ('Set ' + (skillSetIndex + 1));
-      }
-      
-      let html = '';
-      
-      // Only show dropdown if we have skill sets
-      if (hasSkillSets) {
-        html += \`
-          <div class="act-filter">
-            <div class="act-filter-info">
-              <span class="act-filter-label">Gem Set:</span>
-              <select id="gemSetSelector" onchange="changeGemSet()" class="gem-set-dropdown">
-                \${currentBuild.skillSets.map((set, i) => \`
-                  <option value="\${i}" \${i === skillSetIndex ? 'selected' : ''}>\${set.title || 'Set ' + (i + 1)}</option>
-                \`).join('')}
-              </select>
-            </div>
-          </div>
-        \`;
-      }
-      
-      // Determine which socket groups to use based on matched skill set
-      let socketGroupsToShow = [];
-      
-      if (hasSkillSets && matchedSkillSet) {
-        console.log(\`[GemsWindow] Using skill set "\${matchedSkillSet.title}" (index \${skillSetIndex}) for page \${currentAct}\`);
-        socketGroupsToShow = matchedSkillSet.socketGroups || [];
-      } else {
-        // Fallback to old logic using socketGroups directly
-        socketGroupsToShow = currentBuild.socketGroups;
-      }
-      
-      // Group socket groups by size
-      const sortedGroups = [...socketGroupsToShow].sort((a, b) => b.gems.length - a.gems.length);
-      
-      // Start gem groups container
-      html += '<div class="gem-groups-container">';
-      
-      for (const group of sortedGroups) {
-        if (!group.gems || group.gems.length === 0) continue;
-        
-        const socketCount = group.gems.length;
-        const linkLabel = overlayVersion === 'poe2'
-          ? \`\${socketCount} \${socketCount === 1 ? 'Gem' : 'Gems'}\`
-          : (socketCount >= 2 ? \`\${socketCount}-Link\` : \`\${socketCount} Socket\`);
-        
-        html += \`
-          <div class="socket-group">
-            <div class="socket-group-header">
-              <span class="socket-count">\${linkLabel}</span>
-            </div>
-            <div class="gems-list">
-        \`;
-        
-        for (const gem of group.gems) {
-          const gemName = currentGemName(gem.nameSpec || gem.gemId || 'Unknown Gem');
-          // Robust support detection
-          const isSupport = computeIsSupport(gem);
-          
-          // DEBUG: Log support detection
-          console.log('[GemsWindow] Gem:', gemName, '| gem.supportGem:', gem.supportGem, '| gem.isSupport:', gem.isSupport, '| skillId:', gem.skillId, '| computed isSupport:', isSupport);
-          
-          const colorClass = getGemColor(gemName, isSupport);
-          const icon = getGemIcon(gemName);
-          const level = gem.level || 1;
-          const quality = gem.quality || 0;
-          const version = gem.gemVersion || gem.version || gem.metadataVersion;
-          
-          console.log(\`[GemsWindow] Rendering gem: \${gemName}, colorClass: \${colorClass}\`);
-          
-          // Get actual color hex value for styling icon
-          const colorHex = colorClass === 'str' ? '#ff4444' : 
-                          colorClass === 'dex' ? '#44ff44' : '#4444ff';
-          
-          const displayName = gemName.replace('Support: ', '');
-          const acquisitionLookup = resolveAcquisitionEntry(gemName, isSupport);
-          const hasAcquisition = overlayVersion === 'poe1' && entryHasContent(acquisitionLookup.entry);
 
-          // Get gem image path - EXACT same logic as working task list
-          const imagePath = getGemImagePath(gemName, isSupport, version);
-          const imageClass = overlayVersion === 'poe2' ? 'gem-image poe2' : 'gem-image';
-
-          html += '<div class="gem-item ' + colorClass + (isSupport ? ' support' : '') + '">';
-          if (imagePath) {
-            html += '<img data-gem-img="' + imagePath + '"' + 
-                    (gem.oldName ? ' data-gem-oldname="' + escapeAttr(gem.oldName) + '"' : '') + 
-                    ' data-gem-support="' + (isSupport ? 'true' : 'false') + '"' +
-                    ' class="' + imageClass + '" style="display:none;" />';
-          }
-          
-          html += '<span class="gem-name ' + (isSupport ? 'support' : '') + '">' + displayName + '</span>';
-          html += '<div class="gem-meta">';
-          html += '<span class="gem-level">L' + level + (quality > 0 ? ' Q' + quality : '') + '</span>';
-          if (hasAcquisition) {
-            html += '<button class="gem-info-btn" data-gem-info="' + escapeAttr(acquisitionLookup.lookupName || displayName) + '" data-gem-display="' + escapeAttr(displayName) + '" title="Show acquisition info"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22ZM12 17.75C12.4142 17.75 12.75 17.4142 12.75 17V11C12.75 10.5858 12.4142 10.25 12 10.25C11.5858 10.25 11.25 10.5858 11.25 11V17C11.25 17.4142 11.5858 17.75 12 17.75ZM12 7C12.5523 7 13 7.44772 13 8C13 8.55228 12.5523 9 12 9C11.4477 9 11 8.55228 11 8C11 7.44772 11.4477 7 12 7Z" fill="#4A9EFF"></path></svg></button>';
-          }
-          html += '</div>';
-          
-          html += '</div>';
+    function renderGems(newBuild = false) {
+      const set = selectedSet();
+      const index = set?.index ?? -1;
+      if (!newBuild && index === displayedIndex) return;
+      displayedIndex = index;
+      closeGemModal();
+      if (newBuild) {
+        const title = currentBuild.ascendancyName || currentBuild.className;
+        document.querySelector('.header-subtitle').textContent = title
+          ? title + (currentBuild.level ? ' - Level ' + currentBuild.level : '') : 'No build loaded';
+        content.replaceChildren();
+        if (set) {
+          content.innerHTML = '<div class="act-filter"><div class="act-filter-info">'
+            + '<label for="gemSetSelector" class="act-filter-label">Gem Set</label>'
+            + '<select id="gemSetSelector" class="gem-set-dropdown"></select></div></div>';
+          const selector = document.getElementById('gemSetSelector');
+          for (const option of currentBuild.skillSets) selector.add(new Option(option.title, String(option.index)));
+          selector.addEventListener('change', () => {
+            selectedIndex = Number(selector.value);
+            ipcRenderer.send('gems-set-selected', selectedIndex);
+            renderGems();
+          });
         }
-        
-        html += \`
-            </div>
-          </div>
-        \`;
+        const container = document.createElement('div');
+        container.className = 'gem-groups-container';
+        content.append(container);
       }
-      
-      // Close gem groups container
-      html += '</div>';
-      
-      content.innerHTML = html;
-      
-      // Resolve all gem images asynchronously - same as task list
-      const gemImages = content.querySelectorAll('img[data-gem-img]');
-      gemImages.forEach(img => {
-        const localPath = img.getAttribute('data-gem-img');
-        const oldName = img.getAttribute('data-gem-oldname');
-        const isSupport = img.getAttribute('data-gem-support') === 'true';
-        if (localPath) {
-          resolveGemImage(img, localPath, oldName, isSupport);
-        }
-      });
-      
-      // Setup acquisition tooltip handlers
-      setupGemInfoButtons();
-    } catch (err) {
-      console.error('[GemsWindow] renderGems error:', err);
-      const content = document.getElementById('content');
-      if (content) {
-        content.innerHTML = '<div class="no-build"><div class="no-build-icon">💎</div><div class="no-build-text">Could not display gems</div><div class="no-build-text" style="font-size: 12px; opacity: 0.7;">Try re-importing your build or restarting XileHUD</div></div>';
-      }
+      if (set) document.getElementById('gemSetSelector').value = String(index);
+      const groups = set?.groups || currentBuild.groups;
+      const container = content.querySelector('.gem-groups-container');
+      container.innerHTML = groups.length ? groups.map(renderGroup).join('')
+        : '<div class="no-build"><div class="no-build-icon">💎</div><div class="no-build-text">No gem setup available</div>'
+          + '<div class="no-build-text">Import a build with skill gems to see them here.</div></div>';
+      container.querySelectorAll('[data-gem-img]').forEach(loadIcon);
     }
-  }
-  
-  // Track if global listeners have been set up to avoid duplicates
-  let globalListenersSetUp = false;
-  
-  function setupGemInfoButtons() {
-    const buttons = document.querySelectorAll('.gem-info-btn');
-    console.log('[GemsWindow] Setting up acquisition modals for', buttons.length, 'gems');
 
-    buttons.forEach((button) => {
-      const lookupName = button.getAttribute('data-gem-info');
-      const displayName = button.getAttribute('data-gem-display') || lookupName || 'Unknown gem';
-      const entry = lookupName ? gemAcquisition[lookupName] : null;
-
-      if (!entryHasContent(entry)) {
-        button.style.display = 'none';
-        return;
+    document.addEventListener('click', (event) => {
+      const target = event.target;
+      if (target.id === 'gem-modal-overlay') closeGemModal();
+      const info = target.closest('[data-gem-info]');
+      if (info) openGemModal(info.dataset.gemInfo, info.dataset.gemInfo);
+      const details = target.closest('[data-gem-details]');
+      if (details) openGemInMainOverlay(details.dataset.gemDetails);
+      const wiki = target.closest('.wiki-link');
+      if (wiki) {
+        event.preventDefault();
+        require('electron').shell.openExternal(wiki.dataset.wikiUrl);
       }
-
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        openGemModal(displayName, lookupName);
-      });
     });
-    
-    // Set up global listeners only once
-    if (!globalListenersSetUp) {
-      globalListenersSetUp = true;
-      
-      // Close modal on overlay click
-      const modalOverlay = document.getElementById('gem-modal-overlay');
-      if (modalOverlay) {
-        modalOverlay.addEventListener('click', (event) => {
-          if (event.target === modalOverlay) {
-            closeGemModal();
-          }
-        });
-      }
-      
-      // Handle wiki link clicks (delegated from modal body)
-      // Use event delegation on document to handle dynamically created links
-      document.addEventListener('click', (event) => {
-        const target = event.target;
-        if (target.classList && target.classList.contains('wiki-link')) {
-          event.preventDefault();
-          const wikiUrl = target.getAttribute('data-wiki-url');
-          if (wikiUrl) {
-            require('electron').shell.openExternal(wikiUrl);
-          }
-        }
-      });
-    }
-  }
-    
-    function changeGemSet() {
-      const selector = document.getElementById('gemSetSelector');
-      if (!selector) return;
-      
-      const newIndex = parseInt(selector.value);
-      
-      // Only update if the value actually changed
-      if (newIndex === skillSetIndex) {
-        console.log('[GemsWindow] Dropdown value unchanged, not re-rendering');
-        return;
-      }
-      
-      if (!isNaN(newIndex) && newIndex >= 0 && currentBuild && newIndex < currentBuild.skillSets.length) {
-        console.log('[GemsWindow] Gem set changed from', skillSetIndex, 'to', newIndex);
-        skillSetIndex = newIndex;
-        manualSelection = true; // Mark as manual selection
-        
-        // Update only the gem content area, not the entire page
-        updateGemContent();
-      }
-    }
-    
-    function updateGemContent() {
-      // Just update the gems display without re-rendering the dropdown
-      const content = document.getElementById('content');
-      if (!content) return;
-      
-      const hasSkillSets = currentBuild && currentBuild.skillSets && currentBuild.skillSets.length > 0;
-      if (!hasSkillSets || skillSetIndex >= currentBuild.skillSets.length) return;
-      
-      const matchedSkillSet = currentBuild.skillSets[skillSetIndex];
-      const socketGroupsToShow = matchedSkillSet.socketGroups || [];
-      
-      // Find the gem groups container
-      let gemGroupsContainer = content.querySelector('.gem-groups-container');
-      if (!gemGroupsContainer) {
-        // First time - render everything
-        renderGems();
-        return;
-      }
-      
-      // Group socket groups by size (same as renderGems)
-      const sortedGroups = [...socketGroupsToShow].sort((a, b) => b.gems.length - a.gems.length);
-      
-      // Build new gem groups HTML with proper structure
-      let html = '';
-      for (const group of sortedGroups) {
-        if (!group.gems || group.gems.length === 0) continue;
-        
-        const socketCount = group.gems.length;
-        const linkLabel = overlayVersion === 'poe2'
-          ? (socketCount === 1 ? '1 Gem' : socketCount + ' Gems')
-          : (socketCount >= 2 ? socketCount + '-Link' : socketCount + ' Socket');
-        
-        html += '<div class="socket-group">';
-        html += '<div class="socket-group-header">';
-        html += '<span class="socket-count">' + linkLabel + '</span>';
-        html += '</div>';
-        html += '<div class="gems-list">';
-        
-        for (const gem of group.gems) {
-          const gemName = currentGemName(gem.nameSpec || gem.gemId || gem.name || 'Unknown Gem');
-          // Use robust support detection (same as renderGems)
-          const isSupport = computeIsSupport(gem);
-          const colorClass = getGemColor(gemName, isSupport);
-          const level = gem.level || 1;
-          const quality = gem.quality || 0;
-          const version = gem.gemVersion || gem.version || gem.metadataVersion;
-          
-          const displayName = gemName.replace('Support: ', '');
-          const isMaxrollGem = gem.buildSource === 'maxroll';
-          const acquisitionLookup = resolveAcquisitionEntry(gemName, isSupport);
-          const hasAcquisition = !isMaxrollGem && entryHasContent(acquisitionLookup.entry);
-          
-          const imagePath = getGemImagePath(gemName, isSupport, version);
-          const imageClass = overlayVersion === 'poe2' ? 'gem-image poe2' : 'gem-image';
-          
-          html += '<div class="gem-item ' + colorClass + (isSupport ? ' support' : '') + '">';
-          if (imagePath) {
-            html += '<img data-gem-img="' + imagePath + '"' + 
-                    (gem.oldName ? ' data-gem-oldname="' + escapeAttr(gem.oldName) + '"' : '') + 
-                    ' data-gem-support="' + (isSupport ? 'true' : 'false') + '"' +
-                    ' class="' + imageClass + '" style="display:none;" />';
-          }
-          
-          html += '<span class="gem-name ' + (isSupport ? 'support' : '') + '">' + displayName + '</span>';
-          html += '<div class="gem-meta">';
-          html += '<span class="gem-level">L' + level + (quality > 0 ? ' Q' + quality : '') + '</span>';
-          if (hasAcquisition) {
-            html += '<button class="gem-info-btn" data-gem-info="' + escapeAttr(acquisitionLookup.lookupName || displayName) + '" data-gem-display="' + escapeAttr(displayName) + '" title="Show acquisition info"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22ZM12 17.75C12.4142 17.75 12.75 17.4142 12.75 17V11C12.75 10.5858 12.4142 10.25 12 10.25C11.5858 10.25 11.25 10.5858 11.25 11V17C11.25 17.4142 11.5858 17.75 12 17.75ZM12 7C12.5523 7 13 7.44772 13 8C13 8.55228 12.5523 9 12 9C11.4477 9 11 8.55228 11 8C11 7.44772 11.4477 7 12 7Z" fill="#4A9EFF"></path></svg></button>';
-          }
-          html += '</div>';
-          html += '</div>';
-        }
-        
-        html += '</div>';
-        html += '</div>';
-      }
-      
-      // Update the container
-      gemGroupsContainer.innerHTML = html;
-      
-      // Resolve gem images
-      const gemImages = gemGroupsContainer.querySelectorAll('img[data-gem-img]');
-      gemImages.forEach(img => {
-        const localPath = img.getAttribute('data-gem-img');
-        const oldName = img.getAttribute('data-gem-oldname');
-        const isSupport = img.getAttribute('data-gem-support') === 'true';
-        if (localPath) {
-          resolveGemImage(img, localPath, oldName, isSupport);
-        }
-      });
-      
-      // Setup acquisition tooltips
-      setupGemInfoButtons();
-    }
-    
-    function smoothRenderGems() {
-      // Don't re-render if dropdown is currently open
-      if (dropdownOpen) {
-        console.log('[GemsWindow] Skipping render - dropdown is open');
-        return;
-      }
-      
-      const content = document.getElementById('content');
-      
-      // Fade out content first
-      content.classList.add('updating');
-      
-      // Wait for fade out, then render new content
-      setTimeout(() => {
-        renderGems();
-        // Fade content back in
-        content.classList.remove('updating');
-      }, 100);
-    }
-    
+
     function toggleMinimalMode() {
       isUltraMinimal = !isUltraMinimal;
       const body = document.body;
@@ -1981,60 +1299,40 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
     }
     
     // Listen for act changes
-    ipcRenderer.on('gems-window-act-changed', (event, newAct) => {
-      currentAct = newAct;
-      manualSelection = false; // Reset manual selection on act change
-      smoothRenderGems();
-    });
-    
-    // Listen for build updates
-    ipcRenderer.on('gems-window-build-updated', (event, newBuild) => {
-      currentBuild = newBuild;
-      manualSelection = false; // Reset manual selection on build update
-      smoothRenderGems();
-    });
-    
-    // Listen for character level updates
-    ipcRenderer.on('character-level-up', (event, data) => {
-      if (data && typeof data.level === 'number') {
-        console.log(\`[GemsWindow] Character level updated: \${data.level}\`);
-        characterLevel = data.level;
-        smoothRenderGems();
-      }
-    });
-    
-    // Initialize
-    (async () => {
-      try {
-        console.log('[GemsWindow] Initializing...');
-        await loadGemDatabase();
-        console.log('[GemsWindow] Gem database loaded');
-        await loadGemColors();
-        console.log('[GemsWindow] Gem colors loaded');
-        await loadGemAcquisition();
-        console.log('[GemsWindow] Gem acquisition loaded');
+    ipcRenderer.on('gems-window-act-changed', (_event, act) => {
+      if (act === currentAct) return;
+      currentAct = act;
+      if (autoDetectEnabled) {
+        selectedIndex = -1;
         renderGems();
-        console.log('[GemsWindow] Initial render complete');
-        
-        // Apply saved minimal mode state
-        if (isUltraMinimal) {
-          document.body.classList.add('ultra-minimal');
-          document.getElementById('minimalBtn').classList.add('active');
-        }
-      } catch (err) {
-        console.error('[GemsWindow] Initialization error:', err);
-        const content = document.getElementById('content');
-        if (content) {
-          content.innerHTML = \`
-            <div class="no-build">
-              <div class="no-build-icon">⚠️</div>
-              <div class="no-build-text">Could not load gems</div>
-              <div class="no-build-text" style="font-size: 12px; opacity: 0.7;">Try re-importing your build or restarting XileHUD</div>
-            </div>
-          \`;
-        }
       }
-    })();
+    });
+
+    ipcRenderer.on('gems-window-build-updated', (_event, build) => {
+      currentBuild = build;
+      selectedIndex = -1;
+      renderGems(true);
+    });
+
+    ipcRenderer.on('character-level-up', (_event, data) => {
+      if (typeof data?.level !== 'number' || characterLevel === data.level) return;
+      characterLevel = data.level;
+      if (autoDetectEnabled && selectedIndex === -1) renderGems();
+    });
+
+    ipcRenderer.on('gems-auto-detect', (_event, enabled) => {
+      if (autoDetectEnabled === enabled) return;
+      autoDetectEnabled = enabled;
+      selectedIndex = enabled ? -1 : displayedIndex;
+      if (!enabled && selectedIndex >= 0) ipcRenderer.send('gems-set-selected', selectedIndex);
+      renderGems();
+    });
+
+    renderGems(true);
+    if (isUltraMinimal) {
+      document.body.classList.add('ultra-minimal');
+      document.getElementById('minimalBtn').classList.add('active');
+    }
   </script>
 </body>
 </html>

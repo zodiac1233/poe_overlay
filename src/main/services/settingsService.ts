@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { FeatureConfig } from '../features/featureTypes.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
+import type { PricePreferences } from '../../shared/price.js';
 
 /**
  * Custom hotkey definition for user-defined clipboard paste actions
@@ -12,6 +13,15 @@ export interface CustomHotkey {
   command: string; // Text/regex/command to paste (e.g., "/hideout" or regex pattern)
   hotkey: string; // Hotkey string (e.g., "Ctrl+Numpad1")
   pressEnter: boolean; // Whether to press Enter after pasting
+}
+
+// One reversible guide switch per game. Builds and character details remain
+// independent of the saved route.
+export interface GuideRun {
+  currentActIndex: number;
+  progress: string[];
+  collectedRewards?: string[];
+  actTimers: Record<number, number>;
 }
 
 export interface UserSettings {
@@ -37,6 +47,7 @@ export interface UserSettings {
       opacity?: number;
       fontSize?: number;
       zoom?: number;
+      pobImportCardHidden?: boolean;
       minimalMode?: string;
       mode?: string;
       visibleSteps?: number;
@@ -47,6 +58,8 @@ export interface UserSettings {
   };
   // Game-specific leveling window state (POE1)
   levelingWindowPoe1?: {
+    previousRun?: GuideRun;
+    collectedRewards?: string[];
     enabled?: boolean;
     position?: { x: number; y: number };
     size?: { width: number; height: number };
@@ -92,6 +105,7 @@ export interface UserSettings {
       opacity?: number;
       fontSize?: number;
       zoom?: number;
+      pobImportCardHidden?: boolean;
       minimalMode?: string;
       mode?: string;
       visibleSteps?: number;
@@ -117,6 +131,8 @@ export interface UserSettings {
   };
   // Game-specific leveling window state (POE2)
   levelingWindowPoe2?: {
+    previousRun?: GuideRun;
+    collectedRewards?: string[];
     campaignVersion?: string;
     interludes?: Pick<NonNullable<UserSettings['levelingWindowPoe2']>, 'progress' | 'actTimers' | 'runHistory'>;
     enabled?: boolean;
@@ -168,6 +184,7 @@ export interface UserSettings {
       opacity?: number;
       fontSize?: number;
       zoom?: number;
+      pobImportCardHidden?: boolean;
       minimalMode?: string;
       mode?: string;
       visibleSteps?: number;
@@ -204,6 +221,8 @@ export interface UserSettings {
     key: string; // e.g., "Q", "E", "1", "F1", etc.
     useCtrl?: boolean; // when true (default), register as Ctrl/Cmd + key; when false, register as single key
   };
+  priceHotkey?: string; // Empty string explicitly disables the Price shortcut.
+  priceCheck?: Partial<Record<OverlayVersion, PricePreferences>>;
   fontSize?: number; // Font size percentage (80-150), default 100
   fontSizeInitialized?: boolean; // Flag to track if font size has been initialized on first install
   clipboardDelay?: number | null; // Additional delay before clipboard polling (ms)

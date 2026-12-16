@@ -1,0 +1,121 @@
+import { gzipSync } from 'node:zlib';
+import type { OverlayVersion } from '../../types/overlayVersion.js';
+import { priceCurrencies, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
+import { POE1_TRADE_LEAGUES } from '../../shared/poe1Leagues.js';
+import { POE2_TRADE_LEAGUES } from '../../shared/poe2Leagues.js';
+import type { PricePlan } from './item.js';
+
+export const leagueChoices = (game: OverlayVersion) => game === 'poe1' ? POE1_TRADE_LEAGUES : POE2_TRADE_LEAGUES;
+export const statuses: ListingStatus[] = ['securable', 'available', 'online', 'any'];
+type Field = Range & { option?: string | number };
+type TradeQuery = {
+  status: { option: ListingStatus };
+  name?: string | { discriminator: string; option: string };
+  type?: string | { discriminator: string; option: string };
+  stats: Array<{ type: 'and'; filters: Array<{ id: string; value?: Field }> }>;
+  filters: Record<string, { filters: Record<string, Field> }>;
+};
+export interface SearchRequest {
+  game: OverlayVersion;
+  league: string;
+  signedInMode: boolean;
+  body: { query: TradeQuery; sort: { price: 'asc' } };
+}
+
+export class SelectionError extends Error {}
+
+function readRange(min?: number, max?: number): Range {
+  for (const v of [min, max]) {
+    if (v !== undefined && (!Number.isFinite(v) || Math.abs(v) > 1e7)) throw new SelectionError('Enter a valid numeric range.');
+  }
+  if (min !== undefined && max !== undefined && min > max) throw new SelectionError('Minimum cannot exceed maximum.');
+  return { ...(min !== undefined && { min }), ...(max !== undefined && { max }) };
+}
+
+// The renderer sends local row keys. Only the main process determines the game,
+// item identity, possible trade IDs and endpoints for a specific clipboard copy.
+export function buildRequest(plan: PricePlan, selection: PriceSelection): SearchRequest {
+  const { card, targets, game, category } = plan;
+  if (selection?.revision !== card.revision) throw new SelectionError('This item has changed. Check the new filters.');
+  const { league, status, filters } = selection;
+  if (!leagueChoices(game).includes(league) || !statuses.includes(status) || !Array.isArray(filters)
+      || filters.length > card.filters.length) throw new SelectionError('Please check the selected league and filters.');
+  const query: TradeQuery = { status: { option: status }, stats: [{ type: 'and', filters: [] }], filters: {} };
+  function field(group: string, key: string, value: Field) {
+    const section = query.filters[group] ??= { filters: {} };
+    section.filters[key] = value;
+  }
+  if (card.name && /^(Unique|Relic)$/.test(card.rarity) && !card.unidentified) query.name = card.name;
+  if (card.base && (selection.exactBase || !card.canRelaxBase)) query.type = card.base;
+  else if (category) field('type_filters', 'category', { option: category });
+  else throw new SelectionError('No searchable item base.');
+  if (game === 'poe1' && card.itemClass === 'Maps' && query.type === 'Map') {
+    query.type = { discriminator: 'map', option: 'Map' };
+    if (query.name) query.name = { discriminator: 'map', option: card.name };
+    if (card.blight) field('map_filters', card.blight === 'ravaged' ? 'map_uberblighted' : 'map_blighted', { option: 'true' });
+    else {
+      field('map_filters', 'map_blighted', { option: 'false' });
+      field('map_filters', 'map_uberblighted', { option: 'false' });
+    }
+  }
+  if (/^(Rare|Magic|Normal)$/.test(card.rarity)) field('type_filters', 'rarity', { option: 'nonunique' });
+  if (card.unidentified && card.rarity === 'Unique') field('type_filters', 'rarity', { option: 'unique' });
+  if (selection.includeCorrupted === false && /^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(card.rarity)) {
+    field('misc_filters', 'corrupted', { option: 'false' });
+  }
+  if (card.unidentified) field('misc_filters', 'identified', { option: 'false' });
+  field('trade_filters', 'collapse', { option: 'true' });
+  if (selection.currency !== undefined) {
+    if (!priceCurrencies.includes(selection.currency)) throw new SelectionError('Choose a supported price currency.');
+    field('trade_filters', 'price', { option: selection.currency });
+  }
+
+  const used = new Set<string>();
+  for (const row of filters) {
+    const target = targets.get(row?.key);
+    if (!target || used.has(row.key)) throw new SelectionError('One of these filters is unavailable.');
+    used.add(row.key);
+    const { min, max } = readRange(row.min, row.max);
+    if ('property' in target) {
+      if (target.property === 'lvl' &&
+          (min !== undefined || max === undefined || !Number.isInteger(max) || max < 1 || max > 100)) {
+        throw new SelectionError('Choose a maximum required level from 1 to 100.');
+      }
+      if (min === undefined && max === undefined) throw new SelectionError('Set at least one bound on each selected property.');
+      if ((min ?? 0) < 0 || (max ?? 0) < 0) throw new SelectionError('Item properties cannot be negative.');
+      field(target.group, target.property, readRange(min, max));
+    } else {
+      let id = target.id;
+      const value: Field = target.inverted
+        ? readRange(max === undefined ? undefined : -max, min === undefined ? undefined : -min)
+        : readRange(min, max);
+      if (target.option !== undefined) {
+        if (game === 'poe2') id += '|' + target.option;
+        else value.option = target.option;
+      }
+      query.stats[0].filters.push(Object.keys(value).length ? { id, value } : { id });
+    }
+  }
+  return { game, league, signedInMode: selection.signedInMode === true, body: { query, sort: { price: 'asc' } } };
+}
+
+export const tradeOrigin = 'https://www.pathofexile.com';
+export function tradeUrls(request: SearchRequest) {
+  const { game, league, body } = request;
+  const root = game === 'poe2' ? '/trade2' : '/trade';
+  const encoded = encodeURIComponent(league);
+  // The PoE2 browser moved to a separate site. It accepts the compressed
+  // query itself (without the POST wrapper) as a shareable path segment.
+  const browser = game === 'poe2' ? 'https://pathofexile2.com/trade/search/poe2/' + encoded
+    : tradeOrigin + '/trade/search/' + encoded;
+  return {
+    search: tradeOrigin + '/api' + root + '/search/' + encoded,
+    fetch: tradeOrigin + '/api' + root + '/fetch/',
+    get open() {
+      return game === 'poe2'
+        ? browser + '/' + gzipSync(JSON.stringify(body.query)).toString('base64url')
+        : browser + '?q=' + encodeURIComponent(JSON.stringify(body));
+    },
+    results: browser + '/'
+  };
+}

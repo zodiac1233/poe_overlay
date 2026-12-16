@@ -1,0 +1,389 @@
+import type { OverlayVersion } from '../../types/overlayVersion.js';
+import type { GearEdit, ModSource, PriceFilter, PriceItem, PriceSettings } from '../../shared/price.js';
+import { gameText } from '../../shared/gameText.js';
+import { ItemParser } from '../item-parser.js';
+import type { ModifierData } from '../modifier-database.js';
+import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
+import { copiedRange, mergeTiers, tierIndex } from './tiers.js';
+import { autoPick } from './pick.js';
+import { weaponDamage } from './weapon.js';
+import { damageRolls } from './stats.js';
+import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
+
+export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'inverted' | 'option' | 'template' | 'pair'>;
+
+export function elementalResistance(label: string) {
+  const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning) Resistances?$/i);
+  return res ? Number(res[1]) * (/all/i.test(res[2]) ? 3 : / and /i.test(res[2]) ? 2 : 1) : undefined;
+}
+export interface PricePlan {
+  card: PriceItem;
+  category?: string;
+  game: OverlayVersion;
+  targets: Map<string, Target>;
+}
+
+const categories: Record<string, string> = {
+  Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Wands: 'weapon.wand',
+  Sceptres: 'weapon.sceptre', Daggers: 'weapon.dagger', 'Rune Daggers': 'weapon.runedagger',
+  Staves: 'weapon.staff', Warstaves: 'weapon.warstaff', Quarterstaves: 'weapon.warstaff', Claws: 'weapon.claw',
+  'One Hand Swords': 'weapon.onesword', 'Thrusting One Hand Swords': 'weapon.onesword',
+  'Two Hand Swords': 'weapon.twosword', 'One Hand Axes': 'weapon.oneaxe', 'Two Hand Axes': 'weapon.twoaxe',
+  'One Hand Maces': 'weapon.onemace', 'Two Hand Maces': 'weapon.twomace', 'Fishing Rods': 'weapon.rod',
+  Spears: 'weapon.spear', Flails: 'weapon.flail', Traps: 'weapon.trap', Talismans: 'weapon.talisman',
+  'Body Armours': 'armour.chest', Helmets: 'armour.helmet', Gloves: 'armour.gloves',
+  Boots: 'armour.boots', Shields: 'armour.shield', 'Tower Shields': 'armour.shield',
+  'Crest Shields': 'armour.shield', Targes: 'armour.shield', Bucklers: 'armour.buckler',
+  Foci: 'armour.focus', Quivers: 'armour.quiver', Amulets: 'accessory.amulet',
+  Rings: 'accessory.ring', Belts: 'accessory.belt', Jewels: 'jewel', 'Abyss Jewels': 'jewel.abyss',
+  'Cluster Jewels': 'jewel.cluster', 'Life Flasks': 'flask', 'Mana Flasks': 'flask',
+  'Hybrid Flasks': 'flask', 'Utility Flasks': 'flask', Charms: 'flask.charm',
+  Waystones: 'map.waystone', Maps: 'map', Tablet: 'map.tablet', Tablets: 'map.tablet', Tinctures: 'tincture',
+  'Heist Tools': 'heistequipment.heisttool', 'Heist Brooches': 'heistequipment.heistreward',
+  'Heist Cloaks': 'heistequipment.heistutility', 'Heist Gear': 'heistequipment.heistweapon',
+  'Trinkets': 'accessory.trinket', 'Blueprints': 'heistmission.blueprint', 'Contracts': 'heistmission.contract',
+  Relics: 'sanctum.relic', Idols: 'idol'
+};
+
+interface Line {
+  block: number;
+  label: string;
+  source: ModSource;
+  side?: PriceFilter['side'];
+  affix?: string;
+  tier?: number;
+  rank?: number;
+  inferred?: boolean;
+}
+
+const typeSuffix = /\s*\((implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued)\)$/i;
+function modifierLines(parts: string[][], unique: boolean, itemClass: string): Line[] {
+  const out: Line[] = [];
+  let afterLevel = false;
+  let blockId = 0;
+  for (const block of parts) {
+    if (block.some(line => /^Item Level:/i.test(line))) { afterLevel = true; continue; }
+    const advanced = block.some(line => /^\{.*Modifier/i.test(line));
+    if (!afterLevel && !advanced && !block.some(line => typeSuffix.test(line))) continue;
+    if (/^(?:Monster Level:|Chart Shape:|Foil \(|Open portals to |Unmodifiable$|Modifiable only with |Hunted by |")/i.test(block[0])) continue;
+    if (!advanced && itemClass === 'Map Fragments' && !block.some(line => typeSuffix.test(line))) continue;
+    if (/^(?:Note:|Right[- ]click|Place (?:into|this item)|Can be (?:placed|used in)|Can only be equipped|Travel to|Take this item|Use Intelligence to Reveal|Give this Contract|Used automatically when|Stack Size:|Requirements:|Requires:|Sockets:|This item|Unidentified|\w+ Item$|(?:Twice )?Corrupted$|Mirrored$|Sanctified$|Split$|Synthesised$|[A-Za-z -]+ Influence$)/i.test(block[0])) continue;
+    // A separate block of unique flavour text is not a collection of stats.
+    if (!advanced && unique && !block.some(line => typeSuffix.test(line) || /[\d%]/.test(line))) continue;
+    let info: Omit<Line, 'label'> = { source: 'explicit', block: ++blockId };
+    let reminder = false;
+    for (const line of block) {
+      if (/^\{/.test(line)) {
+        const kind = line.split(/\bModifier\b/i, 1)[0].match(/\b(implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued)\b/i)?.[1];
+        const side = line.match(/\b(prefix|suffix)\b/i)?.[1].toLowerCase();
+        info = {
+          block: ++blockId,
+          source: (kind?.toLowerCase() as ModSource) || 'explicit',
+          side: side === 'prefix' ? 'Prefix' : side === 'suffix' ? 'Suffix' : undefined,
+          affix: line.match(/["“]([^"”]+)["”]/)?.[1],
+          rank: Number(line.match(/\bRank:\s*(\d+)/i)?.[1]) || undefined,
+          tier: Number(line.match(/\bTier:\s*(\d+)/i)?.[1]) || undefined
+        };
+        reminder = false;
+        continue;
+      }
+      if (reminder || /^\([^\d+-]/.test(line)) { reminder = !line.endsWith(')'); continue; }
+      if (/^(?:Corrupted|Twice Corrupted|Mirrored|Split|Fractured Item|Unidentified|Forged by the Passion of Aldur|Note:.*|Grants Skill:.*|Monster Level: \d+)$/i.test(line)) continue;
+      // On tablets the remaining uses are part of a searchable two-line implicit.
+      if (!/^Tablets?$/.test(itemClass) && /^\d+ uses? remaining$/i.test(line)) continue;
+      const suffix = line.match(typeSuffix)?.[1];
+      if (itemClass === 'Expedition Logbooks' && !suffix && !advanced && block.some(l => typeSuffix.test(l))) continue;
+      out.push({ ...info, source: (suffix?.toLowerCase() as ModSource) || info.source,
+        label: line.replace(typeSuffix, '') });
+    }
+  }
+  return out;
+}
+
+// Prefer the tier printed by the game. A named affix can be resolved when
+// all matching tiers in this item's own category agree. Never assume T1.
+function recoverTiers(lines: Line[], sections: ModifierData[]) {
+  for (const line of lines) {
+    if (line.tier || line.rank || !line.affix || !line.side) continue;
+    const candidates = new Set<number>();
+    for (const section of sections) {
+      if (line.side.toLowerCase() !== section.side?.toLowerCase()) continue;
+      for (const mod of section.mods) {
+        const tiers = mod.tiers ?? [];
+        tiers.forEach((t, i) => {
+          if (t.tier_name?.toLowerCase() !== line.affix!.toLowerCase()) return;
+          const words = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+          if (words(t.text_plain).includes(words(line.label))) candidates.add(tiers.length - i);
+        });
+      }
+    }
+    if (candidates.size === 1) {
+      line.tier = candidates.values().next().value;
+      line.inferred = true;
+    }
+  }
+}
+
+function stripBasePrefix(base: string) {
+  return base.replace(/^(?:Superior|Synthesised|Vestigial|Foulborn|Blighted|Blight-ravaged)\s+/i, '').trim();
+}
+
+type ReadTiers = (category: string) => Promise<ModifierData[]>;
+
+export async function planPriceCheck(text: string, game: OverlayVersion, revision: number, readTiers?: ReadTiers,
+    prefs?: PriceSettings, edit?: GearEdit): Promise<PricePlan> {
+  if (typeof text !== 'string' || text.length > 32768 || text.includes('\0')) throw Error('Paste one copied item.');
+  const raw = text.trim().replace(/\r/g, '').replace(/^You cannot use this item\. Its stats will be ignored\.?\s*\n-{8,}\n?/i, '');
+  const parts = raw.split(/^[-]{8,}\s*$/m).map(p => p.trim().split('\n').map(l => gameText(l.trim())).filter(Boolean)).filter(p => p.length);
+  const header = parts.shift();
+  if (!header || header.length > 5 || !parts.length || !/^Item Class: .+/.test(header[0]) ||
+      !/^Rarity: (?:Normal|Magic|Rare|Unique|Currency|Gem|Divination Card|Relic)$/i.test(header[1]) ||
+      !header[2] || header.some(l => l.length > 150) || (raw.match(/^Item Class:/gm)?.length ?? 0) !== 1) {
+    throw Error('Copy one item in English with Ctrl+Alt+C or Ctrl+C, then paste it here.');
+  }
+  const parsed = await new ItemParser(game).parse(raw);
+  const { rarity } = parsed;
+  let { itemClass } = parsed;
+  const unique = /^(?:Unique|Relic)$/i.test(rarity);
+  const gem = rarity === 'Gem';
+  const gear = /^(Normal|Rare|Magic|Unique|Relic)$/i.test(rarity);
+  const catalog = priceCatalog(game);
+  const unidentified = /^Unidentified(?: \(Tier \d+\))?$/mi.test(raw);
+  const displayed = header[3] || header[2];
+  const name = header[3] ? header[2] : '';
+  const tieredMap = itemClass === 'Maps' || itemClass === 'Waystones';
+  const uncut = displayed.match(/^(Uncut (?:Skill|Spirit|Support) Gem) \(Level (\d+)\)$/i);
+  const typed = tieredMap ? displayed.replace(/\s+\(Tier \d+\)/, '') : displayed;
+  let base = uncut ? uncut[1] : rarity === 'Magic' && !header[3] && !unidentified
+    ? catalog.baseFor(itemClass, typed) : gear || gem ? stripBasePrefix(typed) : typed;
+  // Older copies sometimes disagree about handedness. Only override a
+  // failed class lookup when both the weapon header and catalog agree.
+  if (!base && /^(One|Two) Hand (Axes|Maces|Swords)$/.test(itemClass)) {
+    const weaponClass = parts[0][0].match(/^(One|Two) Handed (Axe|Mace|Sword)$/);
+    if (weaponClass && itemClass.endsWith(weaponClass[2] + 's')) {
+      const candidate = weaponClass[1] + ' Hand ' + weaponClass[2] + 's';
+      base = catalog.baseFor(candidate, typed);
+      if (base) itemClass = candidate;
+    }
+  }
+  const category = game === 'poe1' && itemClass === 'Charms' ? 'azmeri.charm' :
+    Object.hasOwn(categories, itemClass) ? categories[itemClass] : undefined;
+  if (!base && !category) throw Error('Could not identify the base. Try copying with Ctrl+Alt+C.');
+  const itemLevel = Number(raw.match(/^Item Level: (\d+)/mi)?.[1]) || undefined;
+  const card: PriceItem = {
+    revision, itemClass, name, base, rarity, itemLevel, corrupted: /^(?:Twice )?Corrupted$/mi.test(raw),
+    mirrored: /^Mirrored$/mi.test(raw), sanctified: /^Sanctified$/mi.test(raw),
+    unidentified, canRelaxBase: !!category && !unique && !!base && !tieredMap,
+    blight: itemClass !== 'Maps' ? undefined : /^Blight-ravaged /i.test(displayed) ? 'ravaged'
+      : /^Blighted /i.test(displayed) ? 'blighted' : undefined,
+    filters: []
+  };
+  const targets = new Map<string, Target>();
+  const plan = { game, card, category, targets };
+  // Uncut gems, ultimata and other items can also have Currency rarity.
+  // Keep their item-specific filters and only quote stackable currency.
+  if (rarity === 'Currency' && /^(?:Stackable )?Currency$/i.test(itemClass)) {
+    const count = /^Stack Size:\s*([\d,]+)\s*(?:\/|$)/mi.exec(raw)?.[1];
+    const size = Number(count?.replace(/,/g, ''));
+    card.stackSize = Number.isSafeInteger(size) && size > 0 ? size : 1;
+    return plan;
+  }
+  const poe2 = game === 'poe2';
+  const levelBlock = parts.findIndex(p => p.some(l => /^Item Level:/.test(l)));
+  const headerText = parts.slice(0, levelBlock < 0 ? parts.length : levelBlock + 1).flat().join('\n');
+  const definitions = new Map<string, { label: string; group: string; step: number; fixed: boolean }>();
+  const prop = (property: string, label: string, group: string, value: number | undefined, step = 1, fixed = false) => {
+    definitions.set(property, { label, group, step, fixed });
+    if (value === undefined || !Number.isFinite(value) || value <= 0) return;
+    const key = 'p-' + property;
+    const direction = property === 'map_tier' ? 0 : property === 'reload_time' || property === 'lvl' ? -1 : 1;
+    card.filters.push({ key, label, source: 'property', value, step, fixed, direction });
+    targets.set(key, { group: group + '_filters', property });
+  };
+  const read = (pattern: RegExp) => Number(headerText.match(pattern)?.[1]);
+  const armour = poe2 ? 'equipment' : 'armour';
+  const weapon = poe2 ? 'equipment' : 'weapon';
+  const general = poe2 ? 'type' : 'misc';
+  // A high item level doesn't prevent low-level characters from equipping it.
+  // Never substitute the gem's rank, the item level or the area level here.
+  const requiredLevel = parsed.requirements?.level ?? read(/^Requires Level (\d+)\b/mi);
+  if (requiredLevel < 65) prop('lvl', 'Max required level', 'req', requiredLevel, 1, true);
+  const damage = weaponDamage(headerText);
+  if (damage) {
+    prop('dps', 'Total DPS', weapon, damage.dps);
+    prop('pdps', 'Physical DPS', weapon, damage.pdps);
+    prop('edps', 'Elemental DPS', weapon, damage.edps);
+    prop('aps', 'Attacks per second', weapon, damage.aps, 0.01);
+    prop('crit', 'Critical chance %', weapon, read(/^Critical (?:Hit|Strike) Chance: ([\d.]+)/mi), 0.1);
+  }
+  prop('ar', 'Armour', armour, read(/^Armour: (\d+)/mi));
+  prop('es', 'Energy Shield', armour, read(/^Energy Shield: (\d+)/mi));
+  prop('ev', 'Evasion', armour, read(/^Evasion Rating: (\d+)/mi));
+  prop('ward', poe2 ? 'Runic Ward' : 'Ward', armour, read(/^(?:Runic )?Ward: (\d+)/mi));
+  prop('block', 'Block chance %', armour, read(/^(?:Chance to Block|Block Chance): (\d+)/mi));
+  if (poe2) {
+    prop('spirit', 'Spirit', 'equipment', read(/^Spirit: (\d+)/mi));
+    prop('reload_time', 'Reload time', 'equipment', read(/^Reload Time: ([\d.]+)/mi), 0.01);
+    prop(gem ? 'gem_sockets' : 'rune_sockets', gem ? 'Gem sockets' : 'Augment sockets',
+      gem ? 'misc' : 'equipment', gem ? parsed.sockets : headerText.match(/^Sockets:[ \t]*([SJG \t]+)$/mi)?.[1].match(/S/gi)?.length, 1, true);
+  } else if (parsed.socketsPoe1) {
+    prop('links', 'Linked sockets', 'socket', Math.max(...parsed.socketsPoe1.map(g => g.length)), 1, true);
+    prop('sockets', 'Sockets', 'socket', parsed.sockets, 1, true);
+  }
+  if (gem) prop('gem_level', 'Gem level', 'misc', read(/^Level: (\d+)/mi), 1, true);
+  if (uncut) prop('gem_level', 'Gem level', 'misc', Number(uncut[2]), 1, true);
+  if (tieredMap) {
+    prop('map_tier', poe2 ? 'Waystone tier' : 'Map tier', 'map',
+      read(/^(?:Map|Waystone) Tier: (\d+)/mi) || Number(displayed.match(/\(Tier (\d+)\)/)?.[1]), 1, true);
+    prop('map_packsize', 'Pack size %', 'map', read(/^(?:Monster )?Pack Size: \+?(\d+)%/mi));
+    prop('map_iir', 'Item rarity %', 'map', read(/^Item Rarity: \+?(\d+)%/mi));
+    if (poe2) {
+      prop('map_revives', 'Revives available', 'map', read(/^Revives Available: (\d+)/mi), 1, true);
+      prop('map_bonus', 'Waystone drop chance %', 'map', read(/^Waystone Drop Chance: \+?(\d+)%/mi));
+      prop('map_gold', 'Gold found %', 'map', read(/^Gold Found: \+?(\d+)%/mi));
+      // Older copies used different names for the same two Trade fields.
+      const current = /^Monster (Rarity|Effectiveness):/mi.test(headerText);
+      prop('map_magic_monsters', current ? 'Monster effectiveness %' : 'Magic monsters %', 'map',
+        read(current ? /^Monster Effectiveness: \+?(\d+)%/mi : /^Magic Monsters: \+?(\d+)%/mi));
+      prop('map_rare_monsters', current ? 'Monster rarity %' : 'Rare monsters %', 'map',
+        read(current ? /^Monster Rarity: \+?(\d+)%/mi : /^Rare Monsters: \+?(\d+)%/mi));
+    } else {
+      prop('map_iiq', 'Item quantity %', 'map', read(/^Item Quantity: \+?(\d+)%/mi));
+    }
+  }
+  if (/Expedition Logbook|Blueprint|Contract|Trial Coin|Ultimatum/i.test(itemClass)) {
+    prop('area_level', 'Area level', poe2 ? 'misc' : 'map', read(/^Area Level: (\d+)/mi), 1, true);
+  }
+  if (poe2 && unidentified) prop('unidentified_tier', 'Unidentified tier', 'misc',
+    Number(raw.match(/^Unidentified \(Tier (\d+)\)$/mi)?.[1]), 1, true);
+  prop('quality', 'Quality %', general, read(/^Quality(?: \(.+?\))?: \+?(\d+)/mi), 1, true);
+  prop('ilvl', 'Item level', general, itemLevel, 1, true);
+  let mods = gear && !unidentified ? modifierLines(parts, unique, itemClass) : [];
+  const rolls = damage && damageRolls(mods.filter(m => m.source !== 'rune').map(m => parseRoll(m.label).label));
+  const projection = gear && !/^Unmodifiable$/mi.test(raw) && previewEquipment(card, game, headerText, mods, prefs, edit);
+  if (projection) {
+    for (const [property, value] of Object.entries(projection.next)) {
+      const key = 'p-' + property;
+      const row = card.filters.find(f => f.key === key);
+      if (row) {
+        if (row.value === value) continue;
+        if (value <= 0) {
+          card.filters.splice(card.filters.indexOf(row), 1);
+          targets.delete(key);
+        } else {
+          row.original = row.value;
+          row.value = value;
+        }
+      } else if (value > 0 && definitions.has(property)) {
+        const { label, group, step, fixed } = definitions.get(property)!;
+        prop(property, label, group, value, step, fixed);
+        card.filters[card.filters.length - 1].original = 0;
+      }
+    }
+    if (projection.effects) {
+      mods = mods.filter(m => m.source !== 'rune');
+      const additional: Line[] = projection.effects.map((label, i) => ({ label, source: 'rune', block: -i - 1 }));
+      mods.unshift(...additional);
+    }
+  }
+  const matches = new Map<string, PriceFilter>();
+  let totalRes = 0, resLines = 0;
+  const scope = { category: category ?? (damage ? 'weapon.unknown' : undefined), itemClass, name, base, unique };
+  let index: ReturnType<typeof tierIndex> | undefined;
+  if (readTiers && gear && !unique && parsed.itemClass === itemClass && parsed.category && parsed.category !== 'unknown') {
+    try {
+      const sections = await readTiers(parsed.category);
+      recoverTiers(mods, sections);
+      index = tierIndex(sections, (text, source) => catalog.resolve(parseRoll(text), source, scope));
+      card.pickCategory = parsed.category;
+      card.pickOptions = index.options;
+    } catch { /* Copied bounds remain available without a local catalog. */ }
+  }
+  for (let i = 0; i < Math.min(mods.length, 80); i++) {
+    const { block, ...mod } = mods[i];
+    let roll = parseRoll(mod.label);
+    let match = catalog.resolve(roll, mod.source, scope);
+    for (const size of catalog.continuationSizes(roll.label)) {
+      const group = mods.slice(i, i + size);
+      if (group.length !== size || group.some(line => line.block !== block || line.source !== mod.source)) continue;
+      const combined = parseRoll(group.map(line => line.label).join('\n'));
+      const joint = catalog.resolve(combined, mod.source, scope);
+      if (!joint) continue;
+      roll = combined;
+      match = joint;
+      i += size - 1;
+      break;
+    }
+    const res = elementalResistance(roll.label);
+    if (res !== undefined) {
+      totalRes += res;
+      resLines++;
+    }
+    const key = 'm-' + card.filters.length;
+    const row: PriceFilter = { ...mod, label: roll.label, key };
+    if (poe2 && mod.source === 'rune') row.runeArt = card.gear ? runeArtForLine(roll.label, card.gear) : [];
+    if (!match) {
+      row.unavailable = 'No reliable trade match. This line is excluded from searches.';
+    } else {
+      const { id, value, bounds, inverted, option, step, direction } = match;
+      row.value = value;
+      row.direction = direction;
+      row.step = step;
+      row.bounds = bounds;
+      index?.attach(row, match, roll.label);
+      copiedRange(row, block);
+      row.fixed = /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
+      if (match.fallback) row.label += ' (any explicit)';
+      if (option == null && value != null) {
+        const existing = matches.get(id);
+        if (existing && existing.value !== undefined) {
+          existing.label += ' + ' + roll.label;
+          const prior = targets.get(existing.key);
+          const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
+          mergeTiers(existing, row, sign);
+          if (prior && 'pair' in prior && prior.pair) {
+            prior.pair = match.pair ? [prior.pair[0] + sign * match.pair[0], prior.pair[1] + sign * match.pair[1]] : undefined;
+          }
+          existing.value = Number((existing.value + sign * value).toFixed(3));
+          // Keep the component tiers visible without ascribing a single
+          // tier or roll range to the total.
+          const part = ({ tier, inferred, affix, side }: PriceFilter) => ({ tier, inferred, affix, side });
+          (existing.contributors ??= [part(existing)]).push(part(row));
+          existing.bounds = existing.tier = existing.affix = existing.side = existing.rank = existing.inferred = undefined;
+          existing.step = Math.min(existing.step ?? 1, step ?? 1);
+          continue;
+        }
+        matches.set(id, row);
+      }
+      targets.set(key, { id, inverted, option, template: match.template, pair: match.pair });
+    }
+    card.filters.push(row);
+  }
+  // Keep guaranteed projectile thresholds intact, including totals formed
+  // by two smaller contributions to the same modifier.
+  if (poe2) for (const row of matches.values()) {
+    if (row.value !== undefined && row.value >= 100 && /surpassing chance to fire an additional projectile/i.test(row.label)) {
+      row.minimumSuggested = Math.floor(row.value / 100) * 100;
+    }
+  }
+  if (totalRes > 0 && resLines > 1) {
+    const key = 'total-res';
+    const first = card.filters.findIndex(r => r.source !== 'property');
+    card.filters.splice(first, 0, { key, label: 'Total elemental resistance %', source: 'total', value: totalRes });
+    targets.set(key, { id: 'pseudo.pseudo_total_elemental_resistance', inverted: false, template: '#% Total elemental resistance' });
+  }
+  // Keep all values for projections, comparisons and manual searches.
+  // Decide visibility after projection, including newly added properties.
+  for (const row of card.filters) {
+    if (row.key === 'p-rune_sockets' || row.key === 'p-sockets') {
+      const count = row.original ?? row.value ?? 0;
+      row.hiddenSocketCount = !card.corrupted && count <= normalSockets(itemClass, poe2);
+    }
+    if (row.key === 'p-ilvl' || (row.key === 'p-quality' && (row.value ?? 0) < 21) ||
+        (row.key === 'p-pdps' && !rolls?.physical) || (row.key === 'p-edps' && !rolls?.elemental)) {
+      row.secondary = true;
+    }
+  }
+  autoPick(card);
+  return plan;
+}

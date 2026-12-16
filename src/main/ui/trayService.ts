@@ -6,6 +6,8 @@ import { trayMenuDelay } from './windowsOverlay.js';
 export interface CreateTrayParams {
   onToggleOverlay: () => void;
   onOpenModifiers: () => void;
+  onOpenPrice?: () => void;
+  priceHotkeyLabel?: string;
   onOpenHistory: () => void;
   onExportHistory?: () => void;
   onCleanupHistory?: () => void;
@@ -25,6 +27,8 @@ export function createTray(params: CreateTrayParams): Tray | null {
   const {
     onToggleOverlay,
     onOpenModifiers,
+    onOpenPrice,
+    priceHotkeyLabel,
     onOpenHistory,
     onExportHistory,
     onCleanupHistory,
@@ -138,6 +142,7 @@ export function createTray(params: CreateTrayParams): Tray | null {
     { label: `XileHUD (${currentHotkeyLabel})`, enabled: false },
     { type: 'separator' },
     { label: 'Modifiers', click: () => onOpenModifiers(), visible: showModifiers },
+    { label: 'Price Check' + (priceHotkeyLabel ? ' (' + priceHotkeyLabel + ')' : '') + '...', click: () => onOpenPrice?.(), visible: !!onOpenPrice },
     { label: 'Merchant History', click: () => onOpenHistory(), visible: showMerchantHistory },
     { label: 'Export Merchant History (CSV)', click: () => onExportHistory?.(), visible: showMerchantHistory && !!onExportHistory },
     { label: 'Clean Merchant History...', click: () => onCleanupHistory?.(), visible: showMerchantHistory && !!onCleanupHistory },

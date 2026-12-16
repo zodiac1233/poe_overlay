@@ -1,6 +1,6 @@
 import { translateStats } from './statText';
 import { POE2_ESSENCES } from '../../../shared/poe2Domains';
-import { escapeHtml, applyFilterChipChrome, type ChipChrome } from '../utils';
+import { escapeHtml, formatJoinedModText, highlightText, applyFilterChipChrome, type ChipChrome } from '../utils';
 import { buildPoe2ChipChrome, buildPoe2ExcludeChrome } from '../shared/filterChips';
 import { getDomainToggles, isBaseDomain, type OverlayGameVersion } from './versionConfig';
 export { getPrimaryToggles, getOverflowToggles } from './versionConfig';
@@ -29,14 +29,6 @@ export type ModifierData = {
   modifiers?: Array<any>;
 };
 
-// Simple helpers delegated from OverlayUtils if available
-function highlightText(s: string){ return (window as any).OverlayUtils?.highlightText?.(s) ?? s; }
-function formatJoinedModText(s: string){
-  const format = (window as any).OverlayUtils?.formatJoinedModText;
-  const formatted = format ? s.split('\n').map(line => format(line)).join('\n') : s;
-  return typeof formatted === 'string' ? formatted.replace(/\bAo E\b/g, 'AoE') : formatted;
-}
-
 type SearchToken = {
   value: string;
   strict: boolean;
@@ -47,7 +39,9 @@ type SearchIndex = {
   words: string[];
 };
 
-const modSearchCache = new WeakMap<any, SearchIndex>();
+const modSearchCache = new WeakMap<object, SearchIndex>();
+const tierSearchCache = new WeakMap<object, SearchIndex>();
+const modTagCache = new WeakMap<object, string[]>();
 
 type OverlayVersionMode = 'poe1' | 'poe2';
 let currentOverlayVersionMode: OverlayVersionMode = 'poe2';
@@ -156,6 +150,16 @@ function collectModSearchSegments(mod: any, section: any, data: any): string[] {
 }
 
 // --- Derived metadata helpers for multimods ---
+// The model is stable between filter changes. Use the same tags for counts,
+// filtering, inline labels and Homogenize, irrespective of visible tiers.
+function tagsForMod(mod: any): string[] {
+  const cached = modTagCache.get(mod);
+  if (cached) return cached;
+  const tags = Array.from(new Set<string>([...(Array.isArray(mod.tags) ? mod.tags : []), ...deriveTagsFromMod(mod)]));
+  modTagCache.set(mod, tags);
+  return tags;
+}
+
 function deriveTagsFromMod(mod: any): string[] {
   try {
     const out = new Set<string>();
@@ -405,12 +409,15 @@ function getModSearchIndex(mod: any, section: any, data: any): SearchIndex {
   return index;
 }
 
-function buildSearchIndexFromText(text: string): SearchIndex {
-  const haystack = text.toLowerCase();
-  return {
-    haystack,
-    words: haystack.split(/[^a-z0-9]+/).filter(Boolean)
-  };
+function getTierSearchIndex(tier: any): SearchIndex {
+  const cached = tierSearchCache.get(tier);
+  if (cached) return cached;
+  const text = tier.text_plain || tier.text || '';
+  const name = formatTierName(tier.tier_name);
+  const haystack = normalizeSearchText(`${text} ${name}`).toLowerCase();
+  const index = { haystack, words: haystack.split(/[^a-z0-9]+/).filter(Boolean) };
+  tierSearchCache.set(tier, index);
+  return index;
 }
 
 function evaluateSearchTokens(index: SearchIndex, tokens: SearchToken[], rawTerm: string): SearchEvaluation {
@@ -713,7 +720,7 @@ function renderTierRows(mod: any): string {
   return html;
 }
 
-function renderSection(section: any, domainId?: string){
+function renderSection(section: any, domainId: string, renderTag: (tag: string) => string) {
   const side = section.side || section.type || 'none';
   const sectionId = `section-${section.domain}-${side}`;
   const arrowId = `arrow-${sectionId}`;
@@ -780,7 +787,7 @@ function renderSection(section: any, domainId?: string){
             </div>
             <div class="mod-meta">
               ${isAggregatedCategory() && mod.category ? `<span class="tag category-tag" data-tag="${escapeHtml(mod.category)}" style="user-select:none; cursor:pointer;">${escapeHtml(formatCategoryDisplayName(mod.category).toUpperCase())}</span>` : ''}
-              ${(()=>{ const explicit = Array.isArray(mod.tags)? mod.tags: []; const derived = deriveTagsFromMod(mod); const all = Array.from(new Set([...(explicit||[]), ...derived])); return all.map((t:string)=>`<span class="tag" data-tag="${escapeHtml(t)}" style="user-select:none; cursor:pointer;">${escapeHtml(formatTagLabel(t))}</span>`).join(''); })()}
+              ${tagsForMod(mod).map(renderTag).join('')}
               ${onItem ? '<span class="mod-badge badge-my-mod" title="Modifier currently on your item">MY MOD</span>' : ''}
               <span class="spacer"></span>
               ${mod.ilvl ? `<span class="mod-badge badge-ilvl">iLvl ${mod.ilvl}</span>` : ''}
@@ -797,7 +804,7 @@ function renderSection(section: any, domainId?: string){
           <div class="total-text">Total</div>
           <div class="total-meta">
             <span class="total-summary-tag" style="background: var(--accent-blue); color: #fff;">${maxIlvl}</span>
-            <span class="total-summary-tag weight">${totalWeight}</span>
+            ${totalWeight > 0 ? `<span class="total-summary-tag weight">${totalWeight}</span>` : ''}
           </div>
         </div>
       </div>
@@ -1658,107 +1665,27 @@ export function computeWhittling(data: ModifierData): WhittlingResult | null {
 }
 // END WHITTLING FEATURE
 
-/**
- * Attach click handlers to inline tags (tags displayed on mods) to make them clickable filters.
- * When clicked, toggles the corresponding filter chip and triggers re-render.
- * Also updates inline tag styling to visually indicate active filter state.
- */
-function attachInlineTagClickHandlers(tagModes: Map<string, string>, tagRGB: (tag: string) => number[]): void {
-  try {
-    const resultsWrapper = document.getElementById('modResultsWrapper');
-    if (!resultsWrapper) return;
-
-    // Select all inline tags within mod items (excluding category tags and filter chips)
-    const inlineTags = resultsWrapper.querySelectorAll('.mod-meta .tag[data-tag]:not(.category-tag)');
-    
-    inlineTags.forEach(tagEl => {
-      const tagName = tagEl.getAttribute('data-tag') || '';
-      if (!tagName) return;
-
-      // Update styling based on filter mode
-      const mode = tagModes.get(tagName) || '';
-      updateInlineTagStyle(tagEl as HTMLElement, tagName, mode, tagRGB);
-
-      // Remove any existing listeners to prevent duplicates
-      const oldHandler = (tagEl as any).__tagClickHandler;
-      if (oldHandler) tagEl.removeEventListener('click', oldHandler);
-      const oldDown = (tagEl as any).__tagDownHandler;
-      if (oldDown) tagEl.removeEventListener('mousedown', oldDown);
-      const oldUp = (tagEl as any).__tagUpHandler;
-      if (oldUp) tagEl.removeEventListener('mouseup', oldUp);
-
-      // Prevent text selection caret on mousedown
-      const downHandler = (e: Event) => { e.preventDefault(); };
-      const upHandler = (e: Event) => { e.preventDefault(); };
-      (tagEl as any).__tagDownHandler = downHandler;
-      (tagEl as any).__tagUpHandler = upHandler;
-      tagEl.addEventListener('mousedown', downHandler);
-      tagEl.addEventListener('mouseup', upHandler);
-
-      // Create new click handler
-      const clickHandler = (e: Event) => {
-        e.stopPropagation(); // Prevent triggering tier toggle
-        e.preventDefault(); // Avoid text selection
-        toggleTagFilter(tagName);
-      };
-
-      // Store handler reference for cleanup
-      (tagEl as any).__tagClickHandler = clickHandler;
-      tagEl.addEventListener('click', clickHandler);
-    });
-  } catch (err) {
-    console.warn('[attachInlineTagClickHandlers] failed:', err);
-  }
+// Render the tag markup once per distinct tag for the current filter state.
+// Row clicks open tier details, so handle tag clicks before the row's onclick.
+function renderInlineTag(tag: string, mode: string, rgb: number[]): string {
+  const [r, g, b] = rgb;
+  const included = mode === 'include';
+  const excluded = mode === 'exclude';
+  const className = included ? 'tag active' : excluded ? 'tag exclude' : 'tag';
+  const bg = excluded ? 'rgba(200,60,60,0.85)' : `rgba(${rgb},${included ? 0.9 : 0.22})`;
+  const border = excluded ? 'rgba(180,40,40,0.8)' : `rgba(${rgb},0.6)`;
+  const bright = 0.2126 * r + 0.7152 * g + 0.0722 * b > 180;
+  const color = included ? (bright ? '#000' : '#fff') : excluded ? '#fff' : 'var(--text-primary)';
+  return `<span class="${className}" data-tag="${escapeHtml(tag)}" style="background:${bg};border-color:${border};color:${color}">${escapeHtml(formatTagLabel(tag))}</span>`;
 }
 
-/**
- * Update inline tag styling to reflect filter mode (include/exclude/none).
- */
-function updateInlineTagStyle(tagEl: HTMLElement, tagName: string, mode: string, tagRGB: (tag: string) => number[]): void {
-  const [r, g, b] = tagRGB(tagName);
-  let bg: string, border: string, color: string;
-  
-  if (mode === 'include') {
-    bg = `rgba(${r},${g},${b},0.9)`;
-    border = `rgba(${r},${g},${b},0.6)`;
-    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    color = luma > 180 ? '#000' : '#fff';
-  } else if (mode === 'exclude') {
-    bg = `rgba(200,60,60,0.85)`;
-    border = `rgba(180,40,40,0.8)`;
-    color = '#fff';
-  } else {
-    bg = `rgba(${r},${g},${b},0.22)`;
-    border = `rgba(${r},${g},${b},0.6)`;
-    color = 'var(--text-primary)';
-  }
-  
-  tagEl.style.background = bg;
-  tagEl.style.borderColor = border;
-  tagEl.style.color = color;
-  tagEl.style.cursor = 'pointer';
-  tagEl.classList.toggle('active', mode === 'include');
-  tagEl.classList.toggle('exclude', mode === 'exclude');
-}
-
-/**
- * Toggle a tag filter: finds the corresponding filter chip and simulates a click,
- * which will trigger the existing filter logic and re-render.
- */
-function toggleTagFilter(tagName: string): void {
-  try {
-    const filtersWrapper = document.getElementById('modFiltersWrapper');
-    if (!filtersWrapper) return;
-
-    // Find the filter chip with matching data-tag
-    const chip = filtersWrapper.querySelector(`.filter-tag[data-tag="${tagName}"]`) as HTMLElement;
-    if (chip) {
-      // Simulate click on the filter chip to reuse existing filter logic
-      chip.click();
-    }
-  } catch (err) {
-    console.warn('[toggleTagFilter] failed:', err);
-  }
+function handleInlineTagClick(event: MouseEvent): void {
+  if (manualSelectionMode || !(event.target instanceof Element)) return;
+  const tag = event.target.closest<HTMLElement>('.mod-meta .tag[data-tag]:not(.category-tag)')?.dataset.tag;
+  if (!tag) return;
+  event.stopPropagation();
+  event.preventDefault();
+  document.querySelector<HTMLElement>(`#modFiltersWrapper .filter-tag[data-tag="${CSS.escape(tag)}"]`)?.click();
 }
 
 export function renderFilteredContent(data: any){
@@ -1793,18 +1720,17 @@ export function renderFilteredContent(data: any){
   // Collect filter tags by mode (include/exclude)
   const includeTags: string[] = [];
   const excludeTags: string[] = [];
-  document.querySelectorAll('.filter-tag').forEach(el => {
+  const tagModes = new Map<string, string>();
+  document.querySelectorAll('#modFiltersWrapper .filter-tag').forEach(el => {
     const mode = el.getAttribute('data-filter-mode') || '';
     const tag = el.getAttribute('data-tag') || '';
+    if (tag && mode) tagModes.set(tag, mode);
     if (mode === 'include' && tag) includeTags.push(tag);
     if (mode === 'exclude' && tag) excludeTags.push(tag);
   });
   
   // Get tag filter mode (AND/OR)
-  const tagFilterMode = document.getElementById('tagFilterModeToggle')?.getAttribute('data-mode') || 'and';
-  
-  // Legacy: keep activeTags for backward compatibility
-  const activeTags = includeTags;
+  const tagFilterMode = getCurrentTagFilterMode();
 
   const canComputeWhittling = isWhittlingFeatureEnabled();
   const whittlingResult = canComputeWhittling ? computeWhittling(data as ModifierData) : null;
@@ -1972,46 +1898,24 @@ export function renderFilteredContent(data: any){
       .map((section:any) => {
         // Helper to derive tier level consistently
         const getTierLevel = (t:any) => Number(t?.tier_level ?? t?.ilvl ?? t?.level ?? t?.req_ilvl ?? t?.required_level ?? 0) || 0;
-        const filteredMods = section.mods.map((orig:any) => {
-          // Work on a shallow clone so original dataset isn't mutated across successive filters
-          const mod = { ...orig, tiers: Array.isArray(orig.tiers) ? [...orig.tiers] : undefined } as any;
-          const searchIndex = hasSearch ? getModSearchIndex(orig, section, data) : null;
-          const searchEval = hasSearch && searchIndex
-            ? evaluateSearchTokens(searchIndex, searchTokens, searchTerm)
-            : { passes: true, matchedFuzzy: 0, matchedStrict: 0 };
-          const matchesSearch = !hasSearch || searchEval.passes;
-          const expandedTags = (()=>{ const base = Array.isArray(mod.tags) ? mod.tags.slice() : []; const extra = deriveTagsFromMod(mod); return Array.from(new Set([...(base||[]), ...extra])); })();
-          
-          // Tag filtering with include/exclude and AND/OR logic
-          let matchesTags = true;
-          if (includeTags.length > 0 || excludeTags.length > 0) {
-            // Check included tags (must match based on AND/OR mode)
-            let matchesInclude = true;
-            if (includeTags.length > 0) {
-              if (tagFilterMode === 'and') {
-                // AND: all included tags must be present
-                matchesInclude = includeTags.every(t => expandedTags.includes(t));
-              } else {
-                // OR: at least one included tag must be present
-                matchesInclude = includeTags.some(t => expandedTags.includes(t));
-              }
-            }
-            
-            // Check excluded tags (none should be present)
-            const matchesExclude = excludeTags.length === 0 || !excludeTags.some(t => expandedTags.includes(t));
-            
-            matchesTags = matchesInclude && matchesExclude;
+        const filteredMods = section.mods.map((mod: any) => {
+          if (!mod || (myModsFilterActive && !mod.__isOnItem)) return null;
+          if (includeTags.length || excludeTags.length) {
+            const tags = tagsForMod(mod);
+            const hasTag = (tag: string) => tags.includes(tag);
+            if (excludeTags.some(hasTag)) return null;
+            if (includeTags.length && !(tagFilterMode === 'and' ? includeTags.every(hasTag) : includeTags.some(hasTag))) return null;
           }
-          let matchesAttribute = true;
-          if (currentAttribute && attributeMetaAvailable && !categoryHasAttribute) {
-            matchesAttribute = (
-              (mod.attributes && mod.attributes.includes(currentAttribute)) ||
-              (section.attributes && section.attributes.includes(currentAttribute))
-            );
-          }
-          // iLvl filtering logic (non-mutating; clone per mod)
+          const searchEval = hasSearch
+            ? evaluateSearchTokens(getModSearchIndex(mod, section, data), searchTokens, searchTerm)
+            : null;
+          if (searchEval && !searchEval.passes) return null;
+
+          if (currentAttribute && attributeMetaAvailable && !categoryHasAttribute &&
+              !mod.attributes?.includes(currentAttribute) && !section.attributes?.includes(currentAttribute)) return null;
+
           let matchesIlvl = true;
-          let newTiers = Array.isArray(mod.tiers) ? [...mod.tiers] : [];
+          let newTiers: any[] = Array.isArray(mod.tiers) ? mod.tiers : [];
           
           // Preserve original tier numbers before filtering
           // Calculate tier numbers based on position in FULL array (reverse order: first = highest tier)
@@ -2048,51 +1952,18 @@ export function renderFilteredContent(data: any){
             }
           }
           // Additional tier-level pruning by active search term (feature: hide subtiers that don't contain search string when parent mod matches via tag etc.)
-          const hadTiersBeforeSearch = Array.isArray(mod.tiers) && mod.tiers.length > 0;
-          if (hasSearch && newTiers.length > 0) {
-            const tierMatches = (t:any) => {
-              const raw = (t?.text_plain || t?.text || '').toString();
-              if (!raw) return false;
-              const tierIndex = buildSearchIndexFromText(raw);
-              return evaluateSearchTokens(tierIndex, searchTokens, searchTerm).passes;
-            };
-            const filteredBySearch = newTiers.filter(tierMatches);
-            // Only prune if at least one tier matches; if zero match we leave handling to overall mod filtering below
-            if (filteredBySearch.length > 0 && filteredBySearch.length < newTiers.length) {
-              newTiers = filteredBySearch;
-            } else if (filteredBySearch.length === 0) {
-              // If none of the tiers themselves match, exclude entire mod
-              return null;
-            }
+          if (!matchesIlvl) return null;
+          if (hasSearch && newTiers.length) {
+            newTiers = newTiers.filter(tier => tier && evaluateSearchTokens(getTierSearchIndex(tier), searchTokens, searchTerm).passes);
+            if (!newTiers.length) return null;
           }
-          
-          // If mod originally had tiers but search removed them all, exclude the mod
-          if (hasSearch && hadTiersBeforeSearch && newTiers.length === 0) {
-            return null;
-          }
-          
-          if (!(matchesSearch && matchesTags && matchesAttribute && matchesIlvl)) return null;
-          const copy = { ...mod } as any;
-          const onItem = Boolean(mod.__isOnItem);
-          const matchCanonical = onItem ? String(mod.__itemMatchCanonical || '') : '';
-          if (myModsFilterActive && !onItem) return null;
-          if (ilvlFilteringActive || hasSearch) copy.tiers = newTiers; // pruned tiers for ilvl or search
-          // Recompute mod weight from remaining tiers if tier weights exist
-          if (Array.isArray(copy.tiers) && copy.tiers.length>0) {
-            const tw: number[] = copy.tiers.map((t:any)=> Number(t.weight||0)).filter((v:number)=>v>0);
-            if (tw.length>0) copy.weight = tw.reduce((a:number,b:number)=>a+b,0);
-          }
-          if (hasSearch) {
-            const score = (searchEval.matchedFuzzy * 10) + searchEval.matchedStrict;
-            copy.__searchScore = score;
-          }
-          if (onItem) {
-            copy.__isOnItem = true;
-            if (matchCanonical) copy.__itemMatchCanonical = matchCanonical;
-          } else {
-            if (Object.prototype.hasOwnProperty.call(copy, '__isOnItem')) delete copy.__isOnItem;
-            if (Object.prototype.hasOwnProperty.call(copy, '__itemMatchCanonical')) delete copy.__itemMatchCanonical;
-          }
+
+          const copy = { ...mod };
+          modTagCache.set(copy, tagsForMod(mod));
+          if (ilvlFilteringActive || hasSearch) copy.tiers = newTiers;
+          const weight = newTiers.reduce((sum, tier) => sum + Math.max(0, Number(tier.weight) || 0), 0);
+          if (weight > 0) copy.weight = weight;
+          if (searchEval) copy.__searchScore = (searchEval.matchedFuzzy * 10) + searchEval.matchedStrict;
           return copy;
         }).filter(Boolean) as any[];
 
@@ -2126,26 +1997,13 @@ export function renderFilteredContent(data: any){
     groupedByDomain[d].list.push(sec);
   }
   // Build filters bar (tags + optional attribute buttons)
-  const prevActive = new Set(activeTags);
   const prevAttr = currentAttribute || '';
-  
-  // Build tag modes map for inline tag styling
-  const tagModes = new Map<string, string>();
-  document.querySelectorAll('.filter-tag').forEach(el => {
-    const tag = el.getAttribute('data-tag') || '';
-    const mode = el.getAttribute('data-filter-mode') || '';
-    if (tag) tagModes.set(tag, mode);
-  });
-  const tagCounts: Record<string, number> = {};
-  // Use domainFilteredSections instead of baseSections to count only mods in the active domain
-  (domainFilteredSections||[]).forEach((section:any)=>{
-    (section.mods||[]).forEach((m:any)=>{
-      const explicit = Array.isArray(m.tags) ? m.tags : [];
-      const derived = deriveTagsFromMod(m);
-      const all = new Set<string>([...explicit, ...derived]);
-      all.forEach((t:string)=>{ tagCounts[t] = (tagCounts[t]||0)+1; });
-    })
-  });
+  const tagCounts: Record<string, number> = Object.create(null);
+  for (const section of domainFilteredSections) {
+    for (const mod of section.mods || []) {
+      for (const tag of tagsForMod(mod)) tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    }
+  }
   const sortedTags = Object.keys(tagCounts).sort((a,b)=> a.localeCompare(b));
   // attributeMetaAvailable already computed above
   const attrButtons = attributeMetaAvailable ? ['str','dex','int'] : [];
@@ -2227,7 +2085,7 @@ export function renderFilteredContent(data: any){
     chip.classList.toggle('active', mode === 'include');
     chip.classList.toggle('exclude', mode === 'exclude');
   };
-  const filtersHtml = `
+  const filtersHtml = () => `
     <div id="filtersBar" style="display:flex; flex-direction:column; gap:0; margin:0 0 6px 0; padding:0; width:100%;">
       ${attrButtons.length? `<div style="display:flex; gap:6px; align-items:center; justify-content:center; width:100%; margin-bottom:2px;"><span style="font-size:11px; color:var(--text-secondary);">Attribute</span>${attrButtons.map(a=>`<button class="attribute-btn${prevAttr===a?' active':''}" data-attr="${a}" style="padding:2px 8px; font-size:11px; border:1px solid var(--border-color); border-radius:999px; background:${prevAttr===a?'var(--accent-blue)':'var(--bg-tertiary)'}; color:${prevAttr===a?'#fff':'var(--text-primary)'}; cursor:pointer;">${a.toUpperCase()}</button>`).join('')}</div>` : ''}<div style="background:var(--bg-secondary); border-radius:4px; padding:5px 6px; display:flex; gap:6px; width:100%; position:relative; top:-6px;">
         <div style="display:flex; flex-direction:column; align-items:center; gap:2px; flex-shrink:0;">
@@ -2239,9 +2097,9 @@ export function renderFilteredContent(data: any){
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center; align-items:flex-start; flex:1;">
           ${sortedTags.map(t=>{
-            const mode = prevActive.has(t) ? 'include' : '';
+            const mode = tagModes.get(t) || '';
             const count = tagCounts[t] || 0;
-            return `<div class="filter-tag${mode?' active':''}" data-tag="${t}" data-filter-mode="${mode}" data-count="${count}"></div>`;
+            return `<div class="filter-tag${mode?' active':''}" data-tag="${escapeHtml(t)}" data-filter-mode="${mode}" data-count="${count}"></div>`;
           }).join('')}
         </div>
         ${currentOverlayVersionMode === 'poe2' ? `<div style="display:flex; flex-direction:column; align-items:center; gap:4px; flex-shrink:0; min-width:120px;">
@@ -2279,8 +2137,8 @@ export function renderFilteredContent(data: any){
 
   if (filtersWrapper.getAttribute('data-signature') !== filterSignature) {
     filtersWrapper.setAttribute('data-signature', filterSignature);
-  filtersWrapper.innerHTML = filtersHtml;
-  filtersWrapper.querySelectorAll('.filter-tag').forEach(chip => paintFilterChip(chip as HTMLElement));
+    filtersWrapper.innerHTML = filtersHtml();
+    setTagFilterModeUI(tagFilterMode, { rememberManual: false });
     // Pull the entire filters block closer to the toolbar and keep consistent bottom spacing
     try {
       (filtersWrapper as HTMLElement).style.marginTop = '-6px';
@@ -2497,13 +2355,7 @@ export function renderFilteredContent(data: any){
               section.mods.forEach((mod: any) => {
                 if (!mod || !(mod as any).__isOnItem) return;
 
-                // Collect explicit tags
-                const explicit = Array.isArray(mod.tags) ? mod.tags : [];
-                // Collect derived tags
-                const derived = deriveTagsFromMod(mod);
-                const allTags = [...explicit, ...derived];
-
-                allTags.forEach(tag => myModTags.add(tag));
+                for (const tag of tagsForMod(mod)) myModTags.add(tag);
               });
             });
 
@@ -2664,6 +2516,7 @@ export function renderFilteredContent(data: any){
     return;
   }
 
+  resultsWrapper.addEventListener('click', handleInlineTagClick, true);
   const ensurePinDelegation = () => {
     const marker = '__pinDelegateBound';
     if ((resultsWrapper as any)[marker]) return;
@@ -2742,6 +2595,15 @@ export function renderFilteredContent(data: any){
     };
   });
 
+  const tagMarkup = new Map<string, string>();
+  const renderTag = (tag: string): string => {
+    let html = tagMarkup.get(tag);
+    if (!html) {
+      html = renderInlineTag(tag, tagModes.get(tag) || '', tagRGB(tag));
+      tagMarkup.set(tag, html);
+    }
+    return html;
+  };
   const renderDomainElement = (section: DomainVirtualSection): HTMLElement => {
     const container = document.createElement('div');
     container.className = 'domain-container';
@@ -2753,13 +2615,13 @@ export function renderFilteredContent(data: any){
     if (hasPrefix || hasSuffix) {
       container.innerHTML = `
         <div class="domain-sections open" id="${domainId}">
-          ${hasPrefix ? renderSection(descriptor.prefix, domainId) : '<div></div>'}
-          ${hasSuffix ? renderSection(descriptor.suffix, domainId) : '<div></div>'}
+          ${hasPrefix ? renderSection(descriptor.prefix, domainId, renderTag) : '<div></div>'}
+          ${hasSuffix ? renderSection(descriptor.suffix, domainId, renderTag) : '<div></div>'}
         </div>`;
     } else {
       container.innerHTML = `
         <div class="domain-sections open" id="${domainId}">
-          ${renderSection(fallback, domainId)}
+          ${renderSection(fallback, domainId, renderTag)}
         </div>`;
     }
 
@@ -2774,7 +2636,6 @@ export function renderFilteredContent(data: any){
     resultsWrapper,
     (section) => renderDomainElement(section as DomainVirtualSection),
     () => {
-      attachInlineTagClickHandlers(tagModes, tagRGB);
       // Also finalize My Mods button state once virtual list has mounted
       try {
         const myModsBtn = document.getElementById('toggleMyMods') as HTMLButtonElement | null;

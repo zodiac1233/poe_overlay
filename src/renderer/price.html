@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data: local-image:; connect-src 'self' ws://localhost:5173; base-uri 'none'; form-action 'none'">
+  <title>XileHUD Price Check</title>
+  <link rel="stylesheet" href="./price/price.css">
+</head>
+<body>
+  <div id="item-marker" aria-hidden="true" hidden></div>
+  <template id="runeGlyph">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7Z M12 6v12m-4-8 4 3 4-3"/></svg>
+  </template>
+  <main id="panel" aria-label="Price Check" data-side="right">
+    <header>
+      <div id="identity">
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1 36 17 20 33 4 17Z M4 17h7m18 0h7M20 1v7m0 18v7"/><circle cx="20" cy="17" r="8.5"/><path d="m26 23 10 11" stroke-width="3"/></svg>
+        <div>
+          <div class="eyebrow">Price check <span id="game"></span></div>
+          <h1 id="name">Check an item</h1>
+          <div id="itemLine" hidden>
+            <select id="base" aria-label="Item base or category"></select>
+            <span id="subtitle"></span>
+            <div id="levelFilter"></div>
+          </div>
+        </div>
+      </div>
+      <div class="tools">
+        <button id="preferences" aria-label="Price check settings" title="Search timing and item defaults">
+          <svg viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>
+          <span>Settings</span>
+        </button>
+        <button id="paste" aria-label="Paste" title="Read one copied item from the clipboard (Ctrl+V)">
+          <svg viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6m-6 4h4"/></svg><span>Paste</span>
+        </button>
+        <button id="switch" class="icon" title="Move the panel to the other side" aria-label="Switch sides">
+          <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z M15 5v14m-5-10-3 3 3 3"/></svg>
+        </button>
+        <button id="close" class="icon" title="Close (Esc)" aria-label="Close price check">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg>
+        </button>
+      </div>
+    </header>
+    <div id="welcome" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 4h25v11M6 4v32h9M11 11h14M11 17h8"/><circle cx="28" cy="28" r="11"/><path d="m36 36 9 9"/></svg>
+      <h2>Paste a copied item</h2>
+      <p id="pasteHint">Hover an item in the game and press Ctrl+Alt+C for tiers, or Ctrl+C for a basic copy.</p>
+      <button id="pasteAction" class="primary">Paste item <kbd>Ctrl+V</kbd></button>
+      <p id="pasteMode" class="quiet">You choose when to send the search to Trade.</p>
+    </div>
+    <div id="workbench" hidden>
+      <div id="columns">
+        <section class="filters" aria-label="Item filters">
+          <div class="tools filterbar">
+            <h2>Filters <span id="count">0</span></h2>
+            <div class="pick-tools"><button id="pick" title="Restore suggested modifiers and their ranges">
+              <svg viewBox="0 0 24 24"><path d="M10 3 12 10 19 12 12 14 10 21 8 14 1 12 8 10ZM19 2v6m-3-3h6"/></svg>Auto-pick
+            </button>
+            <button id="pickSettings" aria-label="Auto-pick settings" title="Auto-pick settings">
+              <svg viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2 .9-2.3-1.2-2 3.5L5 9.5v5l-1.9 1.8 2 3.5 2.3-1.2 2 .9L10 22h4l.6-2.5 2-.9 2.3 1.2 2-3.5-1.9-1.8v-5l1.9-1.8-2-3.5-2.3 1.2-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.3"/></svg>
+            </button></div>
+            <button id="clear" title="Uncheck all properties and modifiers">Clear</button>
+            <select id="range" aria-label="Suggested range tolerance" title="Set tolerance for suggested values. Edited bounds stay fixed.">
+              <option value="0">0%</option>
+              <option value="5">5%</option>
+              <option value="10">10%</option>
+              <option value="15">15%</option>
+              <option value="20">20%</option>
+              <option value="25">25%</option>
+            </select>
+          </div>
+          <div id="equipment">
+            <div class="gear-line">
+              <button id="runes" aria-expanded="false" aria-controls="slots">
+                <span id="runeTitle"></span>
+              </button>
+              <label id="stateBox" title="Checked includes all items. Unchecked excludes corrupted items."><input type="checkbox" id="state">Include corrupted</label>
+              <label id="qualityLabel"><input type="checkbox" id="quality20">20% quality</label>
+              <button id="asCopied" title="Restore the copied sockets and quality" aria-label="As copied">↺</button>
+              <select id="status" aria-label="Listing type" title="Listing type">
+                <option value="securable">Instant buyout</option>
+                <option value="available">Buyout + online</option>
+                <option value="online">Online only</option>
+                <option value="any">Any status</option>
+              </select>
+            </div>
+            <div id="slots" class="scroll" hidden></div>
+          </div>
+          <div id="rows" class="scroll"></div>
+          <div class="tips"><span>Wheel adjusts</span><span>Shift ×10</span><span>Right-click for tiers or clear</span></div>
+        </section>
+        <section class="offers" aria-label="Trade results">
+          <div class="offer-head">
+            <div><h2>Listings</h2><span id="resultInfo"></span></div>
+            <select id="compare" title="Compare and sort this page using league exchange rates" aria-label="Price comparison">
+              <option value="">Trade order</option>
+              <option value="chaos">Chaos equiv.</option>
+              <option value="exalted">Ex equiv.</option>
+              <option value="divine">Div equiv.</option>
+            </select>
+          </div>
+          <div id="currency" class="quick" role="group" aria-label="Asking currency">
+            <button data-currency="" title="One unrestricted search across all currencies">Any</button>
+            <button data-currency="exalted" title="Search for prices in Exalted Orbs">Ex</button>
+            <button data-currency="chaos" title="Search for prices in Chaos Orbs">C</button>
+            <button data-currency="divine" title="Search for prices in Divine Orbs">Div</button>
+            <button data-currency="regal" title="Search for prices in Regal Orbs">Reg</button>
+          </div>
+          <div id="unitQuote" hidden aria-live="polite"></div>
+          <div id="results" class="scroll" aria-live="polite"></div>
+          <div class="account" id="signInRow" hidden>
+            <label title="Use your existing XileHUD login for more complex trade searches"><input type="checkbox" id="signed">Use XileHUD login</label>
+            <button id="login" title="Close this panel and open the official sign-in window">Sign in</button>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <button id="mode" title="Change when to search"></button>
+        <div id="help">Only your filters and league are sent to Trade.</div>
+        <button id="open">
+          Open on Trade
+          <svg viewBox="0 0 24 24"><path d="M10 5H4v15h15v-6M13 4h7v7m0-7L10 14"/></svg>
+        </button>
+        <button id="search" class="primary">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <span id="searchText">Search</span><kbd>Enter</kbd>
+        </button>
+      </footer>
+    </div>
+  </main>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <form id="pricePrefs">
+      <div class="dialog-head">
+        <div class="eyebrow" id="settingsGame"></div>
+        <h2 id="settingsTitle">Price check settings</h2>
+      </div>
+      <div class="dialog-body">
+        <h3>General</h3>
+        <label class="setting-field">Trade league<select id="league" aria-label="Trade league"></select></label>
+        <h3>Automatic search</h3>
+        <label><input type="checkbox" id="onOpen">Search on open and paste</label>
+        <p>Send prefilled filters to Trade as soon as an item is ready.</p>
+        <label class="setting-field">Search after edits<select id="delay"></select></label>
+        <p>Wait after the last change. Both options respect Trade cooldowns.</p>
+        <label id="loginPreference" hidden><input type="checkbox" id="useLogin">Use XileHUD login for Trade searches</label>
+        <h3>Item preview</h3>
+        <label><input type="checkbox" id="detailedMods">Show modifier details on a second line</label>
+        <label><input type="checkbox" id="defaultQuality">Preview 20% quality when possible</label>
+        <div id="runeDefaults">
+          <label class="setting-field">Martial weapons<select id="defaultWeapon"></select></label>
+          <label class="setting-field">Armour<select id="defaultArmour"></select></label>
+          <label class="setting-field">Wands and staves<select id="defaultCaster"></select></label>
+          <p>Fill free slots up to the normal limit. Keep socketed effects. Corrupted items use only their existing sockets.</p>
+        </div>
+        <div id="viewportInfo" hidden>
+          <div id="displaySize"></div>
+          <div id="overlaySize"></div>
+        </div>
+      </div>
+      <div class="dialog-footer"><button type="button" id="cancelPrefs">Cancel</button><button class="primary" type="submit" id="savePrefs">Save settings</button></div>
+    </form>
+  </dialog>
+  <aside id="tooltip" role="tooltip" hidden></aside>
+  <script type="module" src="./price/price.ts"></script>
+</body>
+</html>

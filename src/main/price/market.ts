@@ -1,0 +1,332 @@
+import type { ModSource, PriceListing, PriceResponse } from '../../shared/price.js';
+import { gameText, modText } from '../../shared/gameText.js';
+import { tradeUrls, type SearchRequest } from './query.js';
+import { weaponDamage } from './weapon.js';
+import { listingRuneArt } from './equipment.js';
+
+type Transport = (url: string, init: RequestInit, signedIn: boolean) => Promise<Response>;
+type Endpoint = 'search' | 'fetch';
+type RecordValue = Record<string, any>;
+type Cached = { result: PriceResponse; id?: string };
+const clean = (text: unknown) => typeof text === 'string' ? gameText(text.slice(0, 350)).trim() : '';
+
+function metrics(item: RecordValue, properties: Map<string, string>) {
+  const damage = weaponDamage(Array.from(properties, ([k, v]) => k + ': ' + v).join('\n'));
+  const value = (name: string, fallback = 0) => {
+    const v = item.extended?.[name];
+    return Number.isFinite(v) && v > 0 ? Math.round(v) : fallback;
+  };
+  const values: Record<string, number> = {};
+  const summary: string[] = [];
+  const number = (...names: string[]) => {
+    for (const name of names) {
+      const prop = properties.get(name);
+      if (prop) return parseFloat(prop.replace(/,/g, ''));
+    }
+    return 0;
+  };
+  const push = (key: string, n: number, unit?: string) => {
+    if (!(Number.isFinite(n) && n > 0)) return;
+    values['p-' + key] = n;
+    if (unit) summary.push(n + ' ' + unit);
+  };
+  const phys = value('pdps', damage?.pdps);
+  const ele = value('edps', damage?.edps);
+  const total = value('dps', damage?.dps || phys + ele);
+  push('dps', total, !phys && !ele || total > Math.max(phys, ele) ? 'DPS' : undefined);
+  push('pdps', phys, 'pDPS');
+  push('edps', ele, 'eDPS');
+  if (damage) push('aps', damage.aps, 'APS');
+  push('crit', number('Critical Hit Chance', 'Critical Strike Chance'));
+  push('reload_time', number('Reload Time'));
+  for (const [id, name, label] of [['es', 'Energy Shield', 'ES'], ['ar', 'Armour', 'Armour'],
+    ['ev', 'Evasion Rating', 'Evasion'], ['ward', 'Runic Ward', 'Ward']]) {
+    push(id, value(id, number(name, label)), label);
+  }
+  push('block', number('Chance to Block', 'Block Chance'));
+  push('spirit', number('Spirit'), 'Spirit');
+  push('quality', number('Quality'));
+  return { summary: summary.slice(0, 3), values };
+}
+
+// Trade uses both per-line objects and parallel metadata for older items.
+// Keep the original source even when the listing lacks a stat identifier.
+function modifierDetail(item: RecordValue, key: string, index: number, prefix: string, selected: Set<string>) {
+  const line = item[key][index];
+  const raw = clean(modText(line));
+  const text = key === 'bondedMods' ? raw.replace(/^Bonded(?:\s*:\s*|$)/i, '') : raw;
+  if (!text) return;
+  const group = key.replace(/Mods$/, '');
+  const hashes = item.extended?.hashes?.[group]?.[index];
+  const id = line?.hash ?? hashes?.[0];
+  const mods = Array.isArray(line?.mods) ? line.mods : Array.isArray(hashes?.[1])
+    ? hashes[1].slice(0, 4).map((i: number) => item.extended?.mods?.[group]?.[i]) : [];
+  const tiers = mods.slice(0, 4).map((m: RecordValue) => clean(m?.tier)).filter(Boolean);
+  const origin = prefix || ['fractured', 'crafted', 'desecrated', 'mutated'].find(name =>
+    Array.isArray(line?.flags) ? line.flags.includes(name) : line?.flags?.[name] === true);
+  const label = origin ? origin[0].toUpperCase() + origin.slice(1) + ' · ' + text : text;
+  const source = origin?.toLowerCase() ?? group;
+  return { text: label, tiers, matched: selected.has(id), statId: clean(id) || undefined,
+    source: /^(explicit|implicit|enchant|crafted|fractured|rune|desecrated|veiled|mutated|imbued)$/.test(source)
+      ? source as ModSource : undefined };
+}
+
+// Older property templates use %0. Newer versions use {0}. Keep the raw
+// name and values separate for calculating weapon and defence properties.
+function propertyParts(prop: RecordValue, separator = '  ') {
+  const key = clean(prop?.name);
+  const parts: string[] = Array.isArray(prop?.values) ? prop.values.slice(0, 10)
+    .map((v: unknown) => {
+      const part = Array.isArray(v) ? v[0] : v;
+      return Number.isFinite(part) ? String(part) : clean(part);
+    }) : [];
+  const value = parts.filter(Boolean).join(', ');
+  let text = [key, value].filter(Boolean).join(separator);
+  if (prop?.displayMode === 1) text = [value, key].filter(Boolean).join(' ');
+  if (prop?.displayMode === 3) {
+    const formatted = key.replace(/\{(\d+)\}|%(\d+)/g, (_, a, b) => parts[Number(a ?? b)] || '');
+    if (formatted !== key) text = formatted.trim();
+  }
+  return { key, value, text };
+}
+
+export function listingRow(hit: RecordValue | null, selected = new Set<string>(), game: SearchRequest['game'] = 'poe1'): PriceListing | undefined {
+  const item = hit?.item;
+  const listing = hit?.listing;
+  const price = listing?.price;
+  if (!item || hit?.gone || !price || typeof price.amount !== 'number' || !(price.amount > 0) ||
+      !Number.isFinite(price.amount) || !clean(price.currency)) return;
+  const base = clean(item.baseType) || clean(item.typeLine);
+  const title = clean(item.name) || clean(item.typeLine) || base;
+  if (!title) return;
+  const details: PriceListing['details'] = [];
+  const properties = new Map<string, string>();
+  const extra: Record<string, number> = {};
+  if (Number.isInteger(item.ilvl) && item.ilvl > 0) {
+    extra['p-ilvl'] = item.ilvl;
+    details.push('Item level ' + item.ilvl);
+  }
+  const flags = [item.corrupted && 'Corrupted', item.mirrored && 'Mirrored', item.sanctified && 'Sanctified',
+    item.identified === false && 'Unidentified', item.split && 'Split', item.fractured && 'Fractured',
+    item.synthesised && 'Synthesised'].filter(Boolean) as string[];
+  details.push(...flags);
+  const rarity = clean(item.rarity) || clean(item.frameTypeId) ||
+    ['Normal', 'Magic', 'Rare', 'Unique', 'Gem', 'Currency', 'Divination Card', 'Quest', 'Prophecy', 'Foil', 'Foil'][item.frameType];
+  let sockets: string | undefined;
+  if (Array.isArray(item.sockets)) {
+    const groups = new Map<number, number>();
+    for (const socket of item.sockets) {
+      if (Number.isInteger(socket?.group)) groups.set(socket.group, (groups.get(socket.group) ?? 0) + 1);
+    }
+    const links = Math.max(0, ...groups.values());
+    if (game === 'poe2') extra[rarity === 'Gem' ? 'p-gem_sockets' : 'p-rune_sockets'] = item.sockets.length;
+    else {
+      extra['p-sockets'] = item.sockets.length;
+      if (groups.size || !item.sockets.length) extra['p-links'] = links;
+    }
+    if (item.sockets.length) {
+      sockets = 'Sockets ' + item.sockets.length + (game === 'poe1' && links >= 2 ? ' · ' + links + ' linked' : '');
+      details.push(sockets);
+    }
+  }
+  const requirements: string[] = [];
+  if (Array.isArray(item.requirements)) {
+    for (const req of item.requirements.slice(0, 10)) {
+      const { key, value, text } = propertyParts(req, ' ');
+      if (/^Level$/i.test(key) && /^\d+$/.test(value)) extra['p-lvl'] = Number(value);
+      if (text) requirements.push(text);
+    }
+    if (requirements.length) details.push('Requires ' + requirements.join(' · '));
+  }
+  for (const group of ['properties', 'notableProperties', 'grantedSkills']) {
+    if (!Array.isArray(item[group])) continue;
+    for (const prop of item[group].slice(0, 15)) {
+      const { key, value, text } = propertyParts(prop);
+      if (key && value && group === 'properties') properties.set(key, value);
+      if (text && text !== title && text !== base && !details.includes(text)) details.push(text);
+    }
+  }
+  for (const [key, prefix] of [
+    ['enchantMods', 'Enchant'], ['implicitMods', 'Implicit'], ['runeMods', 'Rune'],
+    ['fracturedMods', 'Fractured'], ['explicitMods', ''], ['craftedMods', 'Crafted'],
+    ['desecratedMods', 'Desecrated'], ['bondedMods', 'Bonded'], ['veiledMods', 'Veiled'],
+    ['mutatedMods', 'Mutated'], ['imbuedMods', 'Imbued'], ['utilityMods', 'Utility'], ['scourgeMods', 'Scourge'], ['crucibleMods', 'Crucible']
+  ]) {
+    if (!Array.isArray(item[key])) continue;
+    const isRune = key === 'runeMods' && game === 'poe2';
+    const art = isRune && item[key].length ? listingRuneArt(base, title,
+      Array.isArray(item.sockets) ? item.sockets.length : 0,
+      Array.isArray(item.socketedItems) ? item.socketedItems.slice(0, 8).map((s: RecordValue) =>
+        [s?.name, s?.baseType, s?.typeLine].map(clean).filter(Boolean)) : [],
+      item[key].slice(0, 30).map((m: unknown) => clean(modText(m))),
+      ['implicitMods', 'explicitMods', 'enchantMods'].flatMap(group => Array.isArray(item[group])
+        ? item[group].slice(0, 30).map((m: unknown) => clean(modText(m))) : [])) : [];
+    for (let i = 0; i < Math.min(30, item[key].length); i++) {
+      const detail = modifierDetail(item, key, i, isRune ? '' : prefix, selected);
+      if (detail) details.push(isRune ? { ...detail, runeArt: art[i] ?? [] } : detail);
+    }
+  }
+  const listedAt = Date.parse(listing.indexed);
+  const stats = metrics(item, properties);
+  Object.assign(stats.values, extra);
+  return {
+    kind: 'listing', listingId: clean(hit?.id) || undefined, title, base, details, ...stats, rarity, flags, sockets, requirements,
+    price: { amount: price.amount, currency: clean(price.currency) },
+    listedAt: Number.isFinite(listedAt) ? listedAt : undefined,
+    seller: clean(listing.account?.name) || undefined,
+    stock: Number.isInteger(item.stackSize) && item.stackSize > 1 ? item.stackSize : undefined
+  };
+}
+
+class MarketError extends Error {}
+class SignInRequired extends MarketError {}
+const manual = 'Open on Trade to run this search in your browser.';
+// Search IDs may encode the entire query. Listing IDs remain short.
+const searchIdPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_+/-]{0,8191}={0,2}$/;
+const listingIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+const maxAge = 60_000;
+
+// One request from the visible panel fetches at most one page of offers.
+// Budgets survive window changes and are shared by manual and auto-search.
+export class PriceMarket {
+  private cache = new Map<string, Cached>();
+  private readyAt = { search: 0, fetch: 0 };
+  private paceAt = { search: 0, fetch: 0 };
+  private active?: AbortController;
+  constructor(private transport: Transport, private now: () => number = Date.now) {}
+
+  cancel() {
+    this.active?.abort();
+    this.active = undefined;
+  }
+
+  clearSession() {
+    this.cancel();
+    this.cache.clear();
+  }
+
+  nextSearchAt(automatic = false) {
+    return Math.max(this.readyAt.search, this.readyAt.fetch,
+      automatic ? this.paceAt.search : 0, automatic ? this.paceAt.fetch : 0);
+  }
+
+  private cached(request: SearchRequest) {
+    const record = this.cache.get(JSON.stringify(request));
+    return record && this.now() - record.result.checkedAt < maxAge ? record : undefined;
+  }
+
+  browserUrl(request: SearchRequest) {
+    const urls = tradeUrls(request);
+    const id = this.cached(request)?.id;
+    return id ? urls.results + encodeURIComponent(id) : urls.open;
+  }
+
+  private updateLimits(endpoint: Endpoint, headers: Headers, status: number) {
+    const now = this.now();
+    const retry = headers.get('retry-after');
+    if (retry || status === 429) {
+      const until = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry ?? '');
+      const gate = until > now ? until : now + 60_000;
+      this.readyAt.search = Math.max(gate, this.readyAt.search);
+      this.readyAt.fetch = Math.max(gate, this.readyAt.fetch);
+    }
+    for (const rule of (headers.get('x-rate-limit-rules') || 'ip,account').split(',')) {
+      const key = 'x-rate-limit-' + rule.trim().toLowerCase();
+      if (!/^x-rate-limit-[a-z0-9-]+$/.test(key)) continue;
+      const limits = headers.get(key)?.split(',') ?? [];
+      const states = headers.get(key + '-state')?.split(',').map(s => s.split(':').map(Number)) ?? [];
+      for (const limit of limits) {
+        const [count, window] = limit.split(':').map(Number);
+        const state = states.find(s => s[1] === window);
+        if (!state || !Number.isFinite(count) || !Number.isFinite(window) || count <= 0 || window <= 0) continue;
+        const [used, , penalty] = state;
+        if (!Number.isFinite(used) || used < 0) continue;
+        if (used >= count || penalty > 0) {
+          const delay = penalty > 0 ? penalty : window;
+          this.readyAt[endpoint] = Math.max(this.readyAt[endpoint], now + delay * 1000);
+        } else {
+          // Spread the remaining automated searches over a complete window.
+          // Respect the tightest rule across IP, account and other budgets.
+          const spacing = Math.ceil(window * 1000 / (count - used + 1));
+          this.paceAt[endpoint] = Math.max(this.paceAt[endpoint], now + spacing);
+        }
+      }
+    }
+  }
+
+  private async send(endpoint: Endpoint, url: string, request: SearchRequest, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (this.readyAt[endpoint] > this.now()) throw new MarketError('Trade is cooling down.');
+    // Keep rapid changes from becoming a burst even before headers arrive.
+    this.readyAt[endpoint] = this.now() + 1500;
+    const post = endpoint === 'search';
+    const response = await this.transport(url, {
+      signal, method: post ? 'POST' : 'GET', redirect: 'error', cache: 'no-store',
+      headers: { Accept: 'application/json', ...(post && { 'Content-Type': 'application/json' }) },
+      credentials: request.signedInMode ? 'include' : 'omit',
+      ...(post && { body: JSON.stringify(request.body) })
+    }, request.signedInMode);
+    this.updateLimits(endpoint, response.headers, response.status);
+    signal.throwIfAborted();
+    if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+      await response.body?.cancel().catch(() => {});
+      if (response.status === 429) throw new MarketError('Trade has limited searches. Wait for the cooldown.');
+      if (response.status === 400 || response.status === 422) throw new MarketError('Trade rejected these filters. Try fewer filters. ' + manual);
+      if (response.status === 401 || response.status === 403) throw new SignInRequired('Trade requires sign-in or browser verification. ' + manual);
+      throw new MarketError('Trade is unavailable in the panel. ' + manual);
+    }
+    const data = await response.json() as RecordValue;
+    signal.throwIfAborted();
+    if (data?.error || !Array.isArray(data?.result)) throw new MarketError('Unexpected trade response. ' + manual);
+    return data;
+  }
+
+  async search(request: SearchRequest, automatic = false): Promise<PriceResponse> {
+    this.cancel();
+    const previous = this.cached(request);
+    if (previous) return { ...previous.result, cached: true, readyAt: this.nextSearchAt(true) };
+    const available = this.nextSearchAt(automatic);
+    if (available > this.now()) return {
+      rows: [], total: 0, checkedAt: this.now(), inexact: false, message: 'Trade is cooling down.',
+      retryAt: available, deferred: true
+    };
+    const controller = this.active = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    const urls = tradeUrls(request);
+    try {
+      if (this.readyAt.fetch > this.now()) throw new MarketError('Trade is cooling down.');
+      const search = await this.send('search', urls.search, request, controller.signal);
+      const id = typeof search.id === 'string' && searchIdPattern.test(search.id) ? search.id : undefined;
+      const ids: string[] = search.result.slice(0, 10);
+      if (!id && (ids.length || search.total !== 0)) throw new MarketError('Unexpected search response. ' + manual);
+      if (ids.some(v => typeof v !== 'string' || !listingIdPattern.test(v))) throw new MarketError('Unexpected listing IDs. ' + manual);
+      const rows: PriceListing[] = [];
+      if (id && ids.length) {
+        const page = await this.send('fetch', urls.fetch + ids.join(',') + '?query=' + encodeURIComponent(id), request, controller.signal);
+        const selected = new Set(request.body.query.stats.flatMap(g => g.filters.map(f => f.id)));
+        for (const entry of page.result.slice(0, 10)) {
+          const row = listingRow(entry, selected, request.game);
+          if (row) rows.push(row);
+        }
+      }
+      controller.signal.throwIfAborted();
+      const total = Number.isSafeInteger(search.total) && search.total >= 0 ? search.total : ids.length;
+      const result = { rows, total, inexact: !!search.inexact, checkedAt: this.now() };
+      for (const [key, cached] of this.cache) {
+        if (this.now() - cached.result.checkedAt >= maxAge || this.cache.size >= 12) this.cache.delete(key);
+      }
+      this.cache.set(JSON.stringify(request), { id, result });
+      return { ...result, readyAt: this.nextSearchAt(true) };
+    } catch (error) {
+      const ready = this.nextSearchAt();
+      const message = error instanceof MarketError ? error.message : controller.signal.aborted
+        ? 'Search stopped. ' + manual : 'Could not connect to Trade. ' + manual;
+      return { rows: [], total: 0, checkedAt: this.now(), inexact: false, message,
+        loginRequired: error instanceof SignInRequired && request.signedInMode,
+        retryAt: ready > this.now() ? ready : undefined };
+    } finally {
+      clearTimeout(timeout);
+      if (this.active === controller) this.active = undefined;
+    }
+  }
+}

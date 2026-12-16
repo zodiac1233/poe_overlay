@@ -241,7 +241,7 @@
     "category": "Strongbox",
     "domain": "normal",
     "side": "prefix",
-    "text_plain": "Guarded by camoflaged Monsters",
+    "text_plain": "Guarded by camouflaged Monsters",
     "tier": 1,
     "ilvl": 1,
     "weight": 0,
@@ -252,7 +252,7 @@
       {
         "tier_name": "Predator's",
         "tier_level": 1,
-        "text_plain": "1 Guarded by camoflaged Monsters",
+        "text_plain": "1 Guarded by camouflaged Monsters",
         "weight": 0,
         "weight_pct": 0
       }

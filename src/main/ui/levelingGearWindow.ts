@@ -3,8 +3,9 @@ import { fitToWorkArea, rememberWindowBounds } from './windowBounds.js';
 import { registerOverlayWindow, bringToFront, updateOverlayWindowPinned } from './windowZManager.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { SettingsService } from '../services/settingsService.js';
-import type { ItemSet } from '../../shared/pob/types.js';
+import type { StoredPobBuild } from '../../shared/pob/types.js';
 import { getActiveBuild } from '../../shared/pob/buildManager.js';
+import { levelingSetSelection } from './levelingSetSelection.js';
 
 interface LevelingGearWindowOptions {
   settingsService: SettingsService;
@@ -55,13 +56,14 @@ export function openLevelingGearWindow(options: LevelingGearWindowOptions): Brow
   // Get current PoB build gear from the new builds list (pobBuilds) instead of legacy pobBuild
   const pobBuilds = (savedSettings as any).pobBuilds;
   const pobBuild = pobBuilds ? getActiveBuild(pobBuilds) : ((savedSettings as any).pobBuild || null);
-  const itemSets = pobBuild?.itemSets || [];
   
   // Use root-level persistent selection, fallback to gearWindow.selectedSetIndex for backwards compatibility
   const savedGearIndex = (savedSettings as any).selectedGearIndex ?? gearWindowSettings.selectedSetIndex ?? 0;
   const autoDetectEnabled = (savedSettings as any).uiSettings?.autoDetectLevelingSets ?? true;
   
-  const html = buildLevelingGearWindowHtml(itemSets, overlayVersion, ultraMinimal, pobBuild, savedGearIndex, hideInfo, autoDetectEnabled, pinned);
+  const html = buildLevelingGearWindowHtml(overlayVersion, ultraMinimal, pobBuild, savedGearIndex,
+    hideInfo, autoDetectEnabled, pinned, ((savedSettings as any).currentActIndex ?? 0) + 1,
+    (savedSettings as any).characterLevel || 1);
   gearWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
   rememberWindowBounds(gearWindow, bounds => {
@@ -137,9 +139,22 @@ export function openLevelingGearWindow(options: LevelingGearWindowOptions): Brow
   return gearWindow;
 }
 
-export function updateGearWindow(itemSets: ItemSet[]): void {
+function gearData(build?: StoredPobBuild | null) {
+  return {
+    name: build?.characterName || build?.ascendancyName || build?.className || 'No build loaded',
+    sets: (build?.itemSets ?? []).filter(set => set?.items && Object.values(set.items).some(item =>
+      item && (item.name || item.baseName || item.mods?.length || item.craftedMods?.length || item.implicitMods?.length)))
+  };
+}
+
+export function updateGearWindow(build: StoredPobBuild | null, currentAct: number, characterLevel: number): void {
   if (!gearWindow || gearWindow.isDestroyed()) return;
-  gearWindow.webContents.send('gear-updated', itemSets);
+  gearWindow.webContents.send('gear-updated', { ...gearData(build), currentAct, characterLevel });
+}
+
+export function setGearAutoDetect(enabled: boolean) {
+  if (!gearWindow || gearWindow.isDestroyed()) return;
+  gearWindow.webContents.send('gear-auto-detect', enabled);
 }
 
 export function isGearWindowOpen(): boolean {
@@ -162,46 +177,10 @@ export function closeGearWindow(): void {
   }
 }
 
-function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: OverlayVersion, ultraMinimal: boolean, pobBuild: any, selectedSetIndex: number, hideInfo: boolean, autoDetectEnabled: boolean, pinned: boolean = true): string {
-  const className = pobBuild?.className || 'No Build Loaded';
-  const ascendancy = pobBuild?.ascendancyName || '';
-  const characterName = pobBuild?.characterName || '';
-  // Show info banner for both PoE1 and PoE2; content differs slightly per version
-  const showInfoBanner = true;
-  const initialHideInfo = (pobBuild?.gearWindow?.hideInfo ?? undefined) as boolean | undefined; // placeholder if exists in build
-
-  // Helper: determine if an item has meaningful content
-  const itemHasContent = (item: any) => {
-    if (!item) return false;
-    const hasName = !!item.name || !!item.baseName;
-    const hasMods = (item.mods && item.mods.length) || (item.implicitMods && item.implicitMods.length) || (item.craftedMods && item.craftedMods.length);
-    return !!(hasName || hasMods);
-  };
-
-  // Filter out empty header-style sets (no gear, flasks, or jewels)
-  const filteredItemSets: ItemSet[] = (itemSets || []).filter((set) => {
-    if (!set || !set.items) return false;
-    const entries = Object.entries(set.items);
-    if (entries.length === 0) return false;
-    for (const [, item] of entries) {
-      if (itemHasContent(item)) return true;
-    }
-    return false;
-  });
-
-  // Ensure selectedSetIndex is valid for filtered list
-  const currentSetIndex = filteredItemSets.length > 0 ? Math.min(selectedSetIndex, filteredItemSets.length - 1) : 0;
-  const currentSet = filteredItemSets[currentSetIndex];
-
-  const setSelector = filteredItemSets.length > 1 ? `
-    <select id="setSelector" onchange="onSetChange(this.value)" class="set-selector">
-      ${filteredItemSets.map((set, idx) => `<option value="${idx}" ${idx === currentSetIndex ? 'selected' : ''}>${set.title}</option>`).join('')}
-    </select>
-  ` : (filteredItemSets.length === 1 ? `<div class="set-title">${filteredItemSets[0].title}</div>` : '');
-
-  // Initial render will be done by JavaScript
-  const itemSetsHtml = '<div id="gear-content"></div>';
-
+function buildLevelingGearWindowHtml(overlayVersion: OverlayVersion, ultraMinimal: boolean,
+    build: StoredPobBuild | null, selectedSetIndex: number, hideInfo: boolean, autoDetectEnabled: boolean,
+    pinned: boolean, currentAct: number, characterLevel: number): string {
+  const initial = JSON.stringify(gearData(build)).replace(/</g, '\\u003c');
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -692,7 +671,7 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
   <div class="header">
     <div class="header-title">
       <h1>⚔️ Gear</h1>
-      <div class="header-subtitle">${characterName || ascendancy || className}</div>
+      <div class="header-subtitle"></div>
     </div>
     <div class="header-controls">
       <div class="minimal-btn" onclick="toggleMinimalMode()" id="minimalBtn" title="Toggle Ultra Minimal Mode">◐</div>
@@ -702,14 +681,16 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
   </div>
   
   <div class="content" id="content">
-  ${filteredItemSets.length > 1 ? `<div class="set-selector-container">${setSelector}</div>` : ''}
-  ${showInfoBanner ? `<div class="info-banner" id="infoBanner" style="display: ${hideInfo ? 'none' : 'flex'};">
+    <div class="set-selector-container" id="gear-select-row">
+      <select id="setSelector" class="set-selector" aria-label="Gear set" onchange="onSetChange(this.value)"></select>
+    </div>
+    <div class="info-banner" id="infoBanner" style="display: ${hideInfo ? 'none' : 'flex'};">
       <div>
-        <p>Keep in mind that build creators often omit resistance and attribute mods or place them on a single item. It rarely matters which slot has them — focus on capping resistances for endgame and meeting your gear and gem requirements.</p>
-        ${overlayVersion === 'poe1' ? `<p>You can easily swap elemental resistances on gear using the Horticrafting Station.</p>` : ''}
+        <p>Builds may omit resistances and attributes or put them all on one item. Check your totals across all gear.</p>
+        ${overlayVersion === 'poe1' ? `<p>The Horticrafting Station can change the element of a resistance modifier.</p>` : ''}
       </div>
       <div class="actions"><button class="hide-btn" onclick="dismissInfo()">Hide</button></div>
-    </div>` : ''}
+    </div>
     <div id="gear-content"></div>
   </div>
   
@@ -718,117 +699,36 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
     
     let isUltraMinimal = ${ultraMinimal};
     let isPinned = ${pinned};
-    let allItemSets = ${JSON.stringify(itemSets)};
-    let currentSetIndex = ${currentSetIndex};
-    let currentAct = 1;
-    let characterLevel = 1;
+    let visibleSets = [];
+    let currentSetIndex = 0;
+    let currentAct = ${currentAct};
+    let characterLevel = ${characterLevel};
     let autoDetectEnabled = ${autoDetectEnabled};
-    
-    // Initialize pinned button state
-    if (isPinned) {
-      document.getElementById('pinBtn').classList.add('active');
+    const selector = document.getElementById('setSelector');
+
+    if (isPinned) document.getElementById('pinBtn').classList.add('active');
+
+    ${levelingSetSelection}
+
+    function loadGear(build, savedIndex) {
+      document.querySelector('.header-subtitle').textContent = build.name;
+      visibleSets = build.sets;
+      document.getElementById('gear-select-row').style.display = visibleSets.length > 1 ? '' : 'none';
+      selector.replaceChildren();
+      visibleSets.forEach((set, index) => selector.add(new Option(set.title || 'Set ' + (index + 1), String(index))));
+      const match = autoDetectEnabled ? matchingSetIndex(visibleSets, currentAct, characterLevel) : -1;
+      currentSetIndex = match >= 0 ? match : visibleSets[savedIndex] ? savedIndex : 0;
+      renderCurrentSet();
     }
-    
-    function itemHasContent(item) {
-      if (!item) return false;
-      const hasName = !!item.name || !!item.baseName;
-      const hasMods = (item.mods && item.mods.length) || (item.implicitMods && item.implicitMods.length) || (item.craftedMods && item.craftedMods.length);
-      return !!(hasName || hasMods);
+
+    function followContext() {
+      if (!autoDetectEnabled || visibleSets.length < 2) return;
+      const match = matchingSetIndex(visibleSets, currentAct, characterLevel);
+      if (match < 0 || match === currentSetIndex) return;
+      currentSetIndex = match;
+      renderCurrentSet();
     }
-    
-    function filterItemSets(sets) {
-      if (!Array.isArray(sets)) return [];
-      return sets.filter(set => {
-        if (!set || !set.items) return false;
-        const entries = Object.entries(set.items);
-        if (entries.length === 0) return false;
-        for (const [, item] of entries) {
-          if (itemHasContent(item)) return true;
-        }
-        return false;
-      });
-    }
-    
-    // Helper to parse level range from set title
-    function parseLevelRange(title) {
-      if (!title) return null;
-      
-      // Match patterns like: "1-14", "level 1-14", "1-14 level", "Level 1-14"
-      const rangeMatch = title.match(/(\\d+)\\s*[-–—]\\s*(\\d+)/);
-      if (rangeMatch) {
-        const min = parseInt(rangeMatch[1], 10);
-        const max = parseInt(rangeMatch[2], 10);
-        if (!isNaN(min) && !isNaN(max)) {
-          return { min, max };
-        }
-      }
-      
-      // Match single level like "Level 14" or "14 level"
-      const singleMatch = title.match(/(?:level|lv|lvl)?\\s*(\\d+)/i);
-      if (singleMatch) {
-        const level = parseInt(singleMatch[1], 10);
-        if (!isNaN(level)) {
-          return { min: level, max: level };
-        }
-      }
-      
-      return null;
-    }
-    
-    // Helper to detect if a set name contains act reference
-    function hasActReference(title) {
-      if (!title) return false;
-      const lower = title.toLowerCase();
-      // Match "act 1", "act1", "act 2", etc.
-      return /act\\s*\\d+/.test(lower);
-    }
-    
-    // Helper to extract act number from title
-    function extractActNumber(title) {
-      if (!title) return null;
-      const match = title.toLowerCase().match(/act\\s*(\\d+)/);
-      if (match) {
-        return parseInt(match[1], 10);
-      }
-      return null;
-    }
-    
-    // Find best matching gear set based on act (preferred) or level (fallback)
-    function findBestGearSet(gearSets, actNum, charLevel) {
-      if (!gearSets || gearSets.length === 0) return -1;
-      const nonEmptySets = filterItemSets(gearSets);
-      if (nonEmptySets.length === 0) return -1;
-      
-      console.log(\`[GearWindow] Finding best gear set for act \${actNum}, level \${charLevel}\`);
-      
-      // First, try to find by act reference
-      for (let i = 0; i < nonEmptySets.length; i++) {
-        const set = nonEmptySets[i];
-        if (hasActReference(set.title)) {
-          const setActNum = extractActNumber(set.title);
-          if (setActNum === actNum) {
-            console.log(\`[GearWindow] Matched by act: "\${set.title}" (index \${i})\`);
-            return i;
-          }
-        }
-      }
-      
-      // Fallback: match by level range
-      console.log(\`[GearWindow] No act match found, trying level-based matching for level \${charLevel}\`);
-      for (let i = 0; i < nonEmptySets.length; i++) {
-        const set = nonEmptySets[i];
-        const range = parseLevelRange(set.title);
-        if (range && charLevel >= range.min && charLevel <= range.max) {
-          console.log(\`[GearWindow] Matched by level: "\${set.title}" (range \${range.min}-\${range.max}, index \${i})\`);
-          return i;
-        }
-      }
-      
-      // No match found - don't default to 0
-      console.log(\`[GearWindow] No suitable gear set found for act \${actNum}, level \${charLevel}\`);
-      return -1;
-    }
-    
+
     function toggleMinimalMode() {
       isUltraMinimal = !isUltraMinimal;
       const body = document.body;
@@ -874,48 +774,16 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
     
     function renderCurrentSet() {
       const gearContent = document.getElementById('gear-content');
-      const visibleSets = filterItemSets(allItemSets);
-      if (!visibleSets || visibleSets.length === 0) {
-        gearContent.innerHTML = '<div class="no-gear"><div class="no-gear-icon">⚔️</div><div class="no-gear-text">No gear available</div></div>';
-        const selector = document.getElementById('setSelector');
-        if (selector) selector.innerHTML = '';
-        return;
-      }
-      if (currentSetIndex >= visibleSets.length) {
-        currentSetIndex = 0;
-      }
       const itemSet = visibleSets[currentSetIndex];
-      
-      if (!itemSet) {
-        gearContent.innerHTML = '<div class="no-gear"><div class="no-gear-icon">⚔️</div><div class="no-gear-text">No gear available</div></div>';
-        return;
-      }
-      
-      // Update selector if it exists
-      const selector = document.getElementById('setSelector');
-      if (selector) {
-        // Rebuild options based on filtered sets
-        selector.innerHTML = visibleSets.map((set, idx) => \`<option value="\${idx}" \${idx === currentSetIndex ? 'selected' : ''}>\${set.title}</option>\`).join('');
-        selector.value = currentSetIndex.toString();
-      }
-      
-      gearContent.innerHTML = renderItemSet(itemSet);
+      selector.value = String(currentSetIndex);
+      gearContent.innerHTML = itemSet ? renderItemSet(itemSet)
+        : '<div class="no-gear"><div class="no-gear-icon">⚔️</div><div class="no-gear-text">No gear in this build</div></div>';
     }
-    
-    function smoothRenderGear() {
-      const gearContent = document.getElementById('gear-content');
-      
-      // Fade out content first
-      gearContent.classList.add('updating');
-      
-      // Wait for fade out, then render new content
-      setTimeout(() => {
-        renderCurrentSet();
-        // Fade content back in
-        gearContent.classList.remove('updating');
-      }, 100);
+
+    function escapeText(text) {
+      return String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-    
+
     function renderItemSet(itemSet) {
       const gear = [];
       const flasks = [];
@@ -986,8 +854,8 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
     }
 
     function renderSlot(slotName, item) {
-      const displaySlotName = formatSlotName(slotName);
-      if (!item || !item.name) {
+      const displaySlotName = escapeText(formatSlotName(slotName));
+      if (!item || (!item.name && !item.baseName && !item.mods?.length && !item.implicitMods?.length && !item.craftedMods?.length)) {
         return \`
           <div class="gear-slot" onclick="this.classList.toggle('expanded')">
             <div class="gear-slot-header">
@@ -1001,17 +869,12 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
       }
       
       const rarity = (item.rarity || 'normal').toLowerCase();
-      const rarityClass = 'rarity-' + rarity;
+      const rarityClass = 'rarity-' + rarity.replace(/[^a-z]/g, '');
       
-      // Determine display name
-      let displayName = item.name;
-      if (rarity === 'unique') {
-        // For uniques, show the unique name (first header line) as the main title
-        displayName = item.name || item.baseName;
-      } else if (item.name === 'New Item' || !item.name) {
-        displayName = rarity.charAt(0).toUpperCase() + rarity.slice(1) + ' Item';
-      }
-      
+      const showBase = !item.name || item.name === 'New Item';
+      const displayName = (showBase ? item.baseName : item.name)
+        || rarity.charAt(0).toUpperCase() + rarity.slice(1) + ' Item';
+
       // Collect all mods (separate Implicit vs Explicit/Crafted sections)
       let modsHtml = '';
       const hasImplicit = item.implicitMods && item.implicitMods.length > 0;
@@ -1039,14 +902,8 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
       }
       
       // Build base name display
-      let baseText = item.baseName;
-      if (rarity === 'unique') {
-        // For uniques, show the base type under the title
-        baseText = item.baseName || item.name;
-      }
-      const baseHtml = baseText ? \`<div class="item-base">\${baseText}</div>\` : '';
-      
-      // Add UNIQUE tag for unique items
+      const baseHtml = item.baseName && item.baseName !== displayName
+        ? \`<div class="item-base">\${escapeText(item.baseName)}</div>\` : '';
       const uniqueTag = rarity === 'unique' ? '<span class="rarity-tag">UNIQUE</span>' : '';
       
       return \`
@@ -1054,7 +911,7 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
           <div class="gear-slot-header">
             <div class="gear-slot-header-left">
               <div class="slot-name">\${getSlotIcon(slotName)} \${displaySlotName}</div>
-              <div class="item-name \${rarityClass}">\${displayName}\${uniqueTag}</div>
+              <div class="item-name \${rarityClass}">\${escapeText(displayName)}\${uniqueTag}</div>
             </div>
             <div class="gear-slot-expand-icon">▶</div>
           </div>
@@ -1067,13 +924,10 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
     }
     
     function highlightNumbers(text) {
-      // Match numbers: optional +/-, one or more digits, optional decimal part, optional %
-      // Using lookahead/lookbehind to ensure we don't match partial words
-      return text.replace(/(^|[^a-zA-Z])([+\-]?\d+(?:\.\d+)?%?)(?=[^a-zA-Z]|$)/g, (match, prefix, number) => {
-        return \`\${prefix}<span style="color: #6ba3ff; font-weight: 600;">\${number}</span>\`;
-      });
+      return escapeText(text).replace(/(?<![a-zA-Z0-9])([+-]?\\d+(?:\\.\\d+)?%?)(?![a-zA-Z0-9])/g,
+        '<span style="color:#6ba3ff;font-weight:600;">$1</span>');
     }
-    
+
     function getSlotIcon(slotName) {
       const icons = {
         'Helmet': '<svg width="14" height="14" viewBox="0 0 51 51" fill="white"><path d="M24.77,7.03c-8.15,0.38-14.42,7.41-14.42,15.57v16.06c0,0.23,0.13,0.44,0.34,0.53l10.33,4.68c0.78,0.35,1.66-0.22,1.66-1.07v-5.75c0,0,0,0,0,0V31.9c0-0.39-0.19-0.75-0.52-0.97l-5.39-3.64l0,0c-0.87-0.52-1.43-1.5-1.34-2.61c0.13-1.46,1.46-2.52,2.93-2.52h4.36c0.65,0,1.17,0.53,1.17,1.17v6.71c0,0,0,0.61,1.61,0.61c1.61,0,1.61-0.61,1.61-0.61v-6.71c0-0.65,0.52-1.17,1.17-1.17h4.36c1.47,0,2.8,1.06,2.93,2.52c0.1,1.11-0.47,2.09-1.34,2.61l0,0l-5.39,3.64c-0.32,0.22-0.52,0.58-0.52,0.97v5.16v5.75c0,0.85,0.88,1.42,1.66,1.07l10.33-4.68c0.21-0.1,0.34-0.3,0.34-0.53V22.17C40.66,13.56,33.47,6.62,24.77,7.03z"/></svg>',
@@ -1102,49 +956,30 @@ function buildLevelingGearWindowHtml(itemSets: ItemSet[], overlayVersion: Overla
     }
     
     // Listen for gear updates
-    ipcRenderer.on('gear-updated', (event, itemSets) => {
-      allItemSets = itemSets;
-      if (currentSetIndex >= allItemSets.length) {
-        currentSetIndex = 0;
-      }
-      smoothRenderGear();
+    ipcRenderer.on('gear-updated', (_event, build) => {
+      currentAct = build.currentAct;
+      characterLevel = build.characterLevel;
+      loadGear(build, 0);
     });
-    
-    // Listen for context updates (act/level changes)
-    ipcRenderer.on('gear-context-update', (event, payload) => {
-      const { currentAct: newAct, characterLevel: newLevel } = payload;
-      currentAct = newAct || 1;
-      characterLevel = newLevel || 1;
-      
-      // Only run auto-detection if enabled
-      if (!autoDetectEnabled) {
-        console.log(\`[GearWindow] Auto-detect disabled, keeping current selection: \${currentSetIndex}\`);
-        return;
-      }
-      
-      // Run auto-detection to find best gear set
-      const visibleSets = filterItemSets(allItemSets);
-      if (visibleSets && visibleSets.length > 0) {
-        const bestIndex = findBestGearSet(allItemSets, currentAct, characterLevel);
-        if (bestIndex !== -1 && bestIndex !== currentSetIndex) {
-          console.log(\`[GearWindow] Context changed, switching from set \${currentSetIndex} to \${bestIndex}\`);
-          currentSetIndex = bestIndex;
-          const selector = document.getElementById('setSelector');
-          if (selector) selector.value = currentSetIndex;
-          ipcRenderer.send('gear-window-set-selected', currentSetIndex);
-          renderCurrentSet();
-        }
-      }
+
+    ipcRenderer.on('gear-context-update', (_event, payload) => {
+      currentAct = payload.currentAct || 1;
+      characterLevel = payload.characterLevel || 1;
+      followContext();
     });
-    
-    // Initialize
+
+    ipcRenderer.on('gear-auto-detect', (_event, enabled) => {
+      if (autoDetectEnabled === enabled) return;
+      autoDetectEnabled = enabled;
+      if (!enabled && visibleSets.length) ipcRenderer.send('gear-window-set-selected', currentSetIndex);
+      followContext();
+    });
+
     if (isUltraMinimal) {
       document.body.classList.add('ultra-minimal');
       document.getElementById('minimalBtn').classList.add('active');
     }
-    
-    // Initial render
-    renderCurrentSet();
+    loadGear(${initial}, ${selectedSetIndex});
   </script>
 </body>
 </html>

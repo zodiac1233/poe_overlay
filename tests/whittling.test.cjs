@@ -3,7 +3,22 @@ require('tsx/cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ItemParser } = require('../src/main/item-parser.ts');
+const { formatJoinedModText, highlightText } = require('../src/renderer/overlay/utils.ts');
 const { computeWhittling, buildWhittlingBadgeForTest } = require('../src/renderer/overlay/modifiers/module.ts');
+
+test('modifier text keeps signs, acronyms and normal phrases intact, splitting only joined effects', () => {
+  for (const line of ['+#% to Fire Resistance', '+# to Level of all Melee Skills', '8% increased AoE']) {
+    assert.equal(formatJoinedModText(line), line);
+  }
+  assert.equal(formatJoinedModText('150% increased Damage# to Accuracy Rating'), '150% increased Damage<br># to Accuracy Rating');
+  assert.equal(formatJoinedModText('20% increased Damage+(3-5) to Accuracy Rating'), '20% increased Damage<br>+(3-5) to Accuracy Rating');
+  assert.equal(formatJoinedModText('1% less\n<br/>+7 to Fire Resistance'), '1% less<br>+7 to Fire Resistance');
+});
+
+test('modifier highlights wrap each roll exactly once and escape the remaining text', () => {
+  assert.equal(highlightText('+#% to Life & Mana<br>-(1.5-2.5)% <test>'),
+    '<span class="mod-value">+#%</span> to Life &amp; Mana<br><span class="mod-value">-(1.5-2.5)%</span> &lt;test&gt;');
+});
 
 const ring = [
   ['prefix', 'Zaffre', '+165(165-179) to maximum Mana', 75],

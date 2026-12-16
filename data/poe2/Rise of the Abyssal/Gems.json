@@ -10740,7 +10740,7 @@
       },
       {
         "name": "Rage III",
-        "description": "Supports Melee Attacks, causing them to grant Rage on Hit. Supported Skills have signficantly higher Attack speed while the user is not at maximum Rage.",
+        "description": "Supports Melee Attacks, causing them to grant Rage on Hit. Supported Skills have significantly higher Attack speed while the user is not at maximum Rage.",
         "tags": [
           "Support",
           "Attack",

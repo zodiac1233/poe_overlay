@@ -1,6 +1,7 @@
 import { poe2ModifierCategory } from '../shared/poe2Categories.js';
 const POE1_BASETYPE_CATEGORY_OVERRIDES: Record<string, string> = {
     'bone ring': 'Bone_Ring',
+    'gloam ring': 'Bone_Ring',
     'replica bone ring': 'Bone_Ring',
     'unset ring': 'Unset_Ring',
     'burst band': 'Burst_Band',
@@ -18,11 +19,21 @@ const POE1_BASETYPE_CATEGORY_OVERRIDES: Record<string, string> = {
     'thaumetic blowtorch': 'Thaumetic_Blowtorch',
     'whisper-woven cloak': 'Whisper-woven_Cloak',
     'foliate brooch': 'Foliate_Brooch',
+    'runic helm': 'Runic_Crown',
+    'runic crest': 'Runic_Crown',
     'runic crown': 'Runic_Crown',
+    'runic greaves': 'Runic_Sabatons',
+    'runic sollerets': 'Runic_Sabatons',
     'runic sabatons': 'Runic_Sabatons',
+    'runic gloves': 'Runic_Gauntlets',
+    'runic gages': 'Runic_Gauntlets',
     'runic gauntlets': 'Runic_Gauntlets',
+    'calling wand': 'Convoking_Wand',
+    'convening wand': 'Convoking_Wand',
     'convoking wand': 'Convoking_Wand',
     'bone spirit shield': 'Bone_Spirit_Shield',
+    'ivory spirit shield': 'Bone_Spirit_Shield',
+    'fossilised spirit shield': 'Bone_Spirit_Shield',
     'iron flask': 'Iron_Flask',
     'silver flask': 'Silver_Flask',
     'ursine charm': 'Ursine_Charm',
@@ -45,6 +56,18 @@ const POE1_BASETYPE_CATEGORY_OVERRIDES: Record<string, string> = {
     'prismatic jewel': 'Prismatic_Jewel',
     "maven's invitation: the feared": 'Mavens_Invitation%3A_The_Feared'
 };
+
+// A magic item's only header line can include a prefix and an "of" suffix.
+// Use whole base names only, without scanning flavour text or stat lines.
+const poe1SpecialBases = Object.keys(POE1_BASETYPE_CATEGORY_OVERRIDES);
+function poe1SpecialCategory(base: string, magic: boolean): string | undefined {
+    const key = base.toLowerCase();
+    if (Object.hasOwn(POE1_BASETYPE_CATEGORY_OVERRIDES, key)) return POE1_BASETYPE_CATEGORY_OVERRIDES[key];
+    if (!magic) return;
+    const stem = ' ' + key.split(' of ', 1)[0];
+    const match = poe1SpecialBases.find(name => stem.endsWith(' ' + name));
+    return match && POE1_BASETYPE_CATEGORY_OVERRIDES[match];
+}
 
 export interface OrganizedModifier {
     name?: string;         // For explicit mods: "Fugitive", "of the Polar Bear"
@@ -90,6 +113,7 @@ export interface ParsedItem {
     waystoneTier?: number;
     mapTier?: number; // PoE1: Map tier
     waystoneBonuses?: Array<{ text: string; value: number | null }>;
+    sockets?: number;
     socketsPoe1?: string[][]; // PoE1: Linked socket groups [['R','G'],['B','B','R']]
     isIdentified?: boolean;
     isFoiled?: boolean;
@@ -206,6 +230,7 @@ export class ItemParser {
         // Add PoE1-specific category mappings
         if (game === 'poe1') {
             this.categoryMappings['Maps'] = 'Maps';
+            this.categoryMappings['Fishing Rods'] = 'Fishing_Rods';
         }
     }
 
@@ -215,7 +240,7 @@ export class ItemParser {
 
     async parse(itemText: string): Promise<ParsedItem> {
         // Normalize text: remove PoE1 "cannot use" warning
-        let normalizedText = itemText.replace(/You cannot use this item\. Its stats will be ignored\s*\r?\n?-{8,}\r?\n?/g, '');
+        const normalizedText = itemText.replace(/^You cannot use this item\. Its stats will be ignored\.?\s*-{8,}\r?\n?/gm, '');
         
         const lines = normalizedText.split('\n').map(line => line.trim()).filter(line => line);
         
@@ -230,8 +255,8 @@ export class ItemParser {
         const statusFlags = this.extractStatusFlags(lines, normalizedText);
         const socketData = this.extractSockets(normalizedText);
         
-    const attributeType = this.determineAttributeType(requirements, itemClass, baseType, lines);
-        let category = this.determineCategory(itemClass, attributeType, baseType, name);
+        const attributeType = this.determineAttributeType(requirements, itemClass, baseType, lines);
+        let category = this.determineCategory(itemClass, attributeType, baseType, name, rarity);
 
         // Preserve the dedicated crafting views ahead of the generic currency catalog.
         if (this.game === 'poe1' && category === 'Stackable_Currency' && name &&
@@ -239,11 +264,6 @@ export class ItemParser {
             category = 'Currency';
         }
         
-        // Only log successful parses (suppress unknown/empty spam during clipboard polling)
-        if (category && category !== 'unknown') {
-            console.log('ItemParser: parsed item', { itemClass, name, baseType, category });
-        }
-
         // Waystones: derive Low/Mid/Top virtual categories from Area Level or Tier in name
         if (category === 'Waystones') {
             // Try to parse an Area Level line if present
@@ -304,29 +324,14 @@ export class ItemParser {
     }
 
     private extractNameAndBase(lines: string[], rarity: string): { name: string; baseType: string } {
-        // Find rarity line and get the next two non-empty lines
+        // Both games terminate the name block at the first separator.
         const rarityIndex = lines.findIndex(line => line.startsWith('Rarity:'));
         if (rarityIndex === -1) return { name: '', baseType: '' };
-
-        let name = '';
-        let baseType = '';
-        
-        for (let i = rarityIndex + 1; i < lines.length; i++) {
-            const line = lines[i];
-            // In PoE2, everything after the first separator is item data.
-            if (this.game === 'poe2' && line.startsWith('--------')) break;
-            if (line && !line.startsWith('--------')) {
-                if (!name) {
-                    name = line;
-                } else if (!baseType) {
-                    baseType = line;
-                    break;
-                }
-            }
-        }
-
-        if (this.game === 'poe2' && rarity === 'Normal' && !baseType) baseType = name;
-        return { name, baseType };
+        const name = lines[rarityIndex + 1] || '';
+        if (name.startsWith('--------')) return { name: '', baseType: '' };
+        const second = lines[rarityIndex + 2];
+        const baseType = second && !second.startsWith('--------') ? second : '';
+        return { name, baseType: baseType || (rarity === 'Normal' ? name : '') };
     }
 
     private extractRequirements(lines: string[]): ParsedItem['requirements'] {
@@ -545,12 +550,12 @@ export class ItemParser {
     } {
         const normalized = lines.map(line => line.trim().toLowerCase()).filter(Boolean);
 
-        const hasCorrupted = normalized.some(line => line === 'corrupted');
+        const hasCorrupted = normalized.some(line => line === 'corrupted' || line === 'twice corrupted');
         const hasSanctified = normalized.some(line => line === 'sanctified');
         const hasFractured = normalized.some(line => line === 'fractured item');
         const hasMirrored = normalized.some(line => line === 'mirrored');
         const hasFoil = normalized.some(line => line === 'foil unique');
-        const hasUnidentified = normalized.some(line => line === 'unidentified');
+        const hasUnidentified = normalized.some(line => /^unidentified(?: \(tier \d+\))?$/.test(line));
         const hasDesecrated = normalized.some(line => line.includes('(desecrated)') || /desecrated\s+(?:prefix|suffix)/i.test(line));
         const hasVeiled = normalized.some(line => /desecrated\s+(?:prefix|suffix)/i.test(line));
 
@@ -642,7 +647,7 @@ export class ItemParser {
 
         if (this.game === 'poe1') {
             // PoE1: "Sockets: R-G B-B-R W"
-            const poe1Match = text.match(/Sockets:\s*([RGBWA\- ]+)/i);
+            const poe1Match = text.match(/^Sockets:[ \t]*([RGBWA](?:[- \t]+[RGBWA])*)[ \t]*\r?$/im);
             if (poe1Match) {
                 const raw = poe1Match[1].trim();
                 const groups = raw.split(/\s+/);
@@ -651,9 +656,9 @@ export class ItemParser {
             }
         } else {
             // PoE2: "Sockets: S S S" or "Sockets: G G G G" (gems)
-            const poe2Match = text.match(/Sockets:\s*([SJG\s]+)/i);
+            const poe2Match = text.match(/^Sockets:[ \t]*([SJG \t]+)\r?$/im);
             if (poe2Match) {
-                const chars = poe2Match[0].match(/[SJG]/g) || [];
+                const chars = poe2Match[1].match(/[SJG]/gi) || [];
                 result.sockets = chars.length;
             }
         }
@@ -926,7 +931,10 @@ export class ItemParser {
         }
 
         if (hasStr && hasDex && hasInt) {
-            if (this.game === 'poe2' && itemClass === 'Body Armours') return 'str_dex_int';
+            if (itemClass === 'Body Armours' ||
+                (this.game === 'poe2' && ['Gloves', 'Boots', 'Helmets'].includes(itemClass))) {
+                return 'str_dex_int';
+            }
             // If all three stats are present, drop the lowest requirement and normalize the pair
             const attrs = [
                 { type: 'str', value: requirements.str ?? 0 },
@@ -956,6 +964,7 @@ export class ItemParser {
         const hasArmour = lines.some(line => /^Armour:\s*\d+/i.test(line));
         const hasEvasion = lines.some(line => /^Evasion Rating:\s*\d+/i.test(line));
         const hasEnergyShield = lines.some(line => /^Energy Shield:\s*\d+/i.test(line));
+        if (hasArmour && hasEvasion && hasEnergyShield) return 'str_dex_int';
 
         if (!hasArmour && !hasEvasion && !hasEnergyShield) {
             if (/(gauntlet|greave|sabatons?|helm|towe?r shield|kite shield|buckler|tower shield)/i.test(baseType)) {
@@ -974,11 +983,15 @@ export class ItemParser {
         return null;
     }
 
-    private determineCategory(itemClass: string, attributeType: string, baseType: string, name: string): string {
+    private determineCategory(itemClass: string, attributeType: string, baseType: string, name: string, rarity: string): string {
         // Special-case early exits before unknown check
         if (this.game === 'poe2') {
-            const category = poe2ModifierCategory(itemClass, `${baseType} ${name}`.replace(/\s+/g, ' '));
+            const category = poe2ModifierCategory(itemClass, baseType || name);
             if (category) return category;
+        } else {
+            // Heist tools and idols may have a known base without a generic class pool.
+            const special = poe1SpecialCategory(baseType || name, rarity === 'Magic' && !baseType);
+            if (special) return special;
         }
         // Augments (Runes / Soul Cores / Idols / Thesis)
         if (/^Socketable$/i.test(itemClass)) {
@@ -1051,10 +1064,6 @@ export class ItemParser {
 
         if (this.game === 'poe1') {
             const bt = (baseType || name || '').toLowerCase();
-            const override = POE1_BASETYPE_CATEGORY_OVERRIDES[bt];
-            if (override) {
-                return override;
-            }
             if (bt.startsWith('blueprint')) {
                 return 'Blueprints';
             }

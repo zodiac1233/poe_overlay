@@ -8,6 +8,11 @@ const shieldClasses: Record<string, string> = {
 export function poe2ModifierCategory(itemClass: string, name: string): string | undefined {
   const category = itemClass.replace(/_/g, ' ');
   if (Object.prototype.hasOwnProperty.call(shieldClasses, category)) return shieldClasses[category];
+  // These bases have defence tags even when they display no armour,
+  // evasion, energy shield or attribute requirements.
+  if (category === 'Gloves' && /\bFists of Stone\b/i.test(name)) return 'Gloves_dex_int';
+  if (category === 'Boots' && /\bFeatherweight Boots\b/i.test(name)) return 'Boots_dex';
+  if (category === 'Body Armours' && /\bGarment(?: of |$)/i.test(name)) return 'Body_Armours_str_dex_int';
   if (category === 'Traps' || category === 'Talismans') return category;
   if (/^Augments?$/.test(category)) return 'Augments';
   if (/^Coins?$/.test(category) && /Prospero's Coin/i.test(name)) return 'Prosperos_Coin';

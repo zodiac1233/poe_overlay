@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, Rectangle } from 'electron';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 
 // Keep the bindings in the main process. The overlay must still work if a
@@ -16,6 +16,8 @@ function loadWindowApi() {
       isMinimized: user.func('int __stdcall IsIconic(uintptr_t)'),
       visible: user.func('int __stdcall IsWindowVisible(uintptr_t)'),
       className: user.func('int __stdcall GetClassNameW(uintptr_t, void *, int)'),
+      getClientRect: user.func('int __stdcall GetClientRect(uintptr_t, void *)'),
+      clientToScreen: user.func('int __stdcall ClientToScreen(uintptr_t, void *)'),
       processId: user.func('uint32_t __stdcall GetWindowThreadProcessId(uintptr_t, void *)'),
       sequence: user.func('uint32_t __stdcall GetClipboardSequenceNumber()'),
       find: user.func('uintptr_t __stdcall FindWindowW(const char16_t *, const char16_t *)'),
@@ -89,17 +91,13 @@ export function foregroundGame(): GameWindow | null | undefined {
   } catch { /* Cannot identify the active window. */ }
 }
 
-// An inactive lookup can stay visible across Alt+Tab without ever receiving
-// a blur. Remember only the two allowed handles for this opening. A third
-// window permanently cancels the return, even if the game comes back later.
-export function trackGameReturn(win: BrowserWindow, game: GameWindow): (restore: boolean) => void {
-  if (!api) return () => {};
-  const { koffi, user, foreground, visible, isMinimized, focus } = api;
-  const overlay = handle(win);
-  const { hwnd, pid } = game;
+// Windows sends these notifications only when the foreground window changes.
+// Listening requires neither a polling loop nor a hidden Electron window.
+export function watchForeground(onChange: (next: bigint) => void): (() => void) | undefined {
+  if (!api) return;
+  const { koffi, user } = api;
   const EVENT_SYSTEM_FOREGROUND = 3;
   const WINEVENT_OUTOFCONTEXT = 0;
-  let eligible = true;
   try {
     const proc = koffi.proto('__stdcall', null, 'void',
       ['uintptr_t', 'uint32_t', 'uintptr_t', 'int', 'int', 'uint32_t', 'uint32_t']);
@@ -107,35 +105,103 @@ export function trackGameReturn(win: BrowserWindow, game: GameWindow): (restore:
       ['uint32_t', 'uint32_t', 'uintptr_t', koffi.pointer(proc), 'uint32_t', 'uint32_t', 'uint32_t']);
     const remove = user.func('int __stdcall UnhookWinEvent(uintptr_t)');
     const callback = koffi.register((_hook: number, _event: number, next: number | bigint) => {
-      if (BigInt(next) !== hwnd && BigInt(next) !== overlay) eligible = false;
+      onChange(BigInt(next));
     }, koffi.pointer(proc));
     let hook = 0n;
     try {
       hook = BigInt(install(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, callback, 0, 0, WINEVENT_OUTOFCONTEXT));
-      if (!hook) return () => {};
+      if (!hook) return;
     } finally {
       if (!hook) koffi.unregister(callback);
     }
-    return restore => {
+    return () => {
       if (!hook) return;
-      try {
-        // Request focus while we still own it. Never raise a minimized game,
-        // follow a recycled handle or take focus away from another app.
-        if (restore && eligible && visible(hwnd) && !isMinimized(hwnd) &&
-            processId(hwnd) === pid && BigInt(foreground()) === overlay) {
-          focus(hwnd);
-        }
-      } catch (error) {
-        console.warn('[Overlay] Could not return focus to the game', error);
-      } finally {
-        if (remove(hook)) koffi.unregister(callback);
-        hook = 0n;
-      }
+      if (remove(hook)) koffi.unregister(callback);
+      hook = 0n;
     };
   } catch (error) {
-    console.warn('[Overlay] Game focus return unavailable', error);
-    return () => {};
+    console.warn('[Overlay] Foreground notifications unavailable', error);
   }
+}
+
+// An inactive lookup can stay visible across Alt+Tab without ever receiving
+// a blur. A third window permanently cancels the return for this opening.
+export function trackGameReturn(win: BrowserWindow, game: GameWindow): (restore: boolean) => void {
+  if (!api) return () => {};
+  const { foreground, visible, isMinimized, focus } = api;
+  const overlay = handle(win);
+  const { hwnd, pid } = game;
+  let eligible = true;
+  const stop = watchForeground(next => {
+    if (next !== hwnd && next !== overlay) eligible = false;
+  });
+  return restore => {
+    if (!stop) return;
+    try {
+      if (restore && eligible && visible(hwnd) && !isMinimized(hwnd) &&
+          processId(hwnd) === pid && BigInt(foreground()) === overlay) focus(hwnd);
+    } catch (error) {
+      console.warn('[Overlay] Could not return focus to the game', error);
+    } finally {
+      eligible = false;
+      stop();
+    }
+  };
+}
+
+// Keep both the game and our window in physical screen pixels until the
+// BrowserWindow boundary. Each monitor can have a different DPI and origin.
+function clientPixels(hwnd: bigint): Rectangle | undefined {
+  if (!api) return;
+  const rect = new Int32Array(4);
+  const origin = new Int32Array(2);
+  if (!api.getClientRect(hwnd, rect) || !api.clientToScreen(hwnd, origin) || rect[2] <= 0 || rect[3] <= 0) return;
+  return { x: origin[0], y: origin[1], width: rect[2], height: rect[3] };
+}
+
+export function gameClientRect(game: GameWindow) {
+  try {
+    if (api && processId(game.hwnd) === game.pid && !api.isMinimized(game.hwnd)) return clientPixels(game.hwnd);
+  } catch { return; }
+}
+
+// rcMonitor covers the whole display. rcWork excludes the taskbar. Reading
+// the pixel dimensions directly also avoids rounding twice at fractional DPI.
+export function monitorPixels(near: Rectangle): Rectangle | undefined {
+  if (!api) return;
+  try {
+    const fromRect = api.user.func('uintptr_t __stdcall MonitorFromRect(const void *, uint32_t)');
+    const info = api.user.func('int __stdcall GetMonitorInfoW(uintptr_t, void *)');
+    const { x, y, width, height } = near;
+    const monitor = fromRect(Int32Array.of(x, y, x + width, y + height), 2 /* MONITOR_DEFAULTTONEAREST */);
+    const data = new Int32Array(10); // MONITORINFO
+    data[0] = data.byteLength;
+    if (monitor && info(monitor, data) && data[3] > data[1] && data[4] > data[2]) {
+      return { x: data[1], y: data[2], width: data[3] - data[1], height: data[4] - data[2] };
+    }
+  } catch { return; }
+}
+
+// Windows can move a newly shown frameless window inside the work area.
+// Correct only our own HWND. Account for any non-client border and preserve
+// the current foreground window and stacking order.
+export function fitOverlayPixels(win: BrowserWindow, target: Rectangle): Rectangle | undefined {
+  if (!api || win.isDestroyed()) return;
+  try {
+    const hwnd = handle(win);
+    const actual = clientPixels(hwnd);
+    if (!actual || (actual.x === target.x && actual.y === target.y &&
+        actual.width === target.width && actual.height === target.height)) return actual;
+    const outer = new Int32Array(4);
+    const getOuter = api.user.func('int __stdcall GetWindowRect(uintptr_t, void *)');
+    if (!getOuter(hwnd, outer)) return actual;
+    const move = api.user.func('int __stdcall SetWindowPos(uintptr_t, uintptr_t, int, int, int, int, uint32_t)');
+    const SWP_NOZORDER = 0x04, SWP_NOACTIVATE = 0x10, SWP_NOSENDCHANGING = 0x400;
+    move(hwnd, 0, outer[0] + target.x - actual.x, outer[1] + target.y - actual.y,
+      outer[2] - outer[0] + target.width - actual.width, outer[3] - outer[1] + target.height - actual.height,
+      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+    return clientPixels(hwnd);
+  } catch { return; }
 }
 
 // A one-off, read-only query for the selected game's executable. Never scan

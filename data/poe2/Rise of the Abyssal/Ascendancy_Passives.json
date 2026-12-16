@@ -60,7 +60,7 @@
       "ascendancy": "Gemling Legionnaire",
       "character": "Mercenary",
       "explicitMods": [
-        "Attribute Requirements of Gems can be satisified by your highest Attribute"
+        "Attribute Requirements of Gems can be satisfied by your highest Attribute"
       ],
       "imageLocal": "ascendancy/adaptive_capability.webp"
     },
@@ -162,7 +162,7 @@
       "character": "Huntress",
       "explicitMods": [
         "<img loading=\"lazy\" src=\"https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/PrimalistStabCorpseSkillIcon.webp\" class=\"grantsSkill\"> Grants Skill: Ritual Sacrifice",
-        "Ritual Sacrifice can be used on yourself to remove 20% of maximum Life and grant a random Monster Modifier<br>A maximum of one Modifer can be granted this way"
+        "Ritual Sacrifice can be used on yourself to remove 20% of maximum Life and grant a random Monster Modifier<br>A maximum of one Modifier can be granted this way"
       ],
       "imageLocal": "ascendancy/as_the_whispers_demand.webp"
     },

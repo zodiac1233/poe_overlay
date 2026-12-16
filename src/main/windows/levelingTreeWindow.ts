@@ -6,6 +6,7 @@
  */
 
 import { BrowserWindow } from 'electron';
+import { levelingSetSelection } from '../ui/levelingSetSelection.js';
 import { fitToWorkArea, rememberWindowBounds } from '../ui/windowBounds.js';
 import { registerOverlayWindow, updateOverlayWindowPinned, bringToFront } from '../ui/windowZManager.js';
 import * as fs from 'fs';
@@ -23,6 +24,7 @@ import type { SkillTreeData, ViewBox } from '../../shared/pob/treeSvg.js';
 const TREE_WINDOW_BOUNDS_FILE = path.join(app.getPath('userData'), 'tree-window-bounds.json');
 
 let treeWindow: BrowserWindow | null = null;
+const readyTrees = new WeakSet<BrowserWindow>();
 let currentUltraMinimal: boolean = false;
 let currentPinned: boolean = true; // Default to always on top
 
@@ -171,9 +173,10 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       min-width: 50px;
     }
 
-    @keyframes node-search-pulse {
-      0%, 100% { fill: hsl(55,100%,55%) !important; stroke: hsl(55,100%,65%) !important; }
-      50%       { fill: hsl(55,100%,82%) !important; stroke: hsl(55,100%,92%) !important; }
+    /* Keep the build and progression colours visible while searching. */
+    svg .nodes .search-match:not([data-path]) {
+      fill: hsl(55, 100%, 55%);
+      stroke: hsl(55, 100%, 65%);
     }
 
     #header-controls {
@@ -404,11 +407,18 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       stroke-width: 20;
     }
 
-    svg .ascendancy {
-      opacity: 1;
-    }
-
-    /* Reduce console output noise */
+    svg .ascendancy { opacity: 0.15; }
+    svg [data-path="active"] { --node: hsl(200, 80%, 50%); --line: hsl(200, 80%, 40%); }
+    svg [data-path="added"] { --node: hsl(120, 90%, 50%); --line: hsl(120, 90%, 40%); }
+    svg [data-path="removed"] { --node: hsl(0, 90%, 50%); --line: hsl(0, 90%, 40%); }
+    svg [data-path="allocated"] { --node: hsl(30, 100%, 50%); --line: hsl(30, 100%, 40%); }
+    svg [data-path="weapon1"] { --node: hsl(330, 100%, 60%); --line: hsl(330, 100%, 50%); }
+    svg [data-path="weapon2"] { --node: hsl(60, 100%, 50%); --line: hsl(60, 100%, 40%); }
+    svg [data-path="start"] { --node: hsl(280, 80%, 60%); }
+    svg [data-path="last-added"] { --node: #0f0; }
+    svg [data-path="last-removed"] { --node: #f00; }
+    svg .nodes [data-path] { fill: var(--node) !important; stroke: var(--node) !important; }
+    svg .connections [data-path] { stroke: var(--line) !important; stroke-width: 35 !important; }
 
     #tree-stats {
       position: absolute;
@@ -571,7 +581,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     </div>
 
     <div id="viewport-container">
-      <style id="search-hl-style"></style>
       <div id="tree-search-wrap">
         <input id="tree-search" type="text" placeholder="Search nodes..." autocomplete="off" spellcheck="false">
         <span id="tree-search-count"></span>
@@ -625,6 +634,8 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     });
     
     let treeSvgData = '';
+    let mountedSvg = '';
+    let paintedPath = new Map();
     let treeViewBox = '';
     let currentSpecs = [];
     let currentIndex = 0;
@@ -636,6 +647,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     let lastPanPosition = { x: 0, y: 0 };
     let isUltraMinimal = ${ultraMinimal};
     let isPinned = ${pinned};
+    let lastContext = { currentAct: 1, characterLevel: 1 };
     let autoDetectEnabled = true; // Track auto-detect setting
     let viewBoxSaveTimer = null; // Debounce timer for saving viewBox
     let buildSource = null; // Track build source (mobalytics, maxroll, pob)
@@ -692,37 +704,54 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       return node.variants[spec.variantOverrides?.[id]] || node.variants[asc] || node.variants[activeClass?.name] || node;
     }
 
+    // Search the displayed variant of a node. Build this only on the first
+    // search in a spec, and keep highlights in place when stepping through it.
+    let searchIndex;
+    let searchMatches = new Set();
     function applyNodeSearch() {
       const q = searchQuery.toLowerCase().trim();
-      const styleEl = document.getElementById('search-hl-style');
-      const countEl = document.getElementById('tree-search-count');
-      if (!q || !currentTreeData) {
-        if (styleEl) styleEl.textContent = '';
-        if (countEl) countEl.textContent = '';
+      const spec = currentSpecs[currentIndex];
+      const count = document.getElementById('tree-search-count');
+      if (searchIndex?.spec !== spec || searchIndex?.tree !== currentTreeData) searchIndex = null;
+      if (!q || !spec || !currentTreeData) {
+        for (const el of searchMatches) el.classList.remove('search-match');
+        searchMatches.clear();
+        count.textContent = '';
+        if (searchIndex) searchIndex.query = '';
         return;
       }
-      const matchIds = [];
-      for (const graph of currentTreeData.graphs) {
-        for (const [id, raw] of Object.entries(graph.nodes)) {
-          const node = displayedNode(id, raw);
-          if (!node) continue;
-          const name = treeNodeLabel(node.text).toLowerCase();
-          const stats = visibleTreeStats(node.stats).join(' ').toLowerCase();
-          if (name.includes(q) || stats.includes(q)) matchIds.push(id);
+      if (searchIndex?.query === q) return;
+      if (!searchIndex) {
+        const entries = [];
+        for (const graph of currentTreeData.graphs) {
+          for (const [id, raw] of Object.entries(graph.nodes)) {
+            const node = displayedNode(id, raw);
+            if (!node) continue;
+            const name = treeNodeLabel(node.text).toLowerCase();
+            const stats = visibleTreeStats(node.stats).join(' ').toLowerCase();
+            entries.push({ id, name, stats });
+          }
+        }
+        searchIndex = { spec, tree: currentTreeData, entries };
+      }
+      searchIndex.query = q;
+      const next = new Set();
+      for (const { id, name, stats } of searchIndex.entries) {
+        if (name.includes(q) || stats.includes(q)) {
+          const el = document.getElementById('n' + id);
+          if (el) next.add(el);
         }
       }
-      if (countEl) countEl.textContent = matchIds.length > 0 ? matchIds.length + ' found' : 'No match';
-      if (styleEl) {
-        if (matchIds.length === 0) {
-          styleEl.textContent = '';
-        } else {
-          const sel = matchIds.map(id => '#n' + id).join(', ');
-          styleEl.textContent = 'svg :is(' + sel + ') { fill: hsl(55,100%,55%) !important; stroke: hsl(55,100%,65%) !important; animation: node-search-pulse 1.2s ease-in-out infinite; }';
-        }
+      for (const el of searchMatches) {
+        if (!next.has(el)) el.classList.remove('search-match');
       }
+      for (const el of next) {
+        if (!searchMatches.has(el)) el.classList.add('search-match');
+      }
+      searchMatches = next;
+      count.textContent = next.size ? next.size + ' found' : 'No match';
     }
 
-    // Initialize simplified view checkbox once DOM is ready
     document.addEventListener('DOMContentLoaded', () => {
       const cb = document.getElementById('simplified-view-toggle');
       if (cb) cb.checked = simplifiedViewEnabled;
@@ -785,6 +814,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       currentGameVersion = gameVersion || 'poe1'; // Store game version
       buildTreeVersion = displayedTreeVersion = payload.treeVersion;
       currentTreeData = treeData; // Store tree data for connection lookup
+      lastContext = { currentAct, characterLevel };
       autoDetectEnabled = autoDetectFromPayload ?? true; // Store auto-detect setting (default to true if undefined)
       buildSource = buildSourceFromPayload || 'pob'; // Store build source (default to 'pob')
       
@@ -792,7 +822,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       const progressionControls = document.getElementById('node-progression-controls');
       if (progressionControls) {
         // Show controls if any tree has allocatedNodes array (which preserves order)
-        const hasOrderedNodes = specs.some(spec => spec.allocatedNodes && spec.allocatedNodes.length > 0);
+        const hasOrderedNodes = specs.some(spec => spec.allocatedNodes?.length || spec.parsedUrl?.nodes?.length);
         if (hasOrderedNodes) {
           progressionControls.style.display = 'flex';
         } else {
@@ -800,41 +830,13 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         }
       }
       
-      // Determine initial spec index: use auto-detect if enabled, otherwise use saved selection
-      let initialIndex;
-      if (autoDetectEnabled) {
-        // Use smart matching to find the best spec to display initially
-        const bestIndex = findBestTreeSpec(specs, currentAct || 1, characterLevel || 1);
-        
-        if (bestIndex >= 0) {
-          // Found a good match
-          initialIndex = bestIndex;
-          console.log('[Tree Window] Auto-detect enabled, found best spec:', initialIndex);
-        } else if (typeof savedTreeIndex === 'number' && savedTreeIndex >= 0 && savedTreeIndex < specs.length) {
-          // No good match, use saved selection
-          initialIndex = savedTreeIndex;
-          console.log('[Tree Window] Auto-detect enabled, no good match, using saved selection:', initialIndex);
-        } else {
-          // No good match and no saved selection, use 0
-          initialIndex = 0;
-          console.log('[Tree Window] Auto-detect enabled, no good match, defaulting to index 0');
-        }
-      } else if (typeof savedTreeIndex === 'number' && savedTreeIndex >= 0 && savedTreeIndex < specs.length) {
-        // Use saved selection
-        initialIndex = savedTreeIndex;
-        console.log('[Tree Window] Auto-detect disabled, using saved selection:', initialIndex);
-      } else {
-        // Fallback to 0 if no saved index
-        initialIndex = 0;
-        console.log('[Tree Window] No saved selection, defaulting to index 0');
-      }
-      
-      currentIndex = initialIndex;
+      const best = autoDetectEnabled ? findBestTreeSpec(specs, currentAct || 1, characterLevel || 1) : -1;
+      const saved = Number.isInteger(savedTreeIndex) && specs[savedTreeIndex] ? savedTreeIndex : 0;
+      currentIndex = best >= 0 ? best : saved;
       nodeProgressionCount = null;
 
-      console.log('[Tree Window] Calling populateSelector...');
+      setupNodeTooltips(payload.showTreeNodeDetails);
       populateSelector();
-      console.log('[Tree Window] Calling renderTree...');
       const switchingVersion = renderTree();
       if (switchingVersion) {
         await switchingVersion;
@@ -842,97 +844,22 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       }
       
       // Apply saved viewBox (zoom/pan state) if available
-      if (savedViewBox && savedViewBox.x !== undefined && savedViewBox.y !== undefined && savedViewBox.width && savedViewBox.height) {
-        setTimeout(() => {
-          const svgElement = document.querySelector('#tree-svg svg');
-          if (svgElement) {
-            svgElement.setAttribute('viewBox', savedViewBox.x + ' ' + savedViewBox.y + ' ' + savedViewBox.width + ' ' + savedViewBox.height);
-            console.log('[Tree Window] Applied saved viewBox:', savedViewBox);
-          }
-        }, 100); // Small delay to ensure SVG is rendered
+      if (savedViewBox && [savedViewBox.x, savedViewBox.y, savedViewBox.width, savedViewBox.height].every(Number.isFinite)
+          && savedViewBox.width > 0 && savedViewBox.height > 0) {
+        document.querySelector('#tree-svg svg')?.setAttribute('viewBox',
+          [savedViewBox.x, savedViewBox.y, savedViewBox.width, savedViewBox.height].join(' '));
       }
-      
-      // Setup tooltips after tree data is loaded
-      setupNodeTooltips();
     });
+
+    ipcRenderer.on('tree-node-details', (_event, enabled) => setupNodeTooltips(enabled));
     
     // Helper to parse level range from spec title (same logic as gems window)
-    function parseLevelRange(title) {
-      if (!title) return null;
-      
-      const rangeMatch = title.match(/(\\d+)\\s*[-–—]\\s*(\\d+)/);
-      if (rangeMatch) {
-        const min = parseInt(rangeMatch[1], 10);
-        const max = parseInt(rangeMatch[2], 10);
-        if (!isNaN(min) && !isNaN(max)) {
-          return { min, max };
-        }
-      }
-      
-      const singleMatch = title.match(/(?:level|lv|lvl)?\\s*(\\d+)/i);
-      if (singleMatch) {
-        const level = parseInt(singleMatch[1], 10);
-        if (!isNaN(level)) {
-          return { min: level, max: level };
-        }
-      }
-      
-      return null;
-    }
-    
-    // Helper to detect if a spec name contains act reference
-    function hasActReference(title) {
-      if (!title) return false;
-      const lower = title.toLowerCase();
-      return /act\\s*\\d+/.test(lower);
-    }
-    
-    // Helper to extract act number from title
-    function extractActNumber(title) {
-      if (!title) return null;
-      const match = title.toLowerCase().match(/act\\s*(\\d+)/);
-      if (match) {
-        return parseInt(match[1], 10);
-      }
-      return null;
-    }
-    
-    // Find best matching tree spec based on act (preferred) or level (fallback)
-    // Returns index of best match, or -1 if no good match found
+    ${levelingSetSelection}
+
     function findBestTreeSpec(specs, currentAct, characterLevel) {
-      if (!specs || specs.length === 0) return -1;
-      
-      console.log(\`[Tree Window] Finding best tree spec for act \${currentAct}, level \${characterLevel}\`);
-      
-      // First, try to find by act reference
-      for (let i = 0; i < specs.length; i++) {
-        const spec = specs[i];
-        if (hasActReference(spec.title)) {
-          const actNum = extractActNumber(spec.title);
-          if (actNum === currentAct) {
-            console.log(\`[Tree Window] Matched by act: "\${spec.title}" (index \${i})\`);
-            return i;
-          }
-        }
-      }
-      
-      // Fallback: match by level range
-      console.log(\`[Tree Window] No act match found, trying level-based matching for level \${characterLevel}\`);
-      for (let i = 0; i < specs.length; i++) {
-        const spec = specs[i];
-        const range = parseLevelRange(spec.title);
-        if (range && characterLevel >= range.min && characterLevel <= range.max) {
-          console.log(\`[Tree Window] Matched by level: "\${spec.title}" (range \${range.min}-\${range.max}, index \${i})\`);
-          return i;
-        }
-      }
-      
-      // Node count fallback: find tree with closest node count to character level
-      // Only use this if we couldn't match by act or level
-      console.log(\`[Tree Window] No act/level match found, trying node count matching for level \${characterLevel}\`);
-      
-      // Estimate expected nodes: level - 1 (accounting for no point at level 1)
-      // In PoE1, players also lose 2 points from bandit rewards, but we'll keep it simple
+      const match = matchingSetIndex(specs, currentAct, characterLevel);
+      if (match >= 0) return match;
+      // Unlabelled passive trees can still be compared by their node counts.
       const expectedNodes = Math.max(1, characterLevel - 1);
       
       let bestMatchIndex = -1;
@@ -954,71 +881,51 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         }
       }
       
-      if (bestMatchIndex !== -1) {
-        console.log(\`[Tree Window] Matched by node count: "\${specs[bestMatchIndex].title}" (\${specs[bestMatchIndex].nodeCount} nodes, expected ~\${expectedNodes}, index \${bestMatchIndex})\`);
-        return bestMatchIndex;
-      }
-      
-      // No good match found - return -1 so caller can use saved selection
-      console.log(\`[Tree Window] No good match found, returning -1 to use saved selection\`);
-      return -1;
+      return bestMatchIndex;
     }
-    
+
     // Listen for context updates (act/level changes)
-    ipcRenderer.on('tree-context-update', (event, payload) => {
-      const { currentAct, characterLevel } = payload;
-      
-      // Only run auto-detection if enabled
-      if (!autoDetectEnabled) {
-        console.log(\`[Tree Window] Auto-detect disabled, keeping current selection: \${currentIndex}\`);
-        return;
-      }
-      
-      if (currentSpecs && currentSpecs.length > 0) {
-        const bestSpecIndex = findBestTreeSpec(currentSpecs, currentAct, characterLevel);
-        
-        // Only switch if we found a good match (>= 0) and it's different
-        if (bestSpecIndex >= 0 && bestSpecIndex !== currentIndex) {
-          console.log(\`[Tree Window] Context changed, switching from spec \${currentIndex} to \${bestSpecIndex}\`);
-          currentIndex = bestSpecIndex;
-          document.getElementById('spec-selector').value = currentIndex;
-          renderTree();
-        } else if (bestSpecIndex < 0) {
-          console.log(\`[Tree Window] Context changed, but no good match found, keeping current selection: \${currentIndex}\`);
-        }
-      }
+    function followContext() {
+      if (!autoDetectEnabled || !currentSpecs?.length) return;
+      const match = findBestTreeSpec(currentSpecs, lastContext.currentAct, lastContext.characterLevel);
+      if (match === -1 || match === currentIndex) return;
+      currentIndex = match;
+      nodeProgressionCount = null;
+      document.getElementById('spec-selector').value = String(currentIndex);
+      renderTree();
+    }
+
+    ipcRenderer.on('tree-context-update', (_event, payload) => {
+      lastContext = payload;
+      followContext();
     });
 
-    // Notify main process that renderer is ready to receive data
-    // Use setTimeout to ensure listener is fully registered
-    setTimeout(() => {
-      ipcRenderer.send('tree-window-ready');
-      
-      // Apply saved minimal mode state
-      if (isUltraMinimal) {
-        document.body.classList.add('ultra-minimal');
-        document.getElementById('minimalBtn').classList.add('active');
-      }
-    }, 100);
+    ipcRenderer.on('tree-auto-detect', (_event, enabled) => {
+      if (autoDetectEnabled === enabled) return;
+      autoDetectEnabled = enabled;
+      if (!enabled && currentSpecs?.length) ipcRenderer.send('tree-spec-selected', currentIndex);
+      followContext();
+    });
+
+    if (isUltraMinimal) {
+      document.body.classList.add('ultra-minimal');
+      document.getElementById('minimalBtn').classList.add('active');
+    }
 
     function populateSelector() {
       const selector = document.getElementById('spec-selector');
-      
-      selector.innerHTML = currentSpecs.map((spec, i) => {
-        let displayName = spec.title || \`Tree \${i + 1}\`;
-        
-        // Always append node count for informational purposes
+      selector.replaceChildren();
+      currentSpecs.forEach((spec, i) => {
+        let title = spec.title || 'Tree ' + (i + 1);
         if (spec.nodeCount !== undefined) {
-          displayName = \`\${displayName} (\${spec.nodeCount} Nodes)\`;
+          title += ' (' + spec.nodeCount + (spec.nodeCount === 1 ? ' Node)' : ' Nodes)');
         }
-        
-        return \`<option value="\${i}">\${displayName}</option>\`;
-      }).join('');
-      
+        selector.add(new Option(title, String(i)));
+      });
       selector.value = currentIndex;
       updateNavigation();
     }
-    
+
     function toggleMinimalMode() {
       isUltraMinimal = !isUltraMinimal;
       const body = document.body;
@@ -1192,7 +1099,9 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     });
 
     // Build adjacency map from tree graph connections for connectivity validation
+    let adjacencyTree, adjacency;
     function buildAdjacencyMap() {
+      if (currentTreeData && currentTreeData === adjacencyTree) return adjacency;
       const adj = new Map();
       if (!currentTreeData || !currentTreeData.graphs) return adj;
 
@@ -1206,6 +1115,8 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
           adj.get(b).add(a);
         }
       }
+      adjacencyTree = currentTreeData;
+      adjacency = adj;
       return adj;
     }
 
@@ -1310,8 +1221,8 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     }
 
     function renderTree() {
+      endHover?.();
       if (currentSpecs.length === 0) {
-        console.log('[Tree] No specs to render');
         return;
       }
 
@@ -1349,8 +1260,8 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         window.__lastRenderedSpecIndex = -1;
       }
 
-      const classId = currentSpec.classId || currentSpec.parsedUrl?.classId;
-      activeClass = currentTreeData?.classes.find(c => c.integerId && c.integerId === classId);
+      const classId = currentSpec.classId ?? currentSpec.parsedUrl?.classId;
+      activeClass = currentTreeData?.classes.find(c => c.integerId != null && c.integerId === classId);
       ascendancyId = currentSpec.ascendancyInternalId ?? activeClass?.ascendancyIds?.[(currentSpec.ascendClassId ?? currentSpec.parsedUrl?.ascendancyId) - 1];
       const orderedNodes = (currentSpec.allocatedNodes?.length ? currentSpec.allocatedNodes : currentSpec.parsedUrl?.nodes || []).map(String);
       const allocated = new Set(orderedNodes);
@@ -1372,10 +1283,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
             }
           });
           if (ascData.startNodeId) ascendancyNodeSet.add(String(ascData.startNodeId));
-        }
-        console.log('[Tree] Ascendancy detection: total asc nodes=' + ascendancyNodeSet.size + ', allocated asc=' + ascAllocated.size);
-        if (ascAllocated.size > 0) {
-          console.log('[Tree] Allocated ascendancy nodes:', Array.from(ascAllocated).slice(0, 10));
         }
       }
 
@@ -1456,7 +1363,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         }
         
         mainNodesToShow = keptMain.filter((n, idx) => !toRemove.has(idx));
-        console.log('[Tree] Island prevention: target=' + targetCount + ', actual=' + mainNodesToShow.length + ', removed=' + toRemove.size + ' nodes');
       }
       
       const nodesToShow = Array.from(ascAllocated).concat(mainNodesToShow);
@@ -1489,7 +1395,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
               const ascendancyStartNodeId = ascData.startNodeId;
               activeAscendancyName = ascKey;
               activeAscendancyStartNodeId = ascendancyStartNodeId; // Track for coloring
-              console.log('[Tree] Found ascendancy start node:', ascendancyStartNodeId, 'for', ascKey);
               currentNodes.add(ascendancyStartNodeId);
               
               // Mark all nodes in this ascendancy graph for special styling
@@ -1512,222 +1417,70 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
       const nodesAdded = [...currentNodes].filter(id => !prevRenderNodes.has(id));
       const nodesRemoved = [...prevRenderNodes].filter(id => !currentNodes.has(id));
 
-      console.log(\`[Tree] Delta - Active: \${nodesActive.length}, Added: \${nodesAdded.length}, Removed: \${nodesRemoved.length}\`);
-      if (nodesAdded.length > 0) {
-        console.log('[Tree] Sample added nodes:', nodesAdded.slice(0, 5));
+      const lastStep = nodes => lastProgressionEvent === 'step'
+        ? nodes.findLast(id => !ascendancyNodes.has(id)) : undefined;
+      const lastAddedNode = lastStep(nodesAdded);
+      const lastRemovedNode = lastStep(nodesRemoved);
+
+      // Each edge can be classified from its endpoints in a single pass.
+      // Overrides have the same priority for the node and its connecting line.
+      const path = new Map();
+      const active = new Set(nodesActive);
+      const removed = new Set(nodesRemoved);
+      const weaponSet = id => currentNodes.has(id) ? currentSpec.weaponSets?.[id] : undefined;
+      for (const id of currentNodes) {
+        const set = weaponSet(id);
+        const kind = set === 1 || set === 2 ? 'weapon' + set
+          : simplifiedViewEnabled ? 'allocated' : active.has(id) ? 'active' : 'added';
+        path.set('n' + id, kind);
       }
+      if (!simplifiedViewEnabled) {
+        for (const id of removed) path.set('n' + id, 'removed');
+      }
+      if (activeAscendancyStartNodeId) path.set('n' + activeAscendancyStartNodeId, 'start');
+      if (lastAddedNode) path.set('n' + lastAddedNode, 'last-added');
+      if (lastRemovedNode) path.set('n' + lastRemovedNode, 'last-removed');
 
-      // Generate CSS for node highlighting
-      // Separate ascendancy nodes from regular nodes for different styling
-      const activeAscNodes = nodesActive.filter(id => ascendancyNodes.has(id));
-      const addedAscNodes = nodesAdded.filter(id => ascendancyNodes.has(id));
-      const removedAscNodes = nodesRemoved.filter(id => ascendancyNodes.has(id));
-      
-      const activeRegularNodes = nodesActive.filter(id => !ascendancyNodes.has(id));
-      const addedRegularNodes = nodesAdded.filter(id => !ascendancyNodes.has(id));
-      const removedRegularNodes = nodesRemoved.filter(id => !ascendancyNodes.has(id));
-      
-      // Get the last added/removed nodes for special highlighting (only in step mode)
-      const lastAddedNode = lastProgressionEvent === 'step' && addedRegularNodes.length > 0 
-        ? addedRegularNodes[addedRegularNodes.length - 1] 
-        : null;
-      const lastRemovedNode = lastProgressionEvent === 'step' && removedRegularNodes.length > 0 
-        ? removedRegularNodes[removedRegularNodes.length - 1] 
-        : null;
-      
-      // For added/removed styles, exclude the last node if in step mode (it gets special highlighting)
-      const addedForStyling = lastAddedNode 
-        ? addedRegularNodes.slice(0, -1) 
-        : addedRegularNodes;
-      const removedForStyling = lastRemovedNode 
-        ? removedRegularNodes.slice(0, -1) 
-        : removedRegularNodes;
-      
-      const activeStyles = activeRegularNodes.map(id => \`#n\${id}\`).join(', ');
-      const addedStyles = addedForStyling.map(id => \`#n\${id}\`).join(', ');
-      const removedStyles = removedForStyling.map(id => \`#n\${id}\`).join(', ');
-      
-      const activeAscStyles = activeAscNodes.map(id => \`#n\${id}\`).join(', ');
-      const addedAscStyles = addedAscNodes.map(id => \`#n\${id}\`).join(', ');
-      const removedAscStyles = removedAscNodes.map(id => \`#n\${id}\`).join(', ');
-      
-      console.log('[Tree] Last added node:', lastAddedNode, 'lastProgressionEvent:', lastProgressionEvent);
-      console.log('[Tree] Last removed node:', lastRemovedNode, 'lastProgressionEvent:', lastProgressionEvent);
-      
-      // Build connection ID lists from actual graph connections
-      const connectionActiveIds = [];
-      const connectionAddedIds = [];
-      const connectionRemovedIds = [];
-
-      // Use tree data from payload instead of require()
-      if (currentTreeData && currentTreeData.graphs) {
-        const nodesActiveSet = new Set(nodesActive);
-        const nodesAddedSet = new Set(nodesAdded);
-        const nodesRemovedSet = new Set(nodesRemoved);
-
-        for (const graph of currentTreeData.graphs) {
-          for (const conn of graph.connections) {
-            const id = conn.a + '-' + conn.b;
-            const aIsActive = nodesActiveSet.has(conn.a);
-            const bIsActive = nodesActiveSet.has(conn.b);
-            const aIsAdded = nodesAddedSet.has(conn.a);
-            const bIsAdded = nodesAddedSet.has(conn.b);
-            const aIsRemoved = nodesRemovedSet.has(conn.a);
-            const bIsRemoved = nodesRemovedSet.has(conn.b);
-
-            if (aIsActive && bIsActive) {
-              connectionActiveIds.push(id);
-            }
-            if ((aIsAdded && (bIsAdded || bIsActive)) || (bIsAdded && (aIsAdded || aIsActive))) {
-              connectionAddedIds.push(id);
-            }
-            if ((aIsRemoved && (bIsRemoved || bIsActive)) || (bIsRemoved && (aIsRemoved || aIsActive))) {
-              connectionRemovedIds.push(id);
-            }
+      for (const graph of currentTreeData?.graphs ?? []) {
+        for (const { a, b } of graph.connections) {
+          if (currentNodes.has(a) && currentNodes.has(b)) {
+            const set = weaponSet(a);
+            const kind = (set === 1 || set === 2) && weaponSet(b) === set ? 'weapon' + set
+              : simplifiedViewEnabled ? 'allocated' : active.has(a) && active.has(b) ? 'active' : 'added';
+            path.set('c' + a + '-' + b, kind);
+          } else if (!simplifiedViewEnabled && prevRenderNodes.has(a) && prevRenderNodes.has(b)) {
+            path.set('c' + a + '-' + b, 'removed');
           }
         }
-        console.log('[Tree] Built connection lists: active=' + connectionActiveIds.length + ', added=' + connectionAddedIds.length + ', removed=' + connectionRemovedIds.length);
-      } else {
-        console.warn('[Tree] No tree data available for connection coloring');
       }
 
-      const activeConnStyles = connectionActiveIds.map(id => \`#c\${id}\`).join(', ');
-      const addedConnStyles = connectionAddedIds.map(id => \`#c\${id}\`).join(', ');
-      const removedConnStyles = connectionRemovedIds.map(id => \`#c\${id}\`).join(', ');
+      const dynamicCSS = (hidden.length ? hidden.join(',') + ' { display:none; }' : '')
+        + (activeAscendancyName ? 'svg .ascendancy.' + CSS.escape(activeAscendancyName) + ' { opacity: 1; }' : '');
 
-      // In simplified view, combine all allocated nodes (active + added) into single orange style
-      let simplifiedNodeStyles = '';
-      let simplifiedConnStyles = '';
-      
-      if (simplifiedViewEnabled) {
-        const allAllocatedNodes = [...new Set([...nodesActive, ...nodesAdded])];
-        const allAllocatedRegularNodes = allAllocatedNodes.filter(id => !ascendancyNodes.has(id));
-        const allAllocatedAscNodes = allAllocatedNodes.filter(id => ascendancyNodes.has(id));
-        
-        simplifiedNodeStyles = allAllocatedRegularNodes.map(id => \`#n\${id}\`).join(', ');
-        const simplifiedAscStyles = allAllocatedAscNodes.map(id => \`#n\${id}\`).join(', ');
-        
-        // Connections: show only between allocated nodes
-        const allAllocatedSet = new Set(allAllocatedNodes);
-        const simplifiedConnIds = [];
-        
-        if (currentTreeData && currentTreeData.graphs) {
-          for (const graph of currentTreeData.graphs) {
-            for (const conn of graph.connections) {
-              if (allAllocatedSet.has(conn.a) && allAllocatedSet.has(conn.b)) {
-                simplifiedConnIds.push(conn.a + '-' + conn.b);
-              }
-            }
-          }
-        }
-        
-        simplifiedConnStyles = simplifiedConnIds.map(id => \`#c\${id}\`).join(', ');
-        
-        // Combine regular and ascendancy node styles
-        if (simplifiedAscStyles) {
-          simplifiedNodeStyles = simplifiedNodeStyles ? \`\${simplifiedNodeStyles}, \${simplifiedAscStyles}\` : simplifiedAscStyles;
-        }
-      }
-
-      // Build weapon set styles (for Maxroll imports with weapon tree nodes)
-      let weaponSet1Styles = '';
-      let weaponSet2Styles = '';
-      let weaponSet1ConnStyles = '';
-      let weaponSet2ConnStyles = '';
-      if (currentSpec.weaponSets && Object.keys(currentSpec.weaponSets).length > 0) {
-        const set1Nodes = [];
-        const set2Nodes = [];
-        for (const [nodeId, setNum] of Object.entries(currentSpec.weaponSets)) {
-          if (!currentNodes.has(nodeId)) continue;
-          if (setNum === 1) set1Nodes.push(nodeId);
-          else if (setNum === 2) set2Nodes.push(nodeId);
-        }
-        weaponSet1Styles = set1Nodes.map(id => \`#n\${id}\`).join(', ');
-        weaponSet2Styles = set2Nodes.map(id => \`#n\${id}\`).join(', ');
-        
-        // Build connection styles for weapon sets
-        const set1NodeSet = new Set(set1Nodes.map(String));
-        const set2NodeSet = new Set(set2Nodes.map(String));
-        const set1Conns = [];
-        const set2Conns = [];
-        
-        if (currentTreeData && currentTreeData.graphs) {
-          for (const graph of currentTreeData.graphs) {
-            for (const conn of graph.connections) {
-              const aStr = String(conn.a);
-              const bStr = String(conn.b);
-              const id = conn.a + '-' + conn.b;
-              
-              // If both nodes are in set 1, color the connection pink
-              if (set1NodeSet.has(aStr) && set1NodeSet.has(bStr)) {
-                set1Conns.push(id);
-              }
-              // If both nodes are in set 2, color the connection yellow
-              else if (set2NodeSet.has(aStr) && set2NodeSet.has(bStr)) {
-                set2Conns.push(id);
-              }
-            }
-          }
-        }
-        
-        weaponSet1ConnStyles = set1Conns.map(id => \`#c\${id}\`).join(', ');
-        weaponSet2ConnStyles = set2Conns.map(id => \`#c\${id}\`).join(', ');
-        console.log('[Tree] Weapon sets: set 1=' + set1Nodes.length + ' nodes + ' + set1Conns.length + ' conns, set 2=' + set2Nodes.length + ' nodes + ' + set2Conns.length + ' conns');
-      }
-
-      const dynamicCSS = \`
-        <style id="tree-dynamic-css">
-          svg .nodes { fill: hsl(215, 15%, 50%); stroke: hsl(215, 15%, 50%); stroke-width: 0; }
-          svg .connections { fill: none; stroke: hsl(215, 15%, 40%); stroke-width: 20; }
-          svg .mastery { fill: hsl(215, 15%, 40%); stroke: hsl(215, 15%, 40%); }
-          svg .border { fill: none; stroke: hsl(215, 15%, 40%); stroke-width: 20; }
-          svg .ascendancy { opacity: 0.15; }
-          \${hidden.length ? hidden.join(',') + ' { display:none; }' : ''}
-          \${activeAscendancyName ? \`svg .ascendancy.\${activeAscendancyName} { opacity: 1 !important; }\` : ''}
-          
-          \${simplifiedViewEnabled ? \`
-          /* Simplified view: single orange color for all allocated nodes */
-          \${simplifiedNodeStyles ? \`svg :is(\${simplifiedNodeStyles}) { fill: hsl(30, 100%, 50%) !important; stroke: hsl(30, 100%, 50%) !important; }\` : ''}
-          \${simplifiedConnStyles ? \`svg :is(\${simplifiedConnStyles}) { stroke: hsl(30, 100%, 40%) !important; stroke-width: 35 !important; }\` : ''}
-          \` : \`
-          /* Regular nodes - standard styling */
-          \${activeStyles ? \`svg :is(\${activeStyles}) { fill: hsl(200, 80%, 50%) !important; stroke: hsl(200, 80%, 50%) !important; }\` : ''}
-          \${addedStyles ? \`svg :is(\${addedStyles}) { fill: hsl(120, 90%, 50%) !important; stroke: hsl(120, 90%, 50%) !important; }\` : ''}
-          \${removedStyles ? \`svg :is(\${removedStyles}) { fill: hsl(0, 90%, 50%) !important; stroke: hsl(0, 90%, 50%) !important; }\` : ''}
-          
-          /* Ascendancy nodes - same colors, parent group opacity handles visibility */
-          \${activeAscStyles ? \`svg :is(\${activeAscStyles}) { fill: hsl(200, 80%, 50%) !important; stroke: hsl(200, 80%, 50%) !important; }\` : ''}
-          \${addedAscStyles ? \`svg :is(\${addedAscStyles}) { fill: hsl(120, 90%, 50%) !important; stroke: hsl(120, 90%, 50%) !important; }\` : ''}
-          \${removedAscStyles ? \`svg :is(\${removedAscStyles}) { fill: hsl(0, 90%, 50%) !important; stroke: hsl(0, 90%, 50%) !important; }\` : ''}
-          
-          /* Connections - standard styling */
-          \${activeConnStyles ? \`svg :is(\${activeConnStyles}) { stroke: hsl(200, 80%, 40%) !important; stroke-width: 35 !important; }\` : ''}
-          \${addedConnStyles ? \`svg :is(\${addedConnStyles}) { stroke: hsl(120, 90%, 40%) !important; stroke-width: 35 !important; }\` : ''}
-          \${removedConnStyles ? \`svg :is(\${removedConnStyles}) { stroke: hsl(0, 90%, 40%) !important; stroke-width: 35 !important; }\` : ''}
-          \`}
-          
-          /* Weapon set nodes (Maxroll): pink for set 1, yellow for set 2 (override other colors) */
-          \${weaponSet1Styles ? \`svg :is(\${weaponSet1Styles}) { fill: hsl(330, 100%, 60%) !important; stroke: hsl(330, 100%, 60%) !important; }\` : ''}
-          \${weaponSet2Styles ? \`svg :is(\${weaponSet2Styles}) { fill: hsl(60, 100%, 50%) !important; stroke: hsl(60, 100%, 50%) !important; }\` : ''}
-          \${weaponSet1ConnStyles ? \`svg :is(\${weaponSet1ConnStyles}) { stroke: hsl(330, 100%, 50%) !important; stroke-width: 35 !important; }\` : ''}
-          \${weaponSet2ConnStyles ? \`svg :is(\${weaponSet2ConnStyles}) { stroke: hsl(60, 100%, 40%) !important; stroke-width: 35 !important; }\` : ''}
-          
-          /* Ascendancy start node: distinct purple color */
-          \${activeAscendancyStartNodeId ? \`svg #n\${activeAscendancyStartNodeId} { fill: hsl(280, 80%, 60%) !important; stroke: hsl(280, 80%, 60%) !important; }\` : ''}
-          
-          /* Highlight last added/removed node with brighter green/red (works in both modes) */
-          \${lastAddedNode ? \`svg #n\${lastAddedNode} { fill: #0f0 !important; stroke: #0f0 !important; }\` : ''}
-          \${lastRemovedNode ? \`svg #n\${lastRemovedNode} { fill: #f00 !important; stroke: #f00 !important; }\` : ''}
-        </style>
-      \`;
-
-      // Render: stats overlaid on top of tree for space efficiency
+      // Most steps change only the highlighted nodes and path. Reuse the
+      // mounted graph until a different tree template is actually needed.
       endHover?.();
-      document.getElementById('tree-content').innerHTML = \`
-        \${dynamicCSS}
-        <div id="tree-stats">
+      const content = document.getElementById('tree-content');
+      if (mountedSvg !== treeSvgData || !content.querySelector('#tree-svg svg')) {
+        content.innerHTML = '<style id="tree-dynamic-css"></style><div id="tree-stats"></div><div id="tree-svg"></div>';
+        document.getElementById('tree-svg').innerHTML = treeSvgData;
+        mountedSvg = treeSvgData;
+        paintedPath.clear();
+        searchIndex = null;
+        searchMatches.clear();
+      }
+      const rules = document.getElementById('tree-dynamic-css');
+      if (rules.textContent !== dynamicCSS) rules.textContent = dynamicCSS;
+      for (const id of paintedPath.keys()) {
+        if (!path.has(id)) document.getElementById(id)?.removeAttribute('data-path');
+      }
+      for (const [id, kind] of path) {
+        if (paintedPath.get(id) !== kind) document.getElementById(id)?.setAttribute('data-path', kind);
+      }
+      paintedPath = path;
+      document.getElementById('tree-stats').innerHTML = \`
           <p style="font-size: 13px; margin: 0;">
-            <strong>\${currentSpec.nodeCount ?? orderedNodes.length}</strong> nodes allocated
+            <strong>\${Number.isFinite(currentSpec.nodeCount) ? currentSpec.nodeCount : orderedNodes.length}</strong> nodes allocated
           </p>
           <p style="margin: 6px 0 0 0; font-size: 12px;">
             <span class="stat-line stat-active">Active: <strong>\${nodesActive.length}</strong></span>
@@ -1738,10 +1491,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
             <input type="checkbox" id="simplified-view-toggle" onchange="toggleSimplifiedView()" \${simplifiedViewEnabled ? 'checked' : ''} style="width: 18px; height: 18px; cursor: pointer; accent-color: #ff8c00; pointer-events: auto; margin: 0;">
             <span style="pointer-events: auto;">Simplified View</span>
           </label>
-        </div>
-        <div id="tree-svg">
-          \${treeSvgData}
-        </div>
       \`;
 
       const svgWrapper = document.getElementById('tree-svg');
@@ -1754,7 +1503,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         return;
       }
 
-      console.log('[Tree Window] SVG element found, width:', svgElement.getAttribute('width'), 'height:', svgElement.getAttribute('height'));
 
       // Use SVG's native viewBox for zoom/pan - keeps rendering sharp at all zoom levels
       svgElement.removeAttribute('width');
@@ -1775,7 +1523,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         : (mainNodesToShow && mainNodesToShow.length > 0 ? mainNodesToShow : [...nodesAdded, ...nodesActive]);
 
       focusNodes.forEach((nodeId) => {
-        const node = svgElement.querySelector('#n' + nodeId);
+        const node = document.getElementById('n' + nodeId);
         if (node) {
           const cx = parseFloat(node.getAttribute('cx') || '0');
           const cy = parseFloat(node.getAttribute('cy') || '0');
@@ -1787,14 +1535,12 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         }
       });
 
-      console.log('[Tree] Found', foundNodes, 'allocated nodes for zoom calculation (DOM)');
 
       // Fallback: if DOM lookup failed to find nodes (race or SVG IDs missing),
       // compute bounds directly from the tree data (node coordinates) using the
       // parsed PoB node IDs. This ensures we can center on selected nodes even
       // when a saved viewBox is absent and the DOM isn't queryable yet.
       if ((foundNodes === 0 || !isFinite(minX)) && currentTreeData && currentSpec.parsedUrl?.nodes && currentSpec.parsedUrl.nodes.length > 0) {
-        console.log('[Tree] DOM lookup failed, falling back to treeData coordinates for focus bounds');
         const nodeLookup = {};
         currentTreeData.graphs.forEach(graph => {
           if (graph.nodes) Object.assign(nodeLookup, graph.nodes);
@@ -1814,14 +1560,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
 
         if (fallbackCount > 0) {
           foundNodes = fallbackCount;
-          console.log('[Tree] Fallback bounds found for', fallbackCount, 'nodes');
-        } else {
-          console.log('[Tree] Fallback also found no node coordinates');
         }
-      }
-
-      if (foundNodes > 0 && isFinite(minX)) {
-        console.log('[Tree] Node bounds: minX=' + minX.toFixed(0) + ', maxX=' + maxX.toFixed(0) + ', minY=' + minY.toFixed(0) + ', maxY=' + maxY.toFixed(0));
       }
 
       // Always use the full tree viewBox as base
@@ -1873,11 +1612,7 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
             focusMaxX = Math.max(maxX, Math.max(nodeCenterX, treeCenterX) + minSpread / 2);
             focusMinY = Math.min(minY, Math.min(nodeCenterY, treeCenterY) - minSpread / 2);
             focusMaxY = Math.max(maxY, Math.max(nodeCenterY, treeCenterY) + minSpread / 2);
-            
-            console.log('[Tree] Expanded focus area to include more context (manual selection)');
           }
-        } else {
-          console.log('[Tree] Step event - focusing tightly on changed nodes (padding=' + padding + ')');
         }
         
         const focusCenterX = (focusMinX + focusMaxX) / 2;
@@ -1903,26 +1638,16 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         const newVbY = focusCenterY - finalHeight / 2;
         
         svgElement.setAttribute('viewBox', newVbX + ' ' + newVbY + ' ' + finalWidth + ' ' + finalHeight);
-        console.log('[Tree] Set initial viewBox to focus area');
       } else {
         svgElement.setAttribute('viewBox', baseViewBox);
       }
 
       // Persist render state for next diff
       window.__lastRenderedNodes = currentNodes;
-      if (searchQuery) applyNodeSearch();
+      if (searchQuery || searchIndex) applyNodeSearch();
       window.__lastRenderedSpecIndex = currentIndex;
 
-      // Debug: sample node
-      const sampleNodeId = nodesAdded[0] || nodesActive[0];
-      if (sampleNodeId) {
-  const nodeElement = svgElement.querySelector('#n' + sampleNodeId);
-        console.log('[Tree] Sample node #' + sampleNodeId + ' exists:', !!nodeElement, nodeElement?.tagName || '');
-        if (nodeElement) {
-          console.log('[Tree] Sample node fill:', window.getComputedStyle(nodeElement).fill);
-        }
-      }
-
+      lastProgressionEvent = 'manual';
       updateNavigation();
     }
 
@@ -2068,33 +1793,15 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
     // Setup node hover tooltips if setting is enabled
     let tooltipEvents;
     let endHover;
-    async function setupNodeTooltips() {
+    function setupNodeTooltips(enabled) {
       try {
         endHover?.();
         tooltipEvents?.abort();
         document.getElementById('node-tooltip')?.remove();
         tooltipEvents = new AbortController();
+        if (!enabled) return;
         const { signal } = tooltipEvents;
-        const { ipcRenderer } = require('electron');
-        
-        // Get the setting from leveling window UI settings
-        // Use local variable (not on window) and default to poe1
-        const overlayVersion = (typeof currentGameVersion !== 'undefined' && currentGameVersion) ? currentGameVersion : 'poe1';
-        const levelingKey = overlayVersion === 'poe1' ? 'levelingWindowPoe1' : 'levelingWindowPoe2';
-        const levelingSettings = await ipcRenderer.invoke('get-setting', levelingKey);
-        const showTooltips = levelingSettings?.uiSettings?.showTreeNodeDetails || false;
-        
-        console.log('[Tree] Overlay version:', overlayVersion);
-        console.log('[Tree] Leveling settings:', levelingSettings);
-        console.log('[Tree] Show tooltips setting:', showTooltips);
-        
-        if (!showTooltips || signal.aborted) {
-          console.log('[Tree] Node tooltips disabled');
-          return;
-        }
-        
-        console.log('[Tree] Setting up node tooltips...');
-        
+
         // Create tooltip element
         const tooltip = document.createElement('div');
         tooltip.id = 'node-tooltip';
@@ -2109,7 +1816,11 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
           pointer-events: none;
           z-index: 100000;
           display: none;
-          max-width: 350px;
+          width: max-content;
+          max-width: min(350px, calc(100vw - 12px));
+          max-height: calc(100vh - 12px);
+          box-sizing: border-box;
+          overflow-wrap: anywhere;
           border: 1px solid rgba(255, 255, 255, 0.2);
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         \`;
@@ -2125,7 +1836,6 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
         // Build a lookup map of all nodes from all graphs
         let nodeLookup = Object.assign({}, ...treeData.graphs.map(graph => graph.nodes));
         
-        console.log('[Tree] Built node lookup with', Object.keys(nodeLookup).length, 'nodes');
         
         // Get current spec to access mastery selections
         const getCurrentMasteries = () => {
@@ -2135,12 +1845,13 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
           return {};
         };
         
-        // Add hover listeners to all node circles in the SVG
+        // Delegate to the document so switching tree versions keeps hover working.
         document.addEventListener('mouseover', (e) => {
           const target = e.target;
           const tag = (target && target.tagName ? String(target.tagName) : '').toLowerCase();
           const elemId = (target && target.id) ? String(target.id) : '';
           if (tag === 'circle' && elemId && elemId.startsWith('n')) {
+            endHover?.();
             const nodeId = elemId.substring(1); // Remove 'n' prefix
             if (currentTreeData && treeData !== currentTreeData) {
               treeData = currentTreeData;
@@ -2179,36 +1890,38 @@ function buildTreeWindowHtml(ultraMinimal: boolean = false, pinned: boolean = tr
               tooltip.innerHTML = tooltipHTML;
               tooltip.style.display = 'block';
               
-              // Position tooltip near mouse
+              // Place the tooltip on the side with room, including near
+              // the right and bottom edges of the floating tree window.
+              const { width, height } = tooltip.getBoundingClientRect();
+              const position = (cursor, size, limit) => Math.max(6,
+                cursor + size + 21 <= limit ? cursor + 15 : cursor - size - 15);
               const updateTooltipPosition = (event) => {
-                tooltip.style.left = (event.clientX + 15) + 'px';
-                tooltip.style.top = (event.clientY + 15) + 'px';
+                tooltip.style.left = position(event.clientX, width, innerWidth) + 'px';
+                tooltip.style.top = position(event.clientY, height, innerHeight) + 'px';
               };
-              
+
               updateTooltipPosition(e);
               
-              const mouseMoveHandler = (event) => updateTooltipPosition(event);
               const mouseOutHandler = () => {
                 endHover = null;
                 tooltip.style.display = 'none';
-                document.removeEventListener('mousemove', mouseMoveHandler);
+                document.removeEventListener('mousemove', updateTooltipPosition);
                 if (target && target.removeEventListener) target.removeEventListener('mouseout', mouseOutHandler);
               };
               
               endHover = mouseOutHandler;
-              document.addEventListener('mousemove', mouseMoveHandler);
+              document.addEventListener('mousemove', updateTooltipPosition);
               if (target && target.addEventListener) target.addEventListener('mouseout', mouseOutHandler);
             }
           }
         }, { signal });
         
-        console.log('[Tree] Node tooltips enabled');
       } catch (e) {
         console.error('[Tree] Failed to setup tooltips:', e);
       }
     }
 
-    console.log('[Tree Window] Ready');
+    ipcRenderer.send('tree-window-ready');
   </script>
 </body>
 </html>`;
@@ -2219,7 +1932,7 @@ export function createPassiveTreeWindow(onReady?: () => void): BrowserWindow {
     bringToFront('tree');
     treeWindow.focus();
     if (onReady) {
-      if (treeWindow.webContents.isLoading()) treeWindow.webContents.ipc.once('tree-window-ready', onReady);
+      if (!readyTrees.has(treeWindow)) treeWindow.webContents.ipc.once('tree-window-ready', onReady);
       else onReady();
     }
     return treeWindow;
@@ -2255,7 +1968,10 @@ export function createPassiveTreeWindow(onReady?: () => void): BrowserWindow {
   // Register with overlay z-order manager.
   try { registerOverlayWindow('tree', treeWindow, pinned, true); } catch {}
 
-  if (onReady) treeWindow.webContents.ipc.once('tree-window-ready', onReady);
+  win.webContents.ipc.once('tree-window-ready', () => {
+    readyTrees.add(win);
+    if (treeWindow === win && !win.isDestroyed()) onReady?.();
+  });
   treeWindow.webContents.ipc.handle('tree-window-template', (_event, version: string, game: string) => {
     const key = game === 'poe2' ? resolvePoe2TreeKey(version) : resolvePoe1TreeVersion(version);
     const { svg, viewBox } = getTreeTemplate(key);
@@ -2350,7 +2066,7 @@ export function getPassiveTreeWindow(): BrowserWindow | null {
   return treeWindow;
 }
 
-export function sendTreeData(treeSpecs: any[], gameVersion: 'poe1' | 'poe2' = 'poe1', currentAct: number = 1, characterLevel: number = 1, autoDetectEnabled: boolean = true, savedTreeIndex?: number, treeVersion?: string, buildSource?: 'pob' | 'mobalytics' | 'maxroll'): void {
+export function sendTreeData(treeSpecs: any[], gameVersion: 'poe1' | 'poe2' = 'poe1', currentAct: number = 1, characterLevel: number = 1, autoDetectEnabled: boolean = true, savedTreeIndex?: number, treeVersion?: string, buildSource?: 'pob' | 'mobalytics' | 'maxroll', showTreeNodeDetails = false): void {
   if (!treeWindow || treeWindow.isDestroyed()) {
     console.warn('[Tree Window] Cannot send tree data - window not available');
     return;
@@ -2419,12 +2135,22 @@ export function sendTreeData(treeSpecs: any[], gameVersion: 'poe1' | 'poe2' = 'p
     autoDetectEnabled,
     savedTreeIndex,
     savedViewBox,
+    showTreeNodeDetails,
     buildSource, // Send buildSource to renderer for node progression UI
   });
 }
 
 export function isTreeWindowOpen(): boolean {
   return treeWindow !== null && !treeWindow.isDestroyed();
+}
+
+export function setTreeNodeDetails(enabled: boolean): void {
+  if (treeWindow && !treeWindow.isDestroyed()) treeWindow.webContents.send('tree-node-details', enabled);
+}
+
+export function setTreeAutoDetect(enabled: boolean): void {
+  if (!treeWindow || treeWindow.isDestroyed()) return;
+  treeWindow.webContents.send('tree-auto-detect', enabled);
 }
 
 export function updateTreeWindowContext(currentAct: number, characterLevel: number): void {

@@ -1,0 +1,174 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
+import type { OverlayVersion } from '../../types/overlayVersion.js';
+import type { ModSource, Range, RuneArt } from '../../shared/price.js';
+
+type Matcher = [template: string, sign: 1 | -1, constant: number | null];
+type Entry = [ids: Partial<Record<ModSource | 'sanctum', string>>, better: 1 | -1 | 0, inverted: boolean,
+  option: boolean, scope: string | null, local: boolean, matchers: Matcher[]];
+type Translation = { entry: Entry; matcher: Matcher; tokens: string[] };
+export interface StatMatch {
+  id: string;
+  template: string;
+  pair?: [number, number];
+  value?: number;
+  direction: 1 | -1 | 0;
+  step?: number;
+  bounds?: Range;
+  inverted: boolean;
+  option?: number;
+  fallback: boolean;
+}
+
+// Only trusted local templates are indexed. The signature groups identical
+// wording, but numeric constants still have to agree before selecting a stat.
+const token = /#|[+-]?\d+(?:\.\d+)?/g;
+function signature(s: string) {
+  return s.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').replace(token, '#').trim();
+}
+function average(values: number[]): number {
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+export function parseRoll(text: string) {
+  const ranges = new Map<number, [number, number]>();
+  let index = 0;
+  const label = text.replace(/\s+[—–-] Unscalable Value$/i, '')
+    // The advanced copy marks variable words, too. Keep the actual skill
+    // or conqueror. Never strip ordinary parenthesized parts of a modifier.
+    .replace(/\(\.\.\.\)/g, '')
+    .replace(/(\bto Level of all [A-Za-z '-]+)\(Fireball-Mana-Infused Staff\)(?= Gems?$)/gim, '$1')
+    .replace(/^(Commissioned .+ coins to commemorate \w+)\(Cadiro-Victario\)$/gim, '$1')
+    .replace(/([+-]?\d+(?:\.\d+)?)(?:\(([+-]?\d+(?:\.\d+)?)(?:-([+-]?\d+(?:\.\d+)?))?\))?/g,
+      (_, current: string, lo?: string, hi?: string) => {
+        if (lo !== undefined) ranges.set(index, [Number(lo), Number(hi ?? lo)]);
+        index++;
+        return current;
+      });
+  return { label, ranges, tokens: label.match(token) ?? [] };
+}
+
+type Scope = { category?: string; itemClass: string; name: string; base: string; unique: boolean };
+function matchesScope(scope: string, { category = '', itemClass, name, base, unique }: Scope) {
+  switch (scope) {
+    case 'ARMOUR': return category.startsWith('armour.') && category !== 'armour.quiver';
+    case 'WEAPON': return category.startsWith('weapon.');
+    case 'HEIST_EQUIPMENT': return category.startsWith('heistequipment.');
+    case 'Sanctum Relic': return category === 'sanctum.relic';
+    case 'TowerAugment': return category === 'map.tablet';
+    case 'Flask': return category === 'flask';
+    case 'Unique': return unique;
+    default: return scope === base || scope === name || itemClass === scope || itemClass === scope + 's';
+  }
+}
+
+class PriceCatalog {
+  readonly augments: (RuneArt & { lines: string[] })[];
+  readonly names: Record<string, string[]>;
+  readonly byText = new Map<string, Translation[]>();
+  readonly multiline = new Map<string, Set<number>>();
+  constructor(private game: OverlayVersion) {
+    const root = __dirname.includes('app.asar') ? process.resourcesPath : join(__dirname, '../../../resources');
+    const input: { rows: Entry[]; names: Record<string, string[]>; augments?: PriceCatalog['augments'] } =
+      JSON.parse(brotliDecompressSync(readFileSync(join(root, 'price', game + '.json.br'))).toString());
+    this.names = input.names;
+    this.augments = input.augments ?? [];
+    for (const entry of input.rows) {
+      for (const matcher of entry[6]) {
+        const key = signature(matcher[0]);
+        const lines = matcher[0].split('\n');
+        if (lines.length > 1) {
+          const head = signature(lines[0]);
+          const lengths = this.multiline.get(head) ?? new Set<number>();
+          lengths.add(lines.length);
+          this.multiline.set(head, lengths);
+        }
+        const pool = this.byText.get(key) ?? [];
+        pool.push({ entry, matcher, tokens: matcher[0].match(token) ?? [] });
+        this.byText.set(key, pool);
+      }
+    }
+  }
+
+  // Magic items have only one name line. Prefer the longest complete base in
+  // the supplied class, so a prefix like "Crackling" cannot enter the search.
+  baseFor(itemClass: string, fullName: string) {
+    const key = itemClass.replace(/ /g, '_').replace(/Handed_/g, 'Hand_');
+    const full = ' ' + fullName.toLowerCase() + ' ';
+    const candidates = Object.hasOwn(this.names, key) ? this.names[key] : Object.values(this.names).flat();
+    let best = '';
+    for (const base of candidates) {
+      if (base.length > best.length && full.includes(' ' + base.toLowerCase() + ' ')) best = base;
+    }
+    return best;
+  }
+
+  continuationSizes(label: string) {
+    const sizes = this.multiline.get(signature(label));
+    return sizes ? Array.from(sizes).sort((a, b) => b - a) : [];
+  }
+
+  resolve(roll: ReturnType<typeof parseRoll>, source: ModSource, item: Scope): StatMatch | undefined {
+    let key = signature(roll.label);
+    // Older English copies used the long form for this local item affix.
+    if (this.game === 'poe1' && key === '#% increased rarity of items found') key = '#% to item rarity';
+    const translations = this.byText.get(key) ?? [];
+    const matches: Array<StatMatch & { score: number }> = [];
+    for (const { entry, matcher, tokens } of translations) {
+      const [ids, direction, inverted, usesOption, scope, local] = entry;
+      const [, sign, constant] = matcher;
+      // The Shield discriminator resolves two *explicit* mana-on-kill stats.
+      // Only the first has a rune ID, used by Zalatl on martial weapons.
+      const zalatl = source === 'rune' && this.game === 'poe2' && scope === 'Shield'
+        && key === 'recover #% of maximum mana on kill' && item.category?.startsWith('weapon.');
+      if (scope && !zalatl && !matchesScope(scope, item)) continue;
+      if (tokens.length !== roll.tokens.length || tokens.some((t, i) => t !== '#' && t !== roll.tokens[i])) continue;
+      const canFallback = source === 'fractured' || source === 'desecrated' || source === 'crafted' || source === 'mutated';
+      const relic = this.game === 'poe2' && item.category === 'sanctum.relic' && source === 'explicit';
+      const native = relic ? ids.sanctum ?? ids.explicit : ids[source];
+      const id = native ?? (canFallback ? ids.explicit : undefined);
+      if (!id || (usesOption && constant == null)) continue;
+      const indices = tokens.flatMap((t, i) => t === '#' ? [i] : []);
+      // Flat damage uses the midpoint. Some single effects repeat the same
+      // roll across lines. Do not average unrelated values into one stat.
+      const values = indices.map(i => Number(roll.tokens[i]));
+      const pair = indices.length === 2 && /# (?:to|-) #/i.test(matcher[0]);
+      if (indices.length > 1) {
+        const repeat = matcher[0].includes('\n') && values.every(v => v === values[0]);
+        if (!pair && !repeat) continue;
+      }
+      const value = values.length ? average(values) : (usesOption ? undefined : constant ?? undefined);
+      if (value !== undefined && !Number.isFinite(value)) continue;
+      let bounds: Range | undefined;
+      if (indices.length && indices.every(i => roll.ranges.has(i))) {
+        const limits = indices.map(i => roll.ranges.get(i)!);
+        bounds = { min: average(limits.map(pair => Math.min(...pair))), max: average(limits.map(pair => Math.max(...pair))) };
+      }
+      const step = indices.some(i => (roll.tokens[i].split('.')[1]?.length ?? 0) > 1) ? 0.01 :
+        indices.some(i => roll.tokens[i].includes('.')) || (value != null && !Number.isInteger(value)) ? 0.1 : 1;
+      const isEquipment = item.category?.startsWith('weapon.') || item.category?.startsWith('armour.');
+      const score = (relic && ids.sanctum ? 32 : 0) + (scope ? 16 : 0) + (id === native ? 8 : 0) + (local === !!isEquipment ? 2 : 0)
+        + (indices.length === 0 ? 1 : 0);
+      // Keep "reduced 7%" as 7 with an editable maximum. Trade may store
+      // that as -7 increased, or invert the sign again in its own index.
+      const negate = sign === -1 && indices.length > 0;
+      matches.push({ id, direction: negate && direction ? (direction === 1 ? -1 : 1) : direction,
+        inverted: inverted !== negate, value, step, bounds, score, template: matcher[0],
+        pair: pair ? [values[0], values[1]] : undefined,
+        option: usesOption ? constant! : undefined, fallback: id !== native });
+    }
+    matches.sort((a, b) => b.score - a.score);
+    const best = matches[0];
+    if (!best || matches.some(m => m.score === best.score && (m.id !== best.id || m.option !== best.option))) return;
+    return best;
+  }
+}
+
+// A price check in the selected game is the only operation that loads this.
+// Switching games replaces the index instead of keeping both in memory.
+let loaded: { game: OverlayVersion; catalog: PriceCatalog } | undefined;
+export function priceCatalog(game: OverlayVersion) {
+  if (loaded?.game !== game) loaded = { game, catalog: new PriceCatalog(game) };
+  return loaded.catalog;
+}

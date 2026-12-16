@@ -18,6 +18,12 @@ interface LevelingSettingsSplashParams {
 
 let activeSettingsWindow: BrowserWindow | null = null;
 
+export function updateClientTracking(status: unknown): void {
+  if (activeSettingsWindow && !activeSettingsWindow.isDestroyed()) {
+    activeSettingsWindow.webContents.send('client-tracking', status);
+  }
+}
+
 export function openLevelingSettingsSplash(params: LevelingSettingsSplashParams): void {
   // If already open, just focus it (and optionally switch tab)
   if (activeSettingsWindow && !activeSettingsWindow.isDestroyed()) {
@@ -118,7 +124,7 @@ function buildLevelingSettingsSplashHtml(
   const autoDetectLevelingSets = currentSettings.uiSettings?.autoDetectLevelingSets ?? true;
   const opacity = currentSettings.uiSettings?.opacity ?? 96;
   const fontSize = currentSettings.uiSettings?.fontSize ?? 12;
-  const zoomLevel = currentSettings.uiSettings?.zoomLevel ?? 100;
+  const zoomLevel = currentSettings.uiSettings?.zoomLevel ?? currentSettings.uiSettings?.zoom ?? 100;
   const visibleSteps = currentSettings.uiSettings?.visibleSteps ?? 99;
   const wideMode = currentSettings.wideMode ?? false;
   
@@ -1154,8 +1160,23 @@ function buildLevelingSettingsSplashHtml(
         
         <div class="setting-item" style="flex-direction: column; align-items: stretch;">
           <div class="setting-label">
+            <div class="setting-name">Client.txt Path</div>
+            <div class="setting-description">Location of your ${overlayVersion === 'poe2' ? 'Path of Exile 2' : 'Path of Exile'} Client.txt log file</div>
+          </div>
+
+          <div class="file-path-display" id="clientPathDisplay">${clientTxtPath.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>
+          <div class="setting-description" style="font-size:12px;line-height:1.5" id="clientTracking" role="status">Checking the log...</div>
+
+          <div class="button-group">
+            <button class="action-btn" onclick="autoDetectPath()">Auto Detect</button>
+            <button class="action-btn" onclick="selectPath()">Browse...</button>
+          </div>
+        </div>
+
+        <div class="setting-item" style="flex-direction: column; align-items: stretch;">
+          <div class="setting-label">
             <div class="setting-name">Auto-detect Mode</div>
-            <div class="setting-description">Controls how zone changes trigger task completion</div>
+            <div class="setting-description">Choose when to mark the previous visit complete.</div>
           </div>
           
           <select class="setting-select" id="autoDetectModeSelect" onchange="updateAutoDetectMode(this.value)">
@@ -1164,31 +1185,20 @@ function buildLevelingSettingsSplashHtml(
             <option value="trust" ${autoDetectMode === 'trust' ? 'selected' : ''}>Trust</option>
           </select>
           
-          <div class="info-box" style="margin-top: 8px; font-size: 13px;">
-            <strong>Hybrid (Default):</strong> Only auto-completes tasks if you enter the correct next zone. Prevents false positives if you accidentally visit wrong zones.<br><br>
-            <strong>Strict:</strong> Validates both the destination AND source zone before auto-completing. Most accurate mode but requires exact zone transitions.<br><br>
-            <strong>Trust:</strong> Always auto-completes previous zone when entering any new zone. Can cause false positives if you skip around.
+          <div class="setting-description" style="font-size:12px;line-height:1.6;margin-top:4px">
+            <b>Hybrid</b> requires the next destination in the guide.<br>
+            <b>Strict</b> also requires you to leave the expected zone.<br>
+            <b>Trust</b> accepts other campaign destinations and can skip steps.
           </div>
         </div>
-        
+
         <div class="setting-item" style="flex-direction: column; align-items: stretch;">
-          <div class="setting-label">
-            <div class="setting-name">Client.txt Path</div>
-            <div class="setting-description">Location of your ${overlayVersion === 'poe2' ? 'Path of Exile 2' : 'Path of Exile'} Client.txt log file</div>
-          </div>
-          
-          <div class="file-path-display" id="clientPathDisplay">${clientTxtPath}</div>
-          
-          <div class="button-group">
-            <button class="action-btn" onclick="autoDetectPath()">🔍 Auto Detect</button>
-            <button class="action-btn" onclick="selectPath()">📁 Browse...</button>
-          </div>
-          
           <div class="info-box">
-            <strong>GGG Policy:</strong> Reading the game's log files is officially allowed by GGG.<br>
-            "Reading the game's log files is okay as long as the user is aware of what you are doing with that data."<br>
-            Cleaning the log file can improve game performance by removing old entries.<br><br>
-            <strong>⚠️ Troubleshooting:</strong> If auto-detection doesn't work, try running the app as administrator. Some antivirus or system permissions may block file access.
+            XileHUD reads zone and level changes from the game log on this computer.<br><br>
+            If the zone stays the same, start the game and click <strong>Auto Detect</strong>.
+            You can also use <strong>Browse</strong> to select <strong>logs\\Client.txt</strong>
+            in the game folder. Enter another area to check the connection.
+            You don't need to restart XileHUD or clear the log.
           </div>
           
           <div class="button-group">
@@ -1310,10 +1320,22 @@ function buildLevelingSettingsSplashHtml(
         
         <div class="setting-item" style="flex-direction: column; align-items: stretch;">
           <div class="setting-label">
-            <div class="setting-name">Reset Progress</div>
-            <div class="setting-description">Clear all completed quest steps and start fresh</div>
+            <div class="setting-name">Switch runs</div>
+            <div class="setting-description">Keep one previous run for this game. Switching saves your steps and completed act times. Your build and run history stay in place.</div>
+            <div class="setting-description" id="previousRun" role="status"></div>
           </div>
-          <button class="action-btn danger" onclick="resetProgress()" style="margin-top: 8px;">🔄 Reset All Progress</button>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button class="action-btn" onclick="switchRun('new')">Start new run</button>
+            <button class="action-btn" id="returnToRun" onclick="switchRun('previous')" disabled>Switch to previous run</button>
+          </div>
+        </div>
+
+        <div class="setting-item" style="flex-direction: column; align-items: stretch;">
+          <div class="setting-label">
+            <div class="setting-name">Reset Progress</div>
+            <div class="setting-description">Clear this run's completed steps and act times without saving a backup.</div>
+          </div>
+          <button class="action-btn danger" onclick="resetProgress()" style="margin-top: 8px;">Reset current run</button>
         </div>
         
         <div class="setting-item" style="flex-direction: column; align-items: stretch;">
@@ -1329,6 +1351,33 @@ function buildLevelingSettingsSplashHtml(
   
   <script>
     const { ipcRenderer } = require('electron');
+
+    function showClientTracking(status) {
+      const previous = status.previousRun;
+      document.getElementById('returnToRun').disabled = !previous;
+      document.getElementById('previousRun').textContent = previous
+        ? 'Previous run · Act ' + previous.act + ' · ' + previous.steps + ' completed ' + (previous.steps === 1 ? 'step' : 'steps')
+        : 'No previous run saved.';
+      const line = document.getElementById('clientTracking');
+      const file = document.getElementById('clientPathDisplay');
+      if (status.path) file.textContent = status.path;
+      const zone = status.zone;
+      const messages = {
+        locating: 'Looking for the game log...',
+        missing: 'Log not found. Start the game or select Client.txt.',
+        reading: 'Reading the game log...',
+        waiting: 'Connected. Waiting for a zone change.',
+        outside: 'Connected. The last area is outside the guide or could not be identified.',
+        unreadable: 'Cannot read the selected file. Check the file and its permissions.'
+      };
+      line.textContent = status.phase === 'tracking' && zone
+        ? 'Last detected zone · Act ' + zone.actNumber + ' · ' + zone.zoneName
+        : messages[status.phase] || 'Waiting for the game log.';
+      line.style.color = status.phase === 'tracking' ? '#8fdda4' :
+        ['missing','unreadable'].includes(status.phase) ? '#ffc078' : '';
+    }
+    ipcRenderer.on('client-tracking', (_, status) => showClientTracking(status));
+    ipcRenderer.invoke('get-client-tracking').then(showClientTracking);
     
     function switchTab(tabName) {
       // Update buttons
@@ -1425,11 +1474,12 @@ function buildLevelingSettingsSplashHtml(
     }
     
     function autoDetectPath() {
+      document.getElementById('clientTracking').textContent = 'Looking for the game log...';
       ipcRenderer.invoke('auto-detect-client-txt').then(result => {
         if (result.success) {
           document.getElementById('clientPathDisplay').textContent = result.path;
         } else {
-          alert('Could not auto-detect Client.txt. Please use Browse to select it manually.');
+          document.getElementById('clientTracking').textContent = 'No active installation found. Use Browse to select the log.';
         }
       });
     }
@@ -1456,8 +1506,17 @@ function buildLevelingSettingsSplashHtml(
       }
     }
     
+    async function switchRun(action) {
+      const message = action === 'new'
+        ? 'Start at Act 1? Your current progress will replace any previous backup.'
+        : 'Return to the previous run? Your current run will be saved in its place.';
+      if (!confirm(message)) return;
+      const changed = await ipcRenderer.invoke('switch-leveling-run', action);
+      if (!changed) alert(action === 'new' ? 'The guide is already at the start.' : 'No previous run saved.');
+    }
+
     function resetProgress() {
-      if (confirm('This will reset all your leveling progress. Are you sure?')) {
+      if (confirm('Clear the current run without making a backup?')) {
         ipcRenderer.invoke('reset-leveling-progress').then(() => {
           alert('Progress has been reset!');
         });

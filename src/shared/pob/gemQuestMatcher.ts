@@ -5,9 +5,11 @@
  * This enriches our leveling steps with specific gem information from the PoB build.
  */
 
-import questsData from '../../data/leveling-data/quests.json';
-import gemsData from '../../data/leveling-data/gems.json';
-import { GemRequirement } from './types';
+import type questsData from '../../data/leveling-data/quests.json';
+import type gemsData from '../../data/leveling-data/gems.json';
+import gemColours from '../../data/leveling-data/gem-colours.json';
+import type { GemRequirement } from './types';
+import { loadLevelingData } from './levelingData.js';
 
 interface QuestGemReward {
   classes: string[];
@@ -38,19 +40,144 @@ interface GemData {
 type QuestsData = Record<string, Quest>;
 type GemsData = Record<string, GemData>;
 
-const quests = questsData as QuestsData;
-// Older PoB builds use the original names. Resolve both names to the same
-// metadata ID so the quest and vendor tables only need one entry per gem.
-const gemsByName = new Map<string, [string, GemData]>();
-for (const entry of Object.entries(gemsData as GemsData)) {
-  for (const name of [entry[1].name, entry[1].oldName]) {
-    if (name && !gemsByName.has(name.toLowerCase())) gemsByName.set(name.toLowerCase(), entry);
-  }
+function readQuests(): QuestsData {
+  return loadLevelingData<typeof questsData>('quests.json');
 }
+
+interface GemSource {
+  quest: string;
+  act: string;
+  npc: string;
+  classes: string[];
+  kind: 'quest' | 'vendor';
+}
+
+// Build the index only on a PoE1 import or gem lookup. Both the guide and
+// the gem details window use exactly these NPCs and class restrictions.
+function indexGems() {
+  const byName = new Map<string, [string, GemData]>();
+  const sources = new Map<string, GemSource[]>();
+  for (const quest of Object.values(readQuests())) {
+    for (const [key, offer] of Object.entries(quest.reward_offers)) {
+      if (key.endsWith('_tencent')) continue;
+      for (const kind of ['quest', 'vendor'] as const) {
+        for (const [id, reward] of Object.entries(offer[kind])) {
+          const rows = sources.get(id) ?? [];
+          rows.push({
+            quest: quest.name, act: 'Act ' + quest.act, kind,
+            npc: kind === 'quest' ? offer.quest_npc : offer.vendor[id].npc,
+            classes: reward.classes
+          });
+          sources.set(id, rows);
+        }
+      }
+    }
+  }
+  const catalog: GemsData = loadLevelingData<typeof gemsData>('gems.json');
+  for (const entry of Object.entries(catalog)) {
+    for (const name of [entry[1].name, entry[1].oldName]) {
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const previous = byName.get(key);
+      // Convocation has retired and current IDs with the same display name.
+      if (!previous || (!sources.has(previous[0]) && sources.has(entry[0]))) byName.set(key, entry);
+    }
+  }
+  return { byName, sources };
+}
+
+let index: ReturnType<typeof indexGems> | undefined;
 
 function findGemEntry(name: string) {
   const key = name.replace(/^Support:\s*/i, '').trim().toLowerCase();
-  return gemsByName.get(key) ?? gemsByName.get(key + ' support');
+  const { byName } = index ??= indexGems();
+  return byName.get(key) ?? byName.get(key + ' support');
+}
+
+export function guideGemInfo(name: string) {
+  const entry = findGemEntry(name);
+  if (!entry) return;
+  const [id, gem] = entry;
+  return { gem, sources: index!.sources.get(id) ?? [] };
+}
+
+interface GuideGemStep {
+  id: string;
+  type: string;
+  hidden?: string;
+  quest?: string;
+  whenOptionalHidden?: { quest?: string };
+  rewardNpc?: string;
+}
+
+export interface GuideGem {
+  name: string;
+  vendor: string;
+  rewardType: 'quest' | 'vendor';
+  color: string;
+  skillSetTitle?: string;
+}
+
+/** Walk the route in order. Only an explicit quest turn-in unlocks its offers.
+ * A quest can have multiple choices, sometimes at different NPCs and visits.
+ * For each choice, take one eligible gem in build order, then buy the rest.
+ */
+export function planGuideGems(
+  acts: { actNumber: number; steps: GuideGemStep[] }[],
+  gems: Pick<GemRequirement, 'name' | 'skillSetTitle'>[],
+  characterClass: string,
+  showOptional: boolean
+): Record<string, GuideGem[]> {
+  const plan: Record<string, GuideGem[]> = {};
+  const wanted = new Map<string, { gem: GemData; skillSetTitle?: string }>();
+  for (const item of gems) {
+    const entry = typeof item?.name === 'string' && findGemEntry(item.name);
+    if (entry && !wanted.has(entry[0])) {
+      const title = typeof item.skillSetTitle === 'string' ? item.skillSetTitle : undefined;
+      wanted.set(entry[0], { gem: entry[1], skillSetTitle: title });
+    }
+  }
+  const available = (reward?: QuestGemReward) => reward &&
+    (!reward.classes.length || reward.classes.includes(characterClass));
+  const chosen = new Set<string>();
+  const take = (stepId: string, id: string, vendor: string, rewardType: GuideGem['rewardType']) => {
+    const {gem, skillSetTitle} = wanted.get(id)!;
+    const color = gemColours[gem.primary_attribute as keyof typeof gemColours] ?? gemColours.none;
+    (plan[stepId] ??= []).push({name: gem.name, vendor, rewardType, color, skillSetTitle});
+    wanted.delete(id);
+  };
+  for (const act of acts) {
+    for (const step of act.steps) {
+      if (!wanted.size) return plan;
+      if (!showOptional && (step.type === 'optional' || step.hidden === 'optional')) continue;
+      const name = showOptional ? step.quest : step.whenOptionalHidden?.quest ?? step.quest;
+      if (!name) continue;
+      const names = name.split(/\s*&\s*/);
+      const offers = Object.values(readQuests())
+        .filter(q => Number(q.act) === act.actNumber && names.includes(q.name))
+        .flatMap(q => Object.entries(q.reward_offers))
+        .filter(([, offer]) => !step.rewardNpc || offer.quest_npc === step.rewardNpc);
+
+      // Mercy Mission lists the vendor inventory on its flask choice and
+      // the free gems on another. Process all free choices before shopping.
+      for (const [offerId, offer] of offers) {
+        if (chosen.has(offerId)) continue;
+        for (const id of wanted.keys()) {
+          if (!available(offer.quest?.[id])) continue;
+          take(step.id, id, offer.quest_npc, 'quest');
+          chosen.add(offerId);
+          break;
+        }
+      }
+      for (const [, offer] of offers) {
+        for (const id of wanted.keys()) {
+          const sale = offer.vendor?.[id];
+          if (available(sale)) take(step.id, id, sale.npc, 'vendor');
+        }
+      }
+    }
+  }
+  return plan;
 }
 
 export interface GemQuestMatch {
@@ -82,7 +209,7 @@ export function findQuestRewardGem(
   const [gemId, gemData] = gemEntry;
 
   // Search through all quests for this gem as a QUEST REWARD
-  for (const quest of Object.values(quests)) {
+  for (const quest of Object.values(readQuests())) {
     for (const [rewardOfferId, rewardOffer] of Object.entries(quest.reward_offers)) {
       const questReward = rewardOffer.quest[gemId];
       if (questReward) {
@@ -127,7 +254,7 @@ export function findVendorRewardGem(
   const [gemId, gemData] = gemEntry;
 
   // Search through all quests for this gem as a VENDOR REWARD
-  for (const quest of Object.values(quests)) {
+  for (const quest of Object.values(readQuests())) {
     for (const [rewardOfferId, rewardOffer] of Object.entries(quest.reward_offers)) {
       const vendorReward = rewardOffer.vendor[gemId];
       if (vendorReward) {
@@ -212,7 +339,7 @@ export function getGemsForQuest(
   characterClass: string,
   pobGems: GemRequirement[]
 ): GemQuestMatch[] {
-  const quest = quests[questId];
+  const quest = readQuests()[questId];
   if (!quest) return [];
 
   const matches: GemQuestMatch[] = [];
@@ -313,7 +440,7 @@ export function matchGemsForStep(
   npcName: string | null,
   characterClass: string
 ): { takeGems: GemQuestMatch[], buyGems: GemQuestMatch[] } {
-  const quest = quests[questId];
+  const quest = readQuests()[questId];
   if (!quest) {
     return { takeGems: [], buyGems: [] };
   }

@@ -137,7 +137,7 @@
   "description": "Supports any skill that hits enemies.",
   "stats": [
     "Supported Skills have (10-20)% chance to cause Monsters to Flee on Hit",
-    "Hits froms Supported Skills cannot kill Enemies"
+    "Hits from Supported Skills cannot kill Enemies"
   ],
   "gemDescription": "Supports any skill that hits enemies.",
   "explicitMods": [],

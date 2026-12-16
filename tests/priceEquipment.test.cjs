@@ -1,0 +1,333 @@
+// Offline English item copies. Exercise the same parser and Trade builder used by the window.
+require('tsx/cjs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { planPriceCheck } = require('../src/main/price/item.ts');
+const { buildRequest } = require('../src/main/price/query.ts');
+const { validDefaults } = require('../src/main/price/equipment.ts');
+const { suggestedRange } = require('../src/shared/price.ts');
+const { readLocalRates } = require('../src/main/price/localRates.ts');
+const { estimate, orderedPage } = require('../src/renderer/price/comparison.ts');
+const { HOUR_MS } = require('../src/shared/historyPrices.ts');
+
+const iron = 'Greater Iron Rune';
+const pair = [iron, iron];
+const defaults = { weapon: iron, armour: iron };
+const copy = ({ cls = 'Bows', base = 'Warmonger Bow', unique, properties = 'Physical Damage: 200-400 (augmented)\nAttacks per Second: 1.50',
+  sockets = 'S S', runes, mods = '100% increased Physical Damage', state = '' } = {}) => [
+  `Item Class: ${cls}\nRarity: ${unique ? 'Unique' : 'Rare'}\n${unique || 'Dusk Flight'}\n${base}`,
+  properties, sockets && 'Sockets: ' + sockets, 'Item Level: 84', runes, mods, state
+].filter(Boolean).join('\n--------\n');
+const check = (fields, prefs, edit, game = 'poe2') => planPriceCheck(copy(fields), game, 1, undefined, prefs, edit);
+const filter = (p, k) => p.card.filters.find(f => f.key === 'p-' + k);
+const value = (p, k) => filter(p, k)?.value;
+const gear = p => p.card.gear;
+
+test('default damage filters follow non-rune rolls while totals include runes', async () => {
+  const fields = { properties: 'Physical Damage: 100-200\nLightning Damage: 2-60\nAttacks per Second: 1.50',
+    runes: 'Adds 2 to 60 Lightning Damage (rune)', mods: 'Adds 2 to 4 Fire Damage to Spells' };
+  const plain = await check(fields);
+  assert.equal(value(plain,'dps'), 272);
+  for (const key of ['ilvl','pdps','edps']) {
+    assert.ok(filter(plain,key).secondary);
+    assert.ok(!filter(plain,key).picked);
+  }
+  assert.ok(filter(plain,'dps').picked);
+  const rolled = await check({ ...fields, mods: '110(100-120)% increased Physical Damage' });
+  assert.ok(!filter(rolled,'pdps').secondary);
+  assert.ok(filter(rolled,'edps').secondary);
+  const preview = await check({mods:'12% increased Attack Speed'}, { defaults, quality20:true });
+  assert.ok(filter(preview,'pdps').secondary);
+  assert.ok(filter(preview,'quality').secondary);
+  assert.ok(value(preview,'dps') > 450);
+});
+
+test('both games show local damage rolls and quality above 20 by default', async () => {
+  for (const game of ['poe1','poe2']) for (const q of [20,21]) {
+    const p = await check({properties:'Quality: +' + q + '%\nPhysical Damage: 50-100\nElemental Damage: 8-22\nAttacks per Second: 1.5',
+      mods:'Adds 8(7-9) to 22(20-24) Fire Damage (fractured)\nAdds 3 to 7 Physical Damage (crafted)'}, {}, undefined, game);
+    assert.ok(!filter(p,'edps').secondary);
+    assert.ok(!filter(p,'pdps').secondary);
+    assert.equal(!!filter(p,'quality').secondary, q === 20);
+    assert.ok(!p.card.filters.some(f => f.secondary && f.picked));
+  }
+});
+
+test('PoE2 uses the catalog art for every augment, including renamed idols and rune tiers', () => {
+  const { priceCatalog } = require('../src/main/price/catalog.ts');
+  const { augments } = require('../data/poe2/Rise of the Abyssal/Augments.json');
+  const { existsSync } = require('node:fs');
+  const { join } = require('node:path');
+  const catalog = priceCatalog('poe2').augments;
+  assert.equal(catalog.length, augments.length);
+  for (const {name, imageLocal} of augments) {
+    assert.equal(catalog.find(r => r.name === name)?.imageLocal, imageLocal, name);
+    assert.match(imageLocal, /^augments\/[a-z0-9_-]+\.webp$/);
+    assert.ok(existsSync(join(__dirname,'../bundled-images',imageLocal)), name);
+  }
+});
+
+test('icons follow the actual effects on a copied sword, mixed previews and compound augments', async () => {
+  const art = p => p.card.filters.filter(f => f.source === 'rune').map(f => f.runeArt.map(a => a.name));
+  const sword = {cls:'Two Hand Swords',base:'Bastard Sword',unique:'Shiversting',
+    runes:'14% increased Physical Damage (rune)\nAdds 4 to 6 Fire Damage (rune)'};
+  assert.deepEqual(art(await check(sword)), [['Lesser Iron Rune'],['Lesser Desert Rune']]);
+  assert.deepEqual(art(await check({}, {defaults})), [pair]);
+  assert.deepEqual(art(await check({}, {}, {runes:[iron,'Perfect Iron Rune']})), [[iron,'Perfect Iron Rune']]);
+  const body = await check({cls:'Body Armours',base:'Simple Robe',properties:'Armour: 120'},
+    {}, {runes:['Rune of Foundations','']});
+  assert.deepEqual(art(body), Array(3).fill(['Rune of Foundations']));
+  const unknown = await check({runes:'36% increased Physical Damage (rune)'});
+  assert.deepEqual(art(unknown), [[]], '20 + 16 and 18 + 18 have the same total');
+  assert.deepEqual(art(await check({runes:'Unknown effect (rune)'})), [[]]);
+});
+
+test('recompute from the original, invert local increases, and send projected properties to Trade', async () => {
+  const p = await check({}, { defaults });
+  assert.equal(value(p,'pdps'), 531);
+  assert.equal(filter(p,'pdps').original, 450);
+  assert.deepEqual(gear(p).runes, pair);
+  const body = buildRequest(p, { revision:1, league:'Standard', status:'securable', includeCorrupted:false,
+    filters: [{key:'p-pdps', ...suggestedRange(filter(p,'pdps'), 10)}] }).body;
+  assert.equal(body.query.filters.equipment_filters.filters.pdps.min, suggestedRange(filter(p,'pdps'), 10).min);
+  const polished = await check({}, { defaults, quality20: true });
+  assert.equal(value(polished,'pdps'), 637);
+  assert.equal(value(polished,'quality'), 20);
+  const reset = await check({}, { defaults, quality20: true }, { quality20:false, runes:['',''] });
+  assert.equal(value(reset,'pdps'), 450);
+  assert.equal(filter(reset,'pdps').original, undefined);
+  assert.equal(value(reset,'quality'), undefined);
+});
+
+test('detect summed bonuses and replace prefilled runes without double counting', async () => {
+  const fields = { properties:'Physical Damage: 236-472 (augmented)\nAttacks per Second: 1.5',
+    runes:'36% increased Physical Damage (rune)' };
+  const current = await check(fields, { defaults });
+  assert.deepEqual(gear(current).original, pair);
+  assert.equal(value(current, 'pdps'), 531);
+  assert.equal(filter(current, 'pdps').original, undefined);
+  const changed = await check(fields, {}, { runes:['Perfect Iron Rune', 'Perfect Iron Rune'] });
+  assert.equal(value(changed, 'pdps'), 540);
+  assert.equal(value(await check(fields, {}, { runes:['',''] }), 'pdps'), 531);
+  assert.match(gear(changed).notes.join(' '), /Replaces/);
+  const partial = await check({runes:'16% increased Physical Damage (rune)'}, {defaults});
+  assert.deepEqual(gear(partial).runes, ['Iron Rune', iron]);
+});
+
+test('new flat damage, new eDPS, attack speed and conditional bonuses have separate effects', async () => {
+  const p = await check({}, {}, { runes:['Greater Tempered Rune', 'Greater Desert Rune'] });
+  assert.equal(value(p,'pdps'), 482);
+  assert.equal(value(p,'edps'), 22);
+  assert.equal(value(p,'dps'), 503);
+  const q = await check({ properties:'Physical Damage: 200-400\nElemental Damage: 10-20, 20-30\nChaos Damage: 5-15\nAttacks per Second: 1.60' },
+    {}, { runes:['Soul Core of Quipolatl', "Thane Leld's Rune of Spring"] });
+  assert.equal(value(q,'aps'), 1.68);
+  assert.equal(value(q,'pdps'), 504);
+  assert.equal(value(q,'edps'), 67);
+  assert.equal(value(q,'dps'), 588);
+  const elemental = {properties:'Fire Damage: 20-40\nAttacks per Second: 2.00', mods:'+25 to Dexterity'};
+  const tempered = await check(elemental, {}, {runes:['Greater Tempered Rune','']});
+  assert.equal(value(tempered,'pdps'),21);
+  assert.equal(value(tempered,'dps'),81);
+  for (const mods of ['Deals no Physical Damage', 'No Physical Damage']) {
+    const restricted = await check({...elemental,mods}, {}, {runes:['Greater Tempered Rune','']});
+    assert.equal(value(restricted,'dps'),60);
+    assert.equal(value(restricted,'pdps'),undefined);
+  }
+});
+
+test('one socket can supply several independent rune stats and can be replaced as a unit', async () => {
+  const body = {cls:'Body Armours',base:'Simple Robe',sockets:'S S',
+    properties:'Armour: 200\nEvasion Rating: 100',mods:'100% increased Armour'};
+  const next = await check(body, {}, {runes:['Rune of Foundations','']});
+  assert.deepEqual(['ar','ev','es'].map(k=>value(next,k)), [260,130,10]);
+  const rows = next.card.filters.filter(f=>f.source==='rune');
+  assert.equal(rows.length,3);
+  assert.ok(rows.every(f=>!f.unavailable && next.targets.has(f.key)));
+  const parts = ['+30 to Evasion Rating','+10 to maximum Energy Shield','+30 to Armour'];
+  for (const runes of [parts.map(l=>l+' (rune)').join('\n'),
+      '+30 to Armour, +30 to Evasion Rating, +10 to maximum Energy Shield (rune)']) {
+    const input = {...body,runes,properties:'Armour: 260\nEvasion Rating: 130\nEnergy Shield: 10'};
+    const found = await check(input, {defaults});
+    assert.deepEqual(gear(found).runes,['Rune of Foundations',iron]);
+    const reset = await check(input,{}, {runes:pair});
+    assert.deepEqual(['ar','ev','es'].map(k=>value(reset,k)),[236,136,undefined]);
+  }
+  const mace = await check({cls:'One Hand Maces',base:'Smithing Hammer',sockets:'S'}, {}, {runes:['Rune of Vital Flame']});
+  assert.equal(value(mace,'edps'),22);
+  assert.equal(value(mace,'dps'),472);
+  assert.equal(mace.card.filters.filter(f=>f.source==='rune' && !f.unavailable).length,2);
+});
+
+test('global weapon bonuses stay in modifier rows, and crossbow reload scales inversely with local attack speed', async () => {
+  const wand = await check({cls:'Wands',base:'Runic Fork',properties:'',sockets:'S'}, {}, {runes:['Greater Body Rune']});
+  assert.equal(value(wand,'es'),undefined);
+  assert.ok(wand.card.filters.some(f=>f.source==='rune' && /Energy Shield/.test(f.label)));
+  const bow = await check({}, {}, {runes:['Soul Core of Azcapa','']});
+  assert.equal(value(bow,'spirit'),undefined);
+  const zalatl = await check({mods:'Recover 4% of maximum Mana on Kill'}, {}, {runes:['Soul Core of Zalatl','']});
+  const manaOnKill = zalatl.card.filters.filter(f=>f.label.includes('Mana on Kill'));
+  assert.deepEqual(manaOnKill.map(f=>zalatl.targets.get(f.key).id), ['rune.stat_1030153674','explicit.stat_1604736568']);
+  const crossbow = {cls:'Crossbows',base:'Tense Crossbow',
+    properties:'Physical Damage: 40-60\nAttacks per Second: 1.60\nReload Time: 0.85',
+    mods:'10% increased Attack Speed'};
+  const faster = await check(crossbow, {}, {runes:['Soul Core of Quipolatl','']});
+  assert.equal(value(faster,'aps'),1.67);
+  assert.equal(value(faster,'reload_time'),0.81);
+  assert.equal(filter(faster,'reload_time').original,0.85);
+});
+
+test('hybrid armour, new Runic Ward and quality preview change only the right properties', async () => {
+  const armour = {cls:'Body Armours', base:'Vaal Cuirass',
+    properties:'Armour: 200\nEnergy Shield: 100\nEvasion Rating: 100', mods:'100% increased Armour'};
+  const p = await check(armour, {defaults});
+  assert.deepEqual(['ar','es','ev'].map(k => value(p,k)), [236,136,136]);
+  const q = await check(armour, {}, { runes:[iron, 'Greater Ward Rune'], quality20:true });
+  assert.deepEqual(['ar','es','ev','ward'].map(k => value(q,k)), [262,142,142,30]);
+  const shield = await check({cls:'Shields', base:'Splintered Tower Shield', sockets:'S', properties:'Chance to Block: 40%\nArmour: 100',
+    mods:'10% increased Armour'}, {}, {runes:['Ox Idol']});
+  assert.equal(value(shield,'block'),46);
+});
+
+test('normal maximum, existing oversockets, and fixed item states are independent', async () => {
+  const extend = await check({sockets:''}, {defaults});
+  assert.deepEqual([gear(extend).sockets,gear(extend).capacity,value(extend,'rune_sockets')], [0,2,2]);
+  for (const state of ['Corrupted', 'Mirrored', 'Sanctified']) {
+    const fixed = await check({sockets:'S',state}, {defaults,quality20:true});
+    assert.equal(gear(fixed).canImprove,false);
+    assert.equal(gear(fixed).capacity,1);
+    assert.equal(gear(fixed).runes.length,1);
+    assert.equal(value(fixed,'pdps'),491);
+    const none = await check({sockets:'',state}, {defaults});
+    assert.equal(gear(none).capacity,0);
+    assert.equal(value(none,'pdps'),450);
+  }
+  const extra = await check({sockets:'S S S',state:'Corrupted'}, {defaults});
+  assert.equal(gear(extra).capacity,3);
+  assert.equal(value(extra,'pdps'),572);
+  const mixed = await check({sockets:'S J'}, {defaults});
+  assert.equal(gear(mixed).capacity,1);
+  assert.equal(value(mixed,'rune_sockets'),1);
+  const unid = await check({state:'Unidentified (Tier 4)'}, {defaults});
+  assert.deepEqual(gear(unid).runes, ['','']);
+  assert.ok(gear(unid).locked.every(Boolean));
+  assert.equal(gear(await check({state:'Unmodifiable'}, {defaults, quality20:true})), undefined);
+});
+
+test('override caps, unique-only restrictions, and non-augment sockets beat saved defaults', async () => {
+  const body = {cls:'Body Armours', properties:'Energy Shield: 120', mods:'20% increased Energy Shield', sockets:''};
+  const cores = await check({...body,base:'Sacrificial Regalia',unique:"Atziri's Splendour"}, {defaults});
+  assert.equal(gear(cores).capacity, 6);
+  assert.ok(gear(cores).choices.length > 0 && gear(cores).choices.every(c=>c.name.includes('Soul Core')));
+  assert.ok(gear(cores).runes.every(n=>!n));
+  const jewel = await check({...body,base:'Garment',unique:'Tabula Rasa'}, {defaults});
+  assert.equal(gear(jewel).capacity, 0);
+  const wand = await check({cls:'Wands',base:'Runic Fork',unique:"Runeseeker's Call",sockets:'',
+    properties:'Critical Hit Chance: 7.00%', mods:'100% increased effect of Socketed Runes'}, {defaults:{caster:iron}});
+  assert.equal(gear(wand).capacity,5);
+  assert.ok(gear(wand).choices.every(c=>/\bRune\b/.test(c.name)));
+  assert.equal(gear(await check({cls:'One Hand Swords',base:'Runic Shortsword',sockets:'',mods:'+1 to maximum Sockets (implicit)'})).capacity,2);
+  assert.equal(gear(await check({cls:'One Hand Maces',base:'Kalguuran Forgehammer',sockets:''})).capacity,3);
+  const ring = await check({cls:'Rings',base:'Grasping Ring',properties:'',sockets:'S',mods:'+23 to maximum Life'});
+  assert.ok(gear(ring).choices.some(c=>c.name===iron && /Evasion/.test(c.effect)));
+  const sceptre = {cls:'Sceptres',base:'Shrine Sceptre',sockets:'S',properties:'Spirit: 100',mods:'+29 to Intelligence'};
+  assert.deepEqual(gear(await check(sceptre,{defaults:{caster:'Greater Adept Rune'}})).runes,['']);
+  assert.equal(value(await check(sceptre,{}, {runes:['Rabbit Idol']}), 'spirit'), 115);
+});
+
+test('unknown or bound effects are retained. Invalid, limited and wrong-class choices cannot enter the preview', async () => {
+  const p = await check({runes:'Adds one crafted modifier (rune)'}, {defaults}, {runes:pair});
+  assert.deepEqual(gear(p).locked,[true,true]);
+  assert.equal(value(p,'pdps'),450);
+  assert.deepEqual(validDefaults({weapon:'bad',caster:'Greater Tempered Rune',armour:iron}), {armour:iron});
+  assert.ok(gear(p).choices.every(c=>c.name!=="Serle's Triumph" && c.name!=='Masterwork Rune'));
+  await assert.rejects(check({}, {}, {runes:['Greater Ward Rune']}), /Choose a rune/);
+  await assert.rejects(check({}, {}, {runes:['Soul Core of Jiquani','Soul Core of Jiquani']}), /only one/);
+});
+
+test('PoE1 keeps socket links and never applies PoE2 defaults. Quality remains available.', async () => {
+  const fields={base:'Spine Bow',sockets:'R-G-G-B-R-W'};
+  const p=await check(fields,{defaults,quality20:true},undefined,'poe1');
+  assert.equal(value(p,'pdps'),540);
+  assert.equal(value(p,'links'),6);
+  assert.equal(value(p,'sockets'),6);
+  assert.equal(value(p,'rune_sockets'),undefined);
+  assert.deepEqual(gear(p).runes,[]);
+  const locked=await check({...fields,state:'Corrupted'},{defaults,quality20:true},undefined,'poe1');
+  assert.equal(gear(locked),undefined);
+  assert.equal(value(locked,'pdps'),450);
+});
+
+test('price comparison uses only the selected league, most recent closed hours and cached PoE1 fallback', async () => {
+  const now = 1008 * HOUR_MS;
+  const reader = {read:async(game,league,wanted,online)=>{
+    assert.equal(online,false);
+    assert.equal(league,game==='poe1'?'Standard':'Hardcore');
+    assert.deepEqual(wanted.map(([id])=>id).sort(), ['chaos','exalted','regal']);
+    assert.ok(wanted.every(([,hours])=>hours.length===24 && hours[0]===1007 && hours.at(-1)===984));
+    return {prices:{chaos:{1008:0.04,1007:0.005,1004:0.01},exalted:{1007:-1,1005:0.02}},daily:{regal:{41:0.001}}};
+  }};
+  const a = await readLocalRates(reader, 'poe2','Hardcore',['c','Ex','div','r'],now);
+  assert.equal(a.regal,undefined);
+  const b = await readLocalRates(reader, 'poe1','Standard',['regal'],now);
+  assert.equal(b.regal.daily,true);
+  const row=(amount,currency)=>({price:{amount,currency}});
+  const rows=[row(1,'divine'),row(5,'exalted'),row(1,'greater-exalted-orb'),row(18,'c'),row(3,'unknown')];
+  const page=orderedPage(rows,'chaos',a);
+  assert.deepEqual(page.map(p=>p.price.amount), [18,20,200,undefined,undefined]);
+  assert.equal(page[1].price.at,1005 * HOUR_MS);
+  assert.equal(page[3].row,rows[2]);
+  assert.equal(rows[0].price.amount,1);
+  assert.equal(orderedPage(rows)[0].row,rows[0]);
+  assert.equal(estimate(row(1,'regal'),'divine',b).daily,true);
+  assert.equal(estimate(rows[0],'exalted',{}).amount, undefined);
+  assert.equal(estimate(rows[3],'chaos',{}).amount,18);
+});
+
+test('occupied sockets disambiguate combined effects regardless of clipboard line order', async () => {
+  const cold = 'Adds 9 to 15 Cold Damage (rune)';
+  const dex = '+15 to Dexterity (rune)';
+  // Each line alone can be one or two runes. Together they must be one each.
+  for (const lines of [[cold, dex], [dex, cold]]) {
+    const fields = {runes:lines.join('\n'), properties:'Physical Damage: 200-400\nCold Damage: 9-15\nAttacks per Second: 1.5'};
+    const current = await check(fields, {defaults});
+    assert.deepEqual([...gear(current).original].sort(), ['Greater Glacial Rune','Perfect Adept Rune']);
+    assert.deepEqual(gear(current).locked, [false, false]);
+    const changed = await check(fields, {}, {runes:pair});
+    assert.equal(value(changed,'edps'), undefined);
+    assert.equal(value(changed,'pdps'), 531);
+  }
+  const triple = await check({runes:dex+'\n36% increased Physical Damage (rune)',sockets:'S S S',state:'Corrupted'}, {defaults});
+  assert.deepEqual(gear(triple).original, ['Perfect Adept Rune',iron,iron]);
+  assert.deepEqual(gear(await check({runes:cold}, {defaults})).locked, [true,true]);
+  assert.deepEqual(gear(await check({runes:dex+'\n'+cold,sockets:'S S S'}, {defaults})).locked, [true,true,true]);
+  assert.ok(!gear(await check({runes:dex,sockets:''}, {defaults})).runes.includes(iron));
+});
+
+test('combined rune totals retain the divisor and obey one-per-item limits', async () => {
+  const body = {cls:'Body Armours',base:'Chain Mail',properties:'Armour: 100',mods:'+10 to maximum Life'};
+  const ward = 'Warding Rune of Glancing';
+  const paired = await check({...body,runes:'+6 to Deflection Rating per 10 maximum Runic Ward (rune)'});
+  assert.deepEqual(gear(paired).original,[ward,ward]);
+  const single = await check(body,{}, {runes:[ward,ward]});
+  assert.equal(single.card.filters.find(f=>f.source==='rune').label,'+6 to Deflection Rating per 10 maximum Runic Ward');
+  const recovery = await check({...body,runes:'Regenerate 1.95% of maximum Life per second (rune)'});
+  assert.deepEqual([...gear(recovery).original].sort(),['Greater Rebirth Rune',"Tecrod's Gaze"]);
+  const impossible = await check({...body,runes:'Regenerate 3% of maximum Life per second (rune)'});
+  assert.deepEqual(gear(impossible).locked,[true,true]);
+});
+
+test('replacing a compound rune retains the other contribution to the shared line', async () => {
+  const body = {cls:'Body Armours',base:'Chain Mail',properties:'Armour: 100',mods:'+10 to maximum Life',
+    runes:'+26% to all Elemental Resistances (rune)\n-10% to all Maximum Elemental Resistances (rune)'};
+  const paired=await check(body);
+  assert.deepEqual(gear(paired).original,['Rune of the Prism','Soul Core of Citaqualotl']);
+  const swap=await check(body, {}, {runes:[iron,'']});
+  const lines = p => p.card.filters.filter(f=>f.source==='rune').map(f=>f.label);
+  assert.ok(lines(swap).includes('+6% to all Elemental Resistances'));
+  assert.ok(!lines(swap).some(l=>l.includes('Maximum Elemental')));
+  const bow=await check({runes:'Meta Skills gain 50% increased Energy (rune)\n25% reduced Spirit (rune)'});
+  assert.deepEqual(gear(bow).original,['Idol of the Martyr','Greater Rune of Tithing']);
+  const unknown=await check({...body,runes:body.runes.replace('+26%','+21%')},{defaults});
+  assert.deepEqual(gear(unknown).locked,[true,true]);
+});

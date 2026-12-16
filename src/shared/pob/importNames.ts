@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
 
-// Only needed on imports which lack display names. Retain the lookup, not the
-// full catalog. Both the development data and packaged Brotli files are valid.
-function readGroups(file: 'Gems' | 'Uniques'): Record<string, {name: string; typeLine?: string}[]> {
+// Imports and build windows share the compact name and icon indexes. Both
+// the development data and packaged Brotli files are valid.
+function readGroups(file: 'Gems' | 'Uniques'): Record<string, {name: string; typeLine?: string; imageLocal?: string}[]> {
   const base = join('data', 'poe2', 'Rise of the Abyssal', file + '.json');
   for (const root of [process.resourcesPath, join(__dirname, '../../..')]) {
     if (!root) continue;
@@ -36,22 +36,41 @@ export function uniqueBase(name: string): string | undefined {
 
 const gemKey = (name: string) => name.replace(/[\s'-]/g, '').toLowerCase();
 const tiers: Record<string, string> = { One: 'I', Two: 'II', Three: 'III', Four: 'IV', Five: 'V' };
-let gems: { skill: Map<string, string>; support: Map<string, string> } | undefined;
+interface GemIcon { name: string; imageLocal?: string; isSupport: boolean }
+let gems: { skill: Map<string, GemIcon>; support: Map<string, GemIcon> } | undefined;
 
-function poe2GemName(stem: string, support: boolean): string | undefined {
+function gemCatalog() {
   if (!gems) {
     gems = { skill: new Map(), support: new Map() };
     for (const [group, entries] of Object.entries(readGroups('Gems'))) {
       if (!Array.isArray(entries)) continue;
-      const index = group === 'support' || group === 'lineage' ? gems.support : gems.skill;
-      for (const gem of entries) if (gem?.name) index.set(gemKey(gem.name), gem.name);
+      const isSupport = group === 'support' || group === 'lineage';
+      const index = isSupport ? gems.support : gems.skill;
+      for (const { name, imageLocal } of entries) if (name) index.set(gemKey(name), { name, imageLocal, isSupport });
     }
   }
-  const names = support ? gems.support : gems.skill;
+  return gems;
+}
+
+export function poe2GemIcon(name: string, support: boolean, version?: number): GemIcon | undefined {
+  const { skill, support: supports } = gemCatalog();
+  const key = gemKey(name.replace(/ Support$/i, ''));
+  const roman = version && ['', 'i', 'ii', 'iii', 'iv', 'v'][version];
+  // Maxroll can supply the tier separately. PoB usually includes it in the name.
+  if (roman && !/\s(?:I{1,3}|IV|V)$/i.test(name)) {
+    const tier = supports.get(key + roman);
+    if (tier) return tier;
+  }
+  return (support ? supports.get(key) : skill.get(key) ?? supports.get(key)) ?? supports.get(key + 'i');
+}
+
+function poe2GemName(stem: string, support: boolean): string | undefined {
+  const catalog = gemCatalog();
+  const names = support ? catalog.support : catalog.skill;
   const tier = stem.match(/^(.+?)(One|Two|Three|Four|Five)$/);
   const key = gemKey(tier ? tier[1] : stem);
-  return tier ? names.get(key + tiers[tier[2]].toLowerCase()) ?? names.get(key)
-    : names.get(key) ?? names.get(key + 'i');
+  return (tier ? names.get(key + tiers[tier[2]].toLowerCase()) ?? names.get(key)
+    : names.get(key) ?? names.get(key + 'i'))?.name;
 }
 
 interface GemName { name: string; isSupport: boolean }

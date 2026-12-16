@@ -1,0 +1,106 @@
+import type { ModifierData } from '../modifier-database.js';
+import type { ModSource, PickOption, PriceFilter, TierChoice, TierGroup } from '../../shared/price.js';
+import { gameText } from '../../shared/gameText.js';
+import type { StatMatch } from './catalog.js';
+
+type Resolve = (label: string, source: ModSource) => StatMatch | undefined;
+type Family = PickOption & { choices: TierChoice[]; template: string; key: string; names: Set<string> };
+
+const range = /\(([+-]?\d+(?:\.\d+)?)[–-]([+-]?\d+(?:\.\d+)?)\)/g;
+const clean = (s: string) => s.replace(/[‘’]/g, "'").toLowerCase().trim();
+const keyOf = (s: string) => clean(s).replace(/[+-]?\d+(?:\.\d+)?/g, '#');
+
+// PoE1 often glues a second hybrid effect directly to the last word.
+// Do this before expanding ranges so "Adds (x-y) to (a-b)" stays intact.
+function lines(text: string, level: number) {
+  const prefix = level + ' ';
+  return gameText(text.startsWith(prefix) ? text.slice(prefix.length) : text)
+    .split(/\s+\/\s+|\n|(?<=[a-z%])(?=[+−-]?(?:\(\d|\d))/i)
+    .map(s => s.trim()).filter(Boolean);
+}
+
+export function tierIndex(sections: ModifierData[], resolve: Resolve) {
+  const byKey = new Map<string, Family[]>();
+  const options = new Map<string, PickOption>();
+  for (const section of sections) {
+    if (!/^(prefix|suffix)$/i.test(section.side)) continue;
+    const side = section.side[0].toUpperCase();
+    const domain = section.domain || 'normal';
+    const source = domain === 'master' ? 'crafted' : domain === 'desecrated' ? 'desecrated' : 'explicit';
+    for (const mod of section.mods) {
+      const tiers = mod.tiers ?? [];
+      if (!tiers.length || tiers.length > 50) continue;
+      const families = new Map<string, Family>();
+      for (let i = tiers.length - 1; i >= 0; i--) {
+        const t = tiers[i];
+        if (!t.text_plain) continue;
+        const parts = lines(t.text_plain, t.tier_level);
+        const templates = parts.map(s => s.replace(range, '#').replace(/[+-]?(?:#|\d+(?:\.\d+)?)/g, '#'));
+        for (const [part, text] of parts.entries()) {
+          const low = text.replace(range, '$1');
+          const high = text.replace(range, '$2');
+          const a = resolve(low, source);
+          if (!a || a.option !== undefined) continue;
+          const b = low === high ? a : resolve(high, source);
+          if (!b || a.id !== b.id || a.inverted !== b.inverted) continue;
+          const rest = templates.filter((_, n) => n !== part);
+          const label = templates[part] + (rest.length ? ' · Hybrid with ' + rest.join(' / ') : '');
+          const id = [domain, side, (mod as { family?: string }).family || mod.family_name || templates.join('/'), part, a.id].join(':');
+          let f = families.get(id);
+          if (!f) {
+            const key = keyOf(low);
+            f = { id, label, key, template: a.template, domain, side, count: tiers.length, choices: [], names: new Set() };
+            families.set(id, f);
+            if (!byKey.has(key)) byKey.set(key, []);
+            byKey.get(key)!.push(f);
+            options.set(id, { id, label, domain, side, count: tiers.length });
+          }
+          if (t.tier_name) f.names.add(clean(t.tier_name));
+          if (a.value == null || b.value == null) continue;
+          f.choices.push({ name: t.tier_name, tier: tiers.length - i, min: Math.min(a.value, b.value), max: Math.max(a.value, b.value) });
+        }
+      }
+    }
+  }
+
+  function attach(row: PriceFilter, match: StatMatch, text: string) {
+    if (!['explicit', 'fractured', 'crafted', 'desecrated'].includes(row.source)) return;
+    const domain = row.source === 'crafted' ? 'master' : row.source === 'desecrated' ? 'desecrated' : 'normal';
+    const candidates = (byKey.get(keyOf(text)) ?? []).filter(f =>
+      (!row.side || f.side === row.side[0]) && f.template === match.template);
+    const named = row.affix ? candidates.filter(f => f.names.has(clean(row.affix!))) : [];
+    const preferred = named.filter(f => f.domain === domain);
+    const primary = preferred.length ? preferred : named.length ? named : candidates.filter(f => f.domain === domain);
+    // A plain copy can report the sum of a pure and a hybrid roll. Never
+    // decide which affix was present from a numerical overlap.
+    if (primary.length === 1 && (named.length || !row.affix)) {
+      const family = primary[0];
+      row.rules = [{ id: family.id, tier: row.tier }];
+    }
+    const groups: TierGroup[] = [];
+    for (const f of candidates) {
+      if (!f.choices.length || !primary.some(p => p.domain === f.domain && p.side === f.side)) continue;
+      if (groups.some(g => g.id === f.id)) continue;
+      const label = f.label.includes(' · ') ? f.label.split(' · ')[1] : 'Single modifier';
+      groups.push({ id: f.id, label: f.side + ' · ' + label, choices: f.choices });
+    }
+    if (groups.length) row.tierGroups = groups;
+  }
+  return { options: [...options.values()], attach };
+}
+
+export function copiedRange(row: PriceFilter, block: number) {
+  const { min, max } = row.bounds ?? {};
+  if (row.tierGroups || min == null || max == null) return;
+  row.tierGroups = [{ id: 'copy:' + block, label: row.affix || 'Copied range',
+    choices: [{ tier: row.tier, min, max }] }];
+}
+
+export function mergeTiers(existing: PriceFilter, row: PriceFilter, sign: number) {
+  if (row.rules) (existing.rules ??= []).push(...row.rules);
+  for (const group of row.tierGroups ?? []) {
+    if (existing.tierGroups?.some(g => g.id === group.id)) continue;
+    (existing.tierGroups ??= []).push(sign === 1 ? group : { ...group,
+      choices: group.choices.map(c => ({ ...c, min: -c.max, max: -c.min })) });
+  }
+}

@@ -5,8 +5,6 @@
  */
 
 import { GemSocketGroup, GemRequirement } from './types.js';
-import { findGemQuest, formatGemQuestInfo, getGemsForQuest } from './gemQuestMatcher.js';
-import questsData from '../../data/leveling-data/quests.json';
 
 // Gem metadata (name normalization, support flag, etc.)
 interface GemMetadata {

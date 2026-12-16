@@ -4,6 +4,8 @@ import * as os from 'os';
 let autoUpdater: any = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
 import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn } from './ui/windowsOverlay.js';
+import { PriceShortcut, bindingError, priceBinding } from './hotkeys/priceShortcut.js';
+import type { PriceWindow } from './price/priceWindow.js';
 import * as path from 'path';
 import * as fs from 'fs';
 import { checkOverlayUpdateStatus, normalizeVersionString, RELEASES_URL, type OverlayUpdateCheckResult } from './services/releases.js';
@@ -30,9 +32,10 @@ import { FeatureService } from './services/featureService.js';
 import { FeatureLoader } from './features/featureLoader.js';
 import type { FeatureConfig } from './features/featureTypes.js';
 import { showFeatureSplash } from './ui/featureSplash.js';
-import { showSettingsSplash } from './ui/settingsSplash.js';
+import { showSettingsSplash, captureSettingsShortcut } from './ui/settingsSplash.js';
 import { showOverlayVersionPrompt } from './ui/overlayVersionPrompt.js';
 import { HistoryPrices } from './services/historyPrices.js';
+import { readLocalRates } from './price/localRates.js';
 import type { PriceQuery } from '../shared/historyPrices.js';
 import { MerchantHistoryExportService } from './services/merchantHistoryExport.js';
 import { MerchantHistoryCleanupService } from './services/merchantHistoryCleanup.js';
@@ -156,6 +159,10 @@ class OverlayApp {
         () => this.overlayWindow
     );
     private activeCapture?: AbortController;
+    private priceWindow?: PriceWindow;
+    private historyPrices?: HistoryPrices;
+    private priceReady = false;
+    private priceShortcut = new PriceShortcut(globalShortcut, () => !!this.priceWindow?.focused, () => void this.openPrice(true));
     private modPopoutWindows: Set<BrowserWindow> = new Set();
     private historyPopoutWindow: BrowserWindow | null = null;
     private lastProcessedItemText: string = ''; // track last processed item to avoid duplicate handling
@@ -461,6 +468,8 @@ class OverlayApp {
             console.log(`[Main] Leveling window will be created on-demand for ${this.overlayVersion.toUpperCase()}`);
 
             this.updateSplash('Creating tray');
+            this.priceReady = !bindingError(this.getPriceHotkey(), this.getHotkeyKey())
+                && this.priceShortcut.set(this.getPriceHotkey());
             this.createAppTray();
             if (this.levelingOnlyMode && this.tray) {
                 // No hidden main window in this mode. Keep the tray and shortcut
@@ -643,6 +652,9 @@ class OverlayApp {
 
             // Auto clean on quit
             app.on('will-quit', () => {
+                this.activeCapture?.abort();
+                this.priceWindow?.close();
+                this.priceShortcut.dispose();
                 try { globalShortcut.unregisterAll(); } catch {}
                 try { this.keyboardMonitor?.removeListener?.('mouse-down', this.handleGlobalMouseDown); } catch {}
                 try { this.keyboardMonitor?.stop(); } catch {}
@@ -1212,9 +1224,11 @@ class OverlayApp {
                 settingsService: this.settingsService!,
                 featureService: this.featureService!,
                 currentHotkey: this.getHotkeyKey(),
+                priceHotkey: this.getPriceHotkey(),
+                priceReady: this.priceReady,
                 getConfigDir: () => this.getUserConfigDir(),
                 reloadData: () => (this.modifierDatabase as any)?.reload?.(),
-                onHotkeySave: (newKey: string) => this.saveHotkey(newKey),
+                onHotkeySave: (newKey, kind) => this.saveHotkey(newKey, kind),
                 onLeagueSave: (league: string) => this.handleLeagueChange(league),
                 onFeatureConfigOpen: () => this.openFeatureConfiguration(),
                 onRequestOverlayRestart: (options?: { message?: string; detail?: string }) => {
@@ -1784,7 +1798,7 @@ class OverlayApp {
     }
 
     private async waitForClipboardItem(
-        sequence: number, previousText: string, signal: AbortSignal
+        sequence: number, previousText: string, signal: AbortSignal, singleRead = false
     ): Promise<{ rawText: string; trimmedText: string } | null> {
         const configured = this.settingsService?.get('clipboardDelay');
         const extra = typeof configured === 'number' && configured > 0 ? configured : 0;
@@ -1792,7 +1806,9 @@ class OverlayApp {
         const deadline = start + 650 + extra;
         while (!signal.aborted) {
             // A sequence check doesn't open the clipboard or read other content.
-            const changed = !sequence || clipboardSequence() !== sequence;
+            // A failed sequence read (zero) is not evidence of a new copy.
+            const current = sequence && clipboardSequence();
+            const changed = !sequence || (current !== 0 && current !== sequence);
             if (changed) {
                 try {
                     const rawText = clipboard.readText();
@@ -1800,6 +1816,7 @@ class OverlayApp {
                         return { rawText, trimmedText: rawText.trim() };
                     }
                 } catch { /* The writer may still have the clipboard open. */ }
+                if (singleRead) return null;
             }
             const now = Date.now();
             if (now >= deadline) break;
@@ -2193,11 +2210,71 @@ class OverlayApp {
         this.hotkeyConfigurator.show();
     }
 
-    // Save new hotkey and re-register shortcuts
-    private saveHotkey(newKey: string) {
-        this.settingsService?.set('hotkey', { key: newKey });
-        this.registerShortcuts();
+    private getPriceHotkey(): string {
+        return priceBinding(this.settingsService?.get('priceHotkey'), this.getHotkeyKey());
+    }
+
+    private saveHotkey(newKey: string, kind: 'craft' | 'price' = 'craft'): string | undefined {
+        const problem = bindingError(newKey, kind === 'price' ? this.getHotkeyKey() : this.getPriceHotkey());
+        if (problem) return problem;
+        const unavailable = 'Shortcut unavailable. Choose another key or free it in the other app.';
+        if (kind === 'price') {
+            if (!this.priceShortcut.set(newKey)) return unavailable;
+            this.priceReady = true;
+            this.settingsService?.set('priceHotkey', newKey);
+        } else {
+            if (!newKey || !this.registerShortcuts(newKey)) return unavailable;
+            if (this.settingsService?.get('priceHotkey') === undefined) {
+                this.settingsService?.set('priceHotkey', this.getPriceHotkey());
+            }
+            this.settingsService?.set('hotkey', { key: newKey });
+        }
         this.createAppTray();
+    }
+
+    // Price never reads the previous craft snapshot or clears the clipboard.
+    // Only the tray opens an empty panel for an intentional paste.
+    private async openPrice(fromGame: boolean) {
+        if (this.priceWindow?.open) return this.priceWindow.close(fromGame);
+        if (this.activeCapture || !this.settingsService) return;
+        const source = fromGame ? foregroundGame() : undefined;
+        if (fromGame && !source) return;
+        const sequence = source && clipboardSequence();
+        if (source && !sequence) return;
+        // Freeze the point before the clipboard wait or lazy module load. The
+        // mouse may already be on the way to the filters when either finishes.
+        const cursor = source ? screen.getCursorScreenPoint() : undefined;
+        const capture = this.activeCapture = new AbortController();
+        try {
+            const load = import('./price/priceWindow.js');
+            let text: string | undefined;
+            if (sequence) {
+                let pending: ReturnType<OverlayApp['waitForClipboardItem']> | undefined;
+                const sent = await this.trySimulateCopyShortcut(() => {
+                    pending = this.waitForClipboardItem(sequence, '', capture.signal, true);
+                });
+                if (sent) text = (await pending)?.rawText;
+                else capture.abort();
+            }
+            const { PriceWindow } = await load;
+            if (capture.signal.aborted || (source && (!text || foregroundGame()?.hwnd !== source.hwnd))) return;
+            this.startupWindowChosen = true;
+            this.priceWindow ??= new PriceWindow();
+            this.priceWindow.show({
+                game: this.overlayVersion, source: source || undefined, cursor, text,
+                settings: this.settingsService, league: this.merchantHistoryLeague,
+                prices: this.historyPrices,
+                onFocusChange: this.priceShortcut.sync,
+                readTiers: category => this.modifierDatabase.getModifiersForCategory(category),
+                hasSession: () => this.hasPoeSession(),
+                login: () => this.openPoeLoginWindow()
+            });
+        } catch {
+            this.priceWindow?.close();
+            console.warn('[Price] Could not open the price check');
+        } finally {
+            this.activeCapture = undefined;
+        }
     }
 
     private showConfiguredOverlay() {
@@ -2222,6 +2299,8 @@ class OverlayApp {
         this.tray = createTray({
             onToggleOverlay: () => this.toggleOverlayWithAllCategory(),
             onOpenModifiers: () => this.openTrayTab('modifiers'),
+            onOpenPrice: () => void this.openPrice(false),
+            priceHotkeyLabel: this.priceReady ? this.getPriceHotkey() : 'Set shortcut in Controls',
             onOpenHistory: () => this.openTrayTab('history'),
             onExportHistory: () => this.exportMerchantHistoryToCsv(),
             onCleanupHistory: () => this.cleanupMerchantHistory(),
@@ -2310,28 +2389,13 @@ class OverlayApp {
     }
 
     // Global keyboard shortcuts and simulation logic
-    // This method GUARANTEES a hotkey will be registered, falling back to Q if necessary
-    private registerShortcuts() {
-        const accelerator = this.getHotkeyKey(); // Full string like "Q", "Ctrl+Q", "Alt+F"
-        
-        // Skip if already registered
-        if (this.currentRegisteredHotkey === accelerator) {
-            console.log(`[Hotkey] Already registered: ${accelerator}`);
-            return;
-        }
-        
-        // Unregister old shortcuts first
-        if (this.currentRegisteredHotkey) {
-            try {
-                globalShortcut.unregister(this.currentRegisteredHotkey);
-                console.log(`[Hotkey] Unregistered old shortcut: ${this.currentRegisteredHotkey}`);
-            } catch (e) {
-                console.warn('[Hotkey] Failed to unregister old shortcuts:', e);
-            }
-        }
+    private registerShortcuts(accelerator = this.getHotkeyKey()): boolean {
+        if (this.currentRegisteredHotkey === accelerator) return true;
         
         // Define handlers
         const captureHandler = async () => {
+            if (captureSettingsShortcut(accelerator)) return;
+            if (this.priceWindow?.open) return this.priceWindow.close(true);
             if (this.activeCapture) return;
             if (this.shouldRouteHotkeyToLeveling()) {
                 this.handleLevelingOnlyHotkey();
@@ -2364,20 +2428,15 @@ class OverlayApp {
                 this.activeCapture = undefined;
             }
         };
-        const floatingButtonHandler = () => {
-            this.toggleFloatingButton();
-        };
-        
-        // Register the hotkeys - supports full accelerator strings
-        // Examples: "Q", "Ctrl+Q", "Alt+F", "Shift+1"
-        // NOTE: Avoid Ctrl+Alt combinations to not block AltGr
+        // Keep the previous binding when another app has already reserved it.
         try {
-            globalShortcut.register(accelerator, captureHandler);
+            if (!globalShortcut.register(accelerator, captureHandler)) return false;
+            if (this.currentRegisteredHotkey) globalShortcut.unregister(this.currentRegisteredHotkey);
             this.currentRegisteredHotkey = accelerator;
-            console.log(`[Hotkey] ✓ Registered: ${accelerator}`);
+            return true;
         } catch (e) {
             console.error(`[Hotkey] Failed to register ${accelerator}:`, e);
-            this.currentRegisteredHotkey = null;
+            return false;
         }
     }
 
@@ -2777,10 +2836,19 @@ class OverlayApp {
         });
 
         // Public prices only. Price requests carry no account or individual sale data.
-        const prices = new HistoryPrices(this.getUserConfigDir(), url => net.fetch(url, {
+        const prices = this.historyPrices = new HistoryPrices(this.getUserConfigDir(), url => net.fetch(url, {
             credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
             headers: { Accept: 'application/json', 'User-Agent': 'XileHUD/' + app.getVersion() }
         }));
+        ipcMain.handle('currency-quote', async (event, game: OverlayVersion, name: string) => {
+            if (event.sender !== this.overlayWindow?.webContents || !this.overlayWindow.isVisible() ||
+                game !== this.overlayVersion || typeof name !== 'string' || !name.trim() || name.length > 150) return;
+            const league = this.merchantHistoryLeague || this.getDefaultLeague();
+            const rates = await readLocalRates(prices, game, league, [name], Date.now(), true);
+            if (game === this.overlayVersion && league === (this.merchantHistoryLeague || this.getDefaultLeague())) {
+                return { league, rates };
+            }
+        });
         ipcMain.handle('history-hourly-prices', (event, league: string, query: PriceQuery, online: boolean) => {
             if (event.sender !== this.overlayWindow?.webContents || league !== (this.merchantHistoryLeague || this.getDefaultLeague())) {
                 return { prices: {}, more: false };

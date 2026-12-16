@@ -214,11 +214,17 @@ function deriveDefenseSuffix(base: BaseItem): string | null {
   if (hasArmour) parts.push("str");
   if (hasEvasion) parts.push("dex");
   if (hasES) parts.push("int");
-  if (!parts.length) return null;
-  return parts.join("_");
+  // Some Runemastered items only display Runic Ward. In that case their
+  // attribute requirements identify the original modifier pool.
+  if (!parts.length) {
+    for (const attr of ['Str', 'Dex', 'Int']) {
+      if (base.requirements?.includes(' ' + attr)) parts.push(attr.toLowerCase());
+    }
+  }
+  return parts.length ? parts.join("_") : null;
 }
 
-function buildModifierSlugCandidates(base: BaseItem, parentKey: string): string[] {
+export function buildModifierSlugCandidates(base: BaseItem, parentKey: string): string[] {
   const category = base.category || parentKey;
   const exact = poe2ModifierCategory(category, base.name);
   if (exact) return [exact];
@@ -247,12 +253,10 @@ function buildModifierSlugCandidates(base: BaseItem, parentKey: string): string[
   collectSynonyms(parent);
 
   const seeds = [explicitCategory, parent, ...Array.from(synonyms)].filter(Boolean);
-  const defenceSuffix = deriveDefenseSuffix(base);
-  if (defenceSuffix) {
-    seeds.forEach((seed) => {
-      if (!seed) return;
-      ordered.push(`${seed}_${defenceSuffix}`);
-    });
+  if (['BODY_ARMOURS', 'HELMETS', 'GLOVES', 'BOOTS', 'SHIELDS'].includes(explicitCategory || parent)) {
+    const defenceSuffix = deriveDefenseSuffix(base);
+    if (!defenceSuffix) return [];
+    for (const seed of seeds) ordered.push(`${seed}_${defenceSuffix}`);
   }
   seeds.forEach((seed) => {
     if (!seed) return;
@@ -284,8 +288,8 @@ function openModifiers(button: HTMLElement): void {
   if (!slugs.length && button.dataset.modCat) slugs = [button.dataset.modCat];
   if (!slugs.length) return;
   try {
-    if ((window as any).openModifiersCategory) {
-      (window as any).openModifiersCategory(slugs, { bypassDebounce: true });
+    if (window.openModifiersCategory) {
+      void window.openModifiersCategory(slugs);
       return;
     }
   } catch (err) {

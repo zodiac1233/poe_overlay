@@ -1,0 +1,286 @@
+import { app, BrowserWindow, clipboard, screen, session, shell } from 'electron';
+import { join } from 'node:path';
+import { comparisonUnits, editDelays, priceCurrencies, type GearEdit, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
+import type { HistoryPrices } from '../services/historyPrices.js';
+import { defaultRuneChoices, validDefaults } from './equipment.js';
+import { readLocalRates } from './localRates.js';
+import type { OverlayVersion } from '../../types/overlayVersion.js';
+import type { SettingsService } from '../services/settingsService.js';
+import type { ModifierData } from '../modifier-database.js';
+import { disableWindowTransitions, foregroundGame, gameClientRect, trackGameReturn, type GameWindow } from '../ui/windowsOverlay.js';
+import { PriceMarket } from './market.js';
+import { compareListings } from './compare.js';
+import { planPriceCheck, type PricePlan } from './item.js';
+import { buildRequest, leagueChoices, SelectionError, statuses } from './query.js';
+import { fitPriceWindow, priceArea, relocatePick } from './viewport.js';
+export { priceTarget } from './viewport.js';
+
+interface OpenOptions {
+  game: OverlayVersion;
+  source?: GameWindow;
+  cursor?: Electron.Point;
+  text?: string;
+  league: string;
+  settings: SettingsService;
+  hasSession: () => Promise<boolean>;
+  login: () => Promise<unknown>;
+  onFocusChange?: () => void;
+  readTiers: (category: string) => Promise<ModifierData[]>;
+  prices?: Pick<HistoryPrices, 'read'>;
+}
+
+function savedRules(input: PricePreferences['pickRules']) {
+  if (!input || typeof input !== 'object') return;
+  const result: NonNullable<PricePreferences['pickRules']> = {};
+  for (const [category, entry] of Object.entries(input).slice(0, 256)) {
+    if (!/^[a-zA-Z0-9_ %'-]{1,96}$/.test(category) || Object.hasOwn(Object.prototype, category) ||
+        !entry?.thresholds || typeof entry.thresholds !== 'object') continue;
+    const thresholds = Object.entries(entry.thresholds).filter(([id, n]) =>
+      id.includes(':') && id.length <= 500 && Number.isInteger(n) && n >= 0 && n <= 50).slice(0, 512);
+    result[category] = { properties: entry.properties === true, thresholds: Object.fromEntries(thresholds) };
+  }
+  return result;
+}
+
+function preferences(game: OverlayVersion, league: string, prefs?: Partial<PricePreferences>): PricePreferences {
+  const leagues = leagueChoices(game);
+  return {
+    league: leagues.find(l => l === prefs?.league) ?? leagues.find(l => l === league) ?? leagues[0],
+    status: statuses.find(s => s === prefs?.status) ?? 'securable',
+    tolerance: [0, 5, 10, 15, 20, 25].find(t => t === prefs?.tolerance) ?? 10,
+    signedInMode: prefs?.signedInMode === true,
+    searchOnOpen: prefs?.searchOnOpen === true,
+    editDelay: editDelays.find(t => t === prefs?.editDelay) ?? 0,
+    quality20: prefs?.quality20 === true,
+    detailedMods: prefs?.detailedMods === true,
+    defaults: game === 'poe2' ? validDefaults(prefs?.defaults) : undefined,
+    pickRules: savedRules(prefs?.pickRules),
+    currencies: Array.isArray(prefs?.currencies) ? priceCurrencies.filter(id => prefs.currencies!.includes(id)) : [...priceCurrencies],
+    tradeOrder: prefs?.tradeOrder === true,
+    compare: prefs?.tradeOrder ? undefined : comparisonUnits.find(unit => unit === prefs?.compare) ?? 'chaos',
+    side: prefs?.side === 'left' ? 'left' : 'right'
+  };
+}
+
+const market = new PriceMarket((url, init, signedIn) => {
+  // Chromium handles the existing XileHUD sign-in. Guest traffic gets its
+  // own in-memory partition. Never export cookies into the price renderer.
+  const client = signedIn ? session.defaultSession : session.fromPartition('xilehud-price-guest');
+  return client.fetch(url, { ...init, headers: {
+    ...init.headers, 'User-Agent': 'XileHUD/' + app.getVersion() + ' (+https://github.com/zodiac1233/poe_overlay)'
+  } });
+});
+
+function selectionMessage(error: unknown) {
+  return error instanceof SelectionError ? error.message : 'Could not open this search. Try fewer filters.';
+}
+
+export class PriceWindow {
+  private win?: BrowserWindow;
+  private dispose?: (restore: boolean) => void;
+
+  get open() { return !!this.win && !this.win.isDestroyed(); }
+  get focused() { return this.open && !!this.win?.isFocused(); }
+  close(restore = false) { this.dispose?.(restore); }
+
+  show(options: OpenOptions) {
+    if (options.source && !options.text?.trim()) return;
+    this.close();
+    const { game, source, settings, league } = options;
+    // Check local sign-in while the window loads. The saved search preference
+    // can stay checked after sign-out or a cancelled login.
+    const sessionReady = options.hasSession().catch(() => false);
+    const anchor = options.cursor ?? screen.getCursorScreenPoint();
+    const measure = () => priceArea(screen, anchor, source && gameClientRect(source));
+    const area = measure();
+    const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '../../../resources');
+    const win = this.win = new BrowserWindow({
+      ...area.bounds, useContentSize: true, show: false, transparent: true, backgroundColor: '#00000000', frame: false,
+      resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, hasShadow: false, alwaysOnTop: true, focusable: true, enableLargerThanScreen: true,
+      title: 'XileHUD Price Check',
+      webPreferences: {
+        nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
+        preload: join(resources, 'price', 'preload.cjs')
+      }
+    });
+    const ipc = win.webContents.ipc;
+    const release = source && trackGameReturn(win, source);
+    let plan: PricePlan | undefined;
+    let copy = '';
+    let rateSource: { league: string; currencies: string[] } | undefined;
+    let revision = 0;
+    let disposed = false;
+    let marker: Electron.Point | undefined;
+    let settle: NodeJS.Timeout | undefined;
+    let lastLayout: string | undefined;
+    const syncViewport = () => {
+      if (disposed || win.isDestroyed() || !win.isVisible()) return;
+      const next = measure();
+      const point = marker && relocatePick(marker, area.bounds, next.bounds);
+      const view = fitPriceWindow(win, next, point);
+      const layout = JSON.stringify(view);
+      if (layout !== lastLayout) win.webContents.send('price-viewport', view);
+      lastLayout = layout;
+    };
+    const refreshViewport = () => {
+      // A window manager can finish placing the window after show() returns.
+      // One bounded follow-up catches this without polling or a resize loop.
+      clearTimeout(settle);
+      syncViewport();
+      settle = setTimeout(syncViewport, 100);
+    };
+    const fail = () => {
+      if (disposed) return;
+      console.warn('[Price] Could not start the price panel');
+      close(false);
+    };
+    const deadline = setTimeout(fail, 10_000);
+    const close = this.dispose = (restore: boolean) => {
+      if (disposed) return;
+      disposed = true;
+      this.win = undefined;
+      this.dispose = undefined;
+      clearTimeout(deadline);
+      clearTimeout(settle);
+      screen.removeListener('display-metrics-changed', refreshViewport);
+      screen.removeListener('display-removed', refreshViewport);
+      market.cancel();
+      plan = undefined;
+      copy = '';
+      rateSource = undefined;
+      release?.(restore);
+      if (!win.isDestroyed()) win.destroy();
+      options.onFocusChange?.();
+    };
+    win.on('focus', () => options.onFocusChange?.());
+    win.once('closed', () => close(false));
+    win.once('blur', () => close(false));
+    win.on('close', () => close(true));
+    win.webContents.once('render-process-gone', fail);
+    win.webContents.once('did-fail-load', fail);
+    win.webContents.once('preload-error', fail);
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', event => event.preventDefault());
+    disableWindowTransitions(win);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setMenu(null);
+
+    let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
+    const save = (input: PricePreferences) => {
+      if (disposed) return;
+      const next = preferences(game, league, input);
+      if (prefs.signedInMode !== next.signedInMode) market.clearSession();
+      if (JSON.stringify(next) !== JSON.stringify(prefs)) {
+        prefs = next;
+        settings.set('priceCheck', { ...settings.get('priceCheck'), [game]: prefs });
+      }
+    };
+    let tiers: Promise<ModifierData[]> | undefined;
+    async function parse(text: string, edit?: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>> {
+      const current = ++revision;
+      market.cancel();
+      if (!edit) {
+        tiers = undefined;
+        plan = undefined;
+        rateSource = undefined;
+        copy = '';
+      }
+      try {
+        const next = await planPriceCheck(text, game, current,
+          category => revision === current ? (tiers ??= options.readTiers(category)) : Promise.resolve([]), prefs, edit);
+        if (disposed || revision !== current) return {};
+        plan = next;
+        copy = text;
+        return { item: next.card };
+      } catch {
+        if (edit) return { message: 'That rune combination is unavailable. Check the socket limits.' };
+        return { message: 'Could not read that item. Copy one English item with Ctrl+Alt+C, then paste it here.' };
+      }
+    }
+    ipc.handleOnce('price-start', async (): Promise<PriceContext> => {
+      const result = options.text ? await parse(options.text) : { item: undefined };
+      options.text = undefined;
+      const loggedIn = await sessionReady;
+      marker = result.item ? options.cursor : undefined;
+      const viewport = disposed ? undefined : fitPriceWindow(win, area, marker);
+      lastLayout = JSON.stringify(viewport);
+      return { ...prefs, ...result, loggedIn, viewport, game, leagues: leagueChoices(game),
+        defaultChoices: game === 'poe2' ? defaultRuneChoices() : undefined };
+    });
+    ipc.once('price-ready', () => {
+      if (disposed) return;
+      clearTimeout(deadline);
+      // A fresh clipboard write may still be incomplete or unreadable.
+      // Never reveal the paste screen or take game focus on a missed hotkey.
+      if (source && (!plan || foregroundGame()?.hwnd !== source.hwnd)) return close(false);
+      win.show();
+      if (disposed) return;
+      refreshViewport();
+      screen.on('display-metrics-changed', refreshViewport);
+      screen.on('display-removed', refreshViewport);
+      win.focus();
+    });
+    ipc.handle('price-paste', (_, text?: string) => {
+      marker = undefined;
+      return parse(text ?? clipboard.readText());
+    });
+    ipc.handle('price-project', (_, sourceRevision: number, edit: GearEdit) => {
+      const current = plan?.card;
+      if (!current?.gear || current.revision !== sourceRevision || !copy || disposed ||
+          !Array.isArray(edit?.runes) || edit.runes.length !== current.gear.capacity) {
+        return { message: 'The item changed. Check the current preview.' };
+      }
+      return parse(copy, edit);
+    });
+    ipc.on('price-preferences', (_, next: PricePreferences) => save(next));
+    ipc.handle('price-rates', (_, sourceRevision: number, selectedLeague: string, currency?: string) => {
+      const item = plan?.card;
+      if (!options.prices || !item || disposed || item.revision !== sourceRevision || !leagueChoices(game).includes(selectedLeague)) return {};
+      const currencies = rateSource?.league === selectedLeague ? [...rateSource.currencies] : [];
+      if (item.stackSize) currencies.push(item.base);
+      currencies.push(...(prefs.currencies ?? []));
+      const selected = priceCurrencies.find(id => id === currency);
+      if (selected) currencies.push(selected);
+      if (!currencies.length) return {};
+      return readLocalRates(options.prices, game, selectedLeague, currencies, Date.now(), true);
+    });
+    ipc.handle('price-search', async (_, selection: PriceSelection, automatic?: boolean | 'followup') => {
+      try {
+        if (!plan || disposed) throw new SelectionError('Please copy an item first.');
+        if (automatic === true && !prefs.searchOnOpen && !prefs.editDelay) throw new SelectionError('Auto-search is off.');
+        const item = plan;
+        const request = buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode });
+        const result = await market.search(request, automatic === true || automatic === 'followup');
+        if (!disposed && plan === item && !result.message) {
+          rateSource = { league: request.league, currencies: result.rows.map(r => r.price.currency) };
+          return { ...result, rows: compareListings(item, selection.filters, result.rows) };
+        }
+        return result;
+      } catch (error) {
+        return { rows: [], checkedAt: Date.now(), inexact: false, total: 0, message: selectionMessage(error) };
+      }
+    });
+    ipc.handle('price-open', async (_, selection: PriceSelection) => {
+      if (!plan || disposed) return 'Please copy an item first.';
+      try {
+        const url = market.browserUrl(buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode }));
+        await shell.openExternal(url);
+        close(false);
+        return;
+      } catch (error) { return selectionMessage(error); }
+    });
+    ipc.once('price-login', () => {
+      save({ ...prefs, signedInMode: true });
+      market.clearSession();
+      close(false);
+      void options.login().catch(() => console.warn('[Price] Sign-in window unavailable'));
+    });
+    ipc.on('price-cancel', () => market.cancel());
+    ipc.once('price-close', () => close(true));
+    const page = process.env.NODE_ENV === 'development' && !app.isPackaged
+      ? win.loadURL('http://localhost:5173/src/renderer/price.html')
+      : win.loadFile(join(__dirname, '../../renderer/src/renderer/price.html'));
+    void page.catch(fail);
+  }
+}

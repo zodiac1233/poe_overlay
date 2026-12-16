@@ -732,6 +732,11 @@ body {
     border-color: var(--accent-orange);
 }
 
+.mod-value {
+    color: var(--accent-blue);
+    font-weight: 600;
+}
+
 .mod-text {
     font-size: 13px;
     line-height: 1.3;
@@ -800,6 +805,11 @@ body {
 }
 
 /* push weight all the way to the right on mod rows */
+.mod-meta .tag[data-tag] {
+    user-select: none;
+    cursor: pointer;
+}
+
 .mod-meta .spacer { margin-left: auto; }
 
 .badge-tier {
@@ -1935,3 +1945,18 @@ body.crafting-mode #controlPanel { display: none !important; }
 @media (max-width: 660px) { .price-badge { font-size:10px; padding:2px 6px; } }
 
 /* End responsive enhancements */
+
+.currency-card { cursor: pointer; }
+.currency-card:hover, .currency-card:has(.currency-quote) { outline: 1px solid var(--accent-blue); }
+.currency-card .currency-price {
+  margin-left: auto; padding: 3px 7px; font: inherit; font-size: 11px; cursor: pointer;
+  background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px;
+}
+.currency-card .currency-price:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent-blue); border-color: currentColor; }
+.currency-quote {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 7px 9px;
+  font-size: 12px; font-variant-numeric: tabular-nums; border-radius: 4px; background: var(--bg-secondary);
+}
+.currency-quote span { flex-basis: 100%; font-size: 11px; color: var(--text-secondary); }
+.currency-quote strong { display: flex; flex-direction: column-reverse; flex: 1 0 auto; color: var(--text-primary); font: 600 13px/1.4 "Segoe UI",sans-serif; }
+.currency-quote small { color: var(--text-secondary); font-weight: 500; }

@@ -1,0 +1,245 @@
+import { chooseBound } from './pickers';
+import { adjustValue, suggestedRange, type PriceFilter, type PriceSelection, type Range } from '../../shared/price';
+import { filterSide, groupAffixes } from './affixes';
+
+const fields = ['min', 'max'] as const;
+
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, css?: string): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (css) el.className = css;
+  return el;
+}
+
+function annotate(filter: PriceFilter, text: HTMLElement) {
+  const { source, unavailable, bounds } = filter;
+  const details = element('div', '', 'mod-detail');
+  const hints: string[] = [filter.label];
+  for (const part of filter.contributors ?? [filter]) {
+    if (part.tier || part.side) {
+      const code = part.side === 'Prefix' ? 'P' : part.side === 'Suffix' ? 'S' : 'T';
+      const badge = element('span', (part.inferred ? '~' : '') + code + (part.tier ?? ''), 'tier');
+      if (part.tier) badge.dataset.tier = String(part.tier);
+      details.append(badge);
+      if (part.inferred) hints.push('Tier inferred from the named affix in the local catalog.');
+    }
+    if (part.affix || part.side) hints.push([part.affix, part.side].filter(Boolean).join(' · '));
+  }
+  if (filter.rank) details.append(element('span', 'Rank ' + filter.rank, 'tier'));
+  if (filter.contributors) {
+    const combined = 'Combined roll ' + filter.value;
+    details.append(element('span', combined, 'combined-roll'));
+    hints.push(combined);
+  }
+  if (source !== 'property' && source !== 'explicit' && source !== 'total') {
+    hints.push(source[0].toUpperCase() + source.slice(1));
+  }
+  if (unavailable) details.append(element('span', 'Skipped', 'skipped'));
+  if (bounds) hints.push('Roll range ' + bounds.min + ' to ' + bounds.max);
+  if (unavailable) hints.push(unavailable);
+  if (details.childElementCount) text.append(details);
+  if (source !== 'property' && source !== 'total') {
+    text.dataset.source = source;
+    text.title = hints.join('\n');
+  }
+}
+
+export class FilterRow {
+  readonly el = element('div', '', 'row');
+  readonly checkbox = element('input');
+  private values: Partial<Record<keyof Range, HTMLInputElement>> = {};
+  private edited = false;
+  constructor(readonly filter: PriceFilter, private onChange: () => void) {
+    const { key, label, value, source, unavailable } = filter;
+    this.el.dataset.key = key;
+    if (filter.secondary) this.el.classList.add('secondary');
+    this.checkbox.type = 'checkbox';
+    this.checkbox.disabled = !!unavailable;
+    this.el.classList.toggle('unmatched', !!unavailable);
+    this.checkbox.onchange = onChange;
+    const wrapper = element('label');
+    const text = element('div', '', 'text');
+    const itemLevel = key === 'p-ilvl';
+    const main = element('span', itemLevel ? 'iLvl' : label.replace(/ %$/, ''), 'mod-label');
+    if (!itemLevel && value !== undefined && (source === 'property' || source === 'total')) {
+      const suffix = label.endsWith(' %') ? '%' : '';
+      if (filter.original !== undefined) {
+        main.append(element('span', ' ' + filter.original + suffix + ' →', 'before'));
+        main.title = 'Copied value → projected value. Estimates use the item’s rounded stats.';
+        this.el.classList.add('projected');
+      }
+      main.append(element('b', String(value) + suffix));
+    }
+    text.append(main);
+    annotate(filter, text);
+    wrapper.append(this.checkbox, text);
+    this.el.append(wrapper);
+    const maxLevel = key === 'p-lvl';
+    if (value !== undefined && !unavailable) for (const field of fields) {
+      if (maxLevel && field === 'min') continue;
+      if (itemLevel && field === 'max') continue;
+      const input = this.values[field] = element('input');
+      input.type = 'number';
+      input.step = maxLevel || itemLevel ? '1' : 'any';
+      if (source === 'property') input.min = maxLevel ? '1' : '0';
+      if (maxLevel) input.max = '100';
+      input.placeholder = '·';
+      input.setAttribute('aria-label', maxLevel ? label : label + (field === 'min' ? ' minimum' : ' maximum'));
+      input.title = 'Scroll or use arrow keys to adjust. Shift moves ten steps. Right-click clears.';
+      if (itemLevel) input.title = 'Minimum item level · Copied iLvl ' + value;
+      input.onfocus = () => input.select();
+      input.oninput = () => {
+        this.edited = true;
+        this.checkbox.checked = true;
+        onChange();
+      };
+      const adjust = (delta: number, fast: boolean) => {
+        const prev = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : value;
+        const next = adjustValue(prev, delta, filter.step ?? 1, fast);
+        input.value = String(maxLevel ? Math.min(100, Math.max(1, next)) : source === 'property' ? Math.max(0, next) : next);
+        input.dispatchEvent(new Event('input'));
+      };
+      input.addEventListener('wheel', e => {
+        // Some devices send a horizontal wheel event while Shift is held.
+        const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+        if (!delta) return;
+        e.preventDefault();
+        adjust(-delta, e.shiftKey);
+      }, { passive: false });
+      input.onkeydown = e => {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          adjust(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
+        }
+      };
+      const clear = () => {
+        input.value = '';
+        this.edited = true;
+        if (!this.values.min?.value && !this.values.max?.value) this.checkbox.checked = false;
+        onChange();
+      };
+      if (filter.tierGroups?.length) input.title = 'Right-click to choose a tier or clear this bound.';
+      input.oncontextmenu = e => {
+        e.preventDefault();
+        if (filter.tierGroups?.length) chooseBound(input, field, filter.tierGroups, clear);
+        else clear();
+      };
+      this.el.append(input);
+    }
+  }
+
+  focus() {
+    this.el.scrollIntoView({ block: 'center' });
+    const field = this.values.max?.value && !this.values.min?.value ? 'max' : 'min';
+    (this.values[field] ?? this.values.max ?? this.checkbox).focus({ preventScroll: true });
+  }
+
+  // Projection can add or remove rows. Preserve explicitly chosen ranges by
+  // identity, not array index. Original roll suggestions change with the item.
+  get identity() {
+    const f = this.filter;
+    return f.source === 'property' || f.source === 'total' ? f.key : [f.source, f.label, f.side, f.affix].join('|');
+  }
+
+  restore(old: FilterRow, includeChecks: boolean) {
+    if (this.checkbox.disabled) return;
+    if (includeChecks) this.checkbox.checked = old.checkbox.checked;
+    if (!old.edited) return;
+    this.edited = true;
+    for (const key of fields) {
+      const input = this.values[key];
+      if (input) input.value = old.values[key]?.value ?? '';
+    }
+  }
+
+  suggest(tolerance: number, reset = false, picked = this.filter.picked) {
+    if (reset) {
+      this.checkbox.checked = !!picked && !this.filter.unavailable;
+      this.edited = false;
+    }
+    if (this.edited) return;
+    const range = suggestedRange(this.filter, tolerance);
+    for (const field of fields) {
+      const input = this.values[field];
+      if (input) input.value = String(range[field] ?? '');
+    }
+  }
+
+  read(): { selected?: PriceSelection['filters'][number]; error?: string } {
+    const checked = this.checkbox.checked && !this.checkbox.disabled;
+    this.el.classList.toggle('on', checked);
+    this.el.classList.remove('invalid');
+    if (!checked) return {};
+    const selected: PriceSelection['filters'][number] = { key: this.filter.key };
+    let error = '';
+    for (const field of fields) {
+      const input = this.values[field];
+      if (!input) continue;
+      if (!input.validity.valid || Math.abs(input.valueAsNumber) > 1e7) error = 'Enter a valid number in the highlighted range.';
+      if (input.value) selected[field] = input.valueAsNumber;
+    }
+    const { min, max } = selected;
+    if (this.filter.key === 'p-lvl' && (!max || error)) error = 'Choose a maximum required level from 1 to 100.';
+    if (min !== undefined && max !== undefined && min > max) error = 'Minimum cannot exceed maximum.';
+    if (!error && min === undefined && max === undefined && this.filter.source === 'property') {
+      error = 'Enter a minimum or maximum for ' + this.filter.label + '.';
+    }
+    this.el.classList.toggle('invalid', !!error);
+    return { selected, error };
+  }
+}
+
+export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange: () => void): FilterRow[] {
+  const rows: FilterRow[] = [];
+  const level = document.getElementById('levelFilter')!;
+  level.replaceChildren();
+  root.replaceChildren();
+  root.scrollTop = 0;
+  const groups = new Map<string, PriceFilter[]>();
+  for (const filter of filters) {
+    if (filter.source === 'rune' || filter.hiddenSocketCount) continue;
+    if (filter.key === 'p-ilvl') {
+      const row = new FilterRow(filter, onChange);
+      level.append(row.el);
+      rows.push(row);
+      continue;
+    }
+    const group = filter.source === 'property' ? 'Properties' : filter.source === 'total' ? 'Combined' : 'Modifiers';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(filter);
+  }
+  for (const [group, groupFilters] of groups) {
+    const head = element('div', '', 'section-label');
+    const title = element('span', group);
+    const extra = groupFilters.filter(f => f.secondary);
+    if (extra.length) {
+      const toggle = element('button', '', 'more-toggle');
+      toggle.type = 'button';
+      toggle.title = extra.map(f => f.label).join(', ');
+      const update = () => {
+        const expanded = root.classList.contains('more-properties');
+        toggle.textContent = expanded ? 'Less ▴' : 'More ▾';
+        toggle.setAttribute('aria-expanded', String(expanded));
+      };
+      toggle.onclick = () => {
+        root.classList.toggle('more-properties');
+        update();
+      };
+      update();
+      title.append(toggle);
+    }
+    const dropped = groupFilters.filter(f => f.unavailable).length;
+    if (dropped) title.append(element('em', dropped + ' skipped'));
+    head.append(title, element('span', 'Min'), element('span', 'Max'));
+    root.append(head);
+    const { lines, firstSuffix } = groupAffixes(groupFilters, filterSide);
+    for (const filter of lines) {
+      if (filter === firstSuffix) root.append(element('hr', '', 'affix-divider'));
+      const row = new FilterRow(filter, onChange);
+      root.append(row.el);
+      rows.push(row);
+    }
+  }
+  if (!rows.length) root.append(element('p', 'Searching by item type. This copy has no additional filters.', 'no-results'));
+  return rows;
+}

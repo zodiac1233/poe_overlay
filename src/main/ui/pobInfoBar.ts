@@ -19,17 +19,13 @@ interface PobInfoBarParams {
 let activePobInfoBar: BrowserWindow | null = null;
 
 export function isPobInfoBarOpen(): boolean {
-  return !!activePobInfoBar && !activePobInfoBar.isDestroyed() && activePobInfoBar.isVisible();
+  // A second toggle or a build change can arrive before ready-to-show.
+  return !!activePobInfoBar && !activePobInfoBar.isDestroyed();
 }
 
 export function openPobInfoBar(params: PobInfoBarParams): void {
-  // If already open, update it
   if (activePobInfoBar && !activePobInfoBar.isDestroyed()) {
-    activePobInfoBar.webContents.send('pob-info-update', {
-      build: params.pobBuild,
-      currentAct: params.currentAct
-    });
-    activePobInfoBar.showInactive();
+    updatePobInfoBar(params.currentAct, params.pobBuild);
     return;
   }
 
@@ -78,7 +74,7 @@ export function openPobInfoBar(params: PobInfoBarParams): void {
   window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
   
   window.once('ready-to-show', () => {
-    window.showInactive();
+    if (activePobInfoBar === window && !window.isDestroyed()) window.showInactive();
   });
 
   // Save position on move
@@ -120,7 +116,7 @@ export function openPobInfoBar(params: PobInfoBarParams): void {
   });
 
   window.on('closed', () => {
-    activePobInfoBar = null;
+    if (activePobInfoBar === window) activePobInfoBar = null;
   });
 }
 
@@ -131,26 +127,29 @@ export function closePobInfoBar(): void {
   }
 }
 
-export function updatePobInfoBar(pobBuild: StoredPobBuild, currentAct: number): void {
-  if (activePobInfoBar && !activePobInfoBar.isDestroyed()) {
-    activePobInfoBar.webContents.send('pob-info-update', { build: pobBuild, currentAct });
-  }
+export function updatePobInfoBar(currentAct: number, build?: StoredPobBuild): void {
+  const win = activePobInfoBar;
+  if (!win || win.isDestroyed()) return;
+  const data = { currentAct, build: build && barSummary(build) };
+  const send = () => {
+    if (activePobInfoBar === win && !win.isDestroyed()) win.webContents.send('pob-info-update', data);
+  };
+  if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+function barSummary(build: StoredPobBuild) {
+  return {
+    name: (build.className || 'Unknown') + (build.ascendancyName ? ' (' + build.ascendancyName + ')' : ''),
+    level: build.level || 1,
+    tree: build.treeSpecs?.some(spec => spec.allocatedNodes?.length || spec.parsedUrl?.nodes?.length || (spec as any).preview),
+    gear: build.itemSets?.some(set => set?.items && Object.keys(set.items).length > 0),
+    notes: !!(build.notes?.trim() || build.notesSections?.length)
+  };
 }
 
 function buildPobInfoBarHtml(pobBuild: StoredPobBuild, currentAct: number, pinned: boolean = true): string {
-  const className = pobBuild.className || 'Unknown';
-  const ascendancy = pobBuild.ascendancyName || '';
-  const level = pobBuild.level || 1;
-  
-  // Determine availability of features to conditionally render buttons
-  const hasAnyGear = !!(pobBuild.itemSets && pobBuild.itemSets.some(set => set && set.items && Object.keys(set.items || {}).length > 0));
-  const hasAnyTree = !!(pobBuild.treeSpecs && pobBuild.treeSpecs.some(spec => {
-    const a = (spec as any)?.allocatedNodes;
-    const p = (spec as any)?.parsedUrl?.nodes;
-    return (Array.isArray(a) && a.length > 0) || (Array.isArray(p) && p.length > 0);
-  }));
-  const hasNotes = !!(pobBuild.notes && pobBuild.notes.trim().length > 0);
-
+  const summary = JSON.stringify(barSummary(pobBuild)).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -268,16 +267,16 @@ function buildPobInfoBarHtml(pobBuild: StoredPobBuild, currentAct: number, pinne
 <body>
   <div class="pob-bar" id="pobBar">
     <div class="class-info">
-      <div class="class-name" id="className">${className}${ascendancy ? ' (' + ascendancy + ')' : ''}</div>
-      <div class="class-details">Level ${level} • Act ${currentAct}</div>
+      <div class="class-name" id="className"></div>
+      <div class="class-details"></div>
     </div>
     <div class="button-group" id="buttonGroup">
       <button class="pob-btn" onclick="toggleGuide()" title="Toggle leveling guide window">📋 Guide</button>
       <div class="separator"></div>
       <button class="pob-btn" onclick="openGems()" title="View build gems for current act">💎 Gems</button>
-      ${hasAnyTree ? '<button class="pob-btn" onclick="openTree()" title="View passive tree progression">🌳 Tree</button>' : ''}
-      ${hasAnyGear ? '<button class="pob-btn" onclick="openGear()" title="View build gear sets">⚔️ Gear</button>' : ''}
-      ${hasNotes ? '<button class="pob-btn" onclick="openNotes()" title="View build notes">📝 Notes</button>' : ''}
+      <button id="bar-tree" class="pob-btn" onclick="openTree()" title="View passive tree progression">🌳 Tree</button>
+      <button id="bar-gear" class="pob-btn" onclick="openGear()" title="View build gear sets">⚔️ Gear</button>
+      <button id="bar-notes" class="pob-btn" onclick="openNotes()" title="View build notes">📝 Notes</button>
     </div>
     <div class="pin-btn" onclick="togglePinned()" id="pinBtn" title="Toggle Always On Top">📌</div>
     <div class="close-btn" onclick="closeBar()" title="Close">×</div>
@@ -337,44 +336,20 @@ function buildPobInfoBarHtml(pobBuild: StoredPobBuild, currentAct: number, pinne
     window.addEventListener('mousedown', stopPulsate, true);
     window.addEventListener('click', stopPulsate, true);
 
-    function computeButtons(build) {
-      const hasAnyGear = !!(build.itemSets && build.itemSets.some(set => set && set.items && Object.keys(set.items || {}).length > 0));
-      const hasAnyTree = !!(build.treeSpecs && build.treeSpecs.some(spec => {
-        const a = (spec)?.allocatedNodes;
-        const p = (spec)?.parsedUrl?.nodes;
-        return (Array.isArray(a) && a.length > 0) || (Array.isArray(p) && p.length > 0);
-      }));
-      const hasNotes = !!(build.notes && build.notes.trim().length > 0);
-
-      const parts = [
-        '<button class="pob-btn" onclick="toggleGuide()" title="Toggle leveling guide window">📋 Guide</button>',
-        '<div class="separator"></div>',
-        '<button class="pob-btn" onclick="openGems()" title="View build gems for current act">💎 Gems</button>'
-      ];
-      if (hasAnyTree) parts.push('<button class="pob-btn" onclick="openTree()" title="View passive tree progression">🌳 Tree</button>');
-      if (hasAnyGear) parts.push('<button class="pob-btn" onclick="openGear()" title="View build gear sets">⚔️ Gear</button>');
-      if (hasNotes) parts.push('<button class="pob-btn" onclick="openNotes()" title="View build notes">📝 Notes</button>');
-      return parts.join('');
+    let buildLevel = 1;
+    function updateInfo({ build, currentAct }) {
+      if (build) {
+        buildLevel = build.level;
+        document.getElementById('className').textContent = build.name;
+        for (const section of ['gear', 'tree', 'notes']) {
+          document.getElementById('bar-' + section).style.display = build[section] ? '' : 'none';
+        }
+      }
+      document.querySelector('.class-details').textContent = 'Level ' + buildLevel + ' • Act ' + currentAct;
     }
 
-    // Listen for updates
-    ipcRenderer.on('pob-info-update', (event, data) => {
-      const { build, currentAct } = data;
-      const className = build.className || 'Unknown';
-      const ascendancy = build.ascendancyName || '';
-      const level = build.level || 1;
-
-      document.getElementById('className').textContent = className + (ascendancy ? ' (' + ascendancy + ')' : '');
-      document.querySelector('.class-details').textContent = \`Level \${level} • Act \${currentAct}\`;
-
-      // Refresh buttons
-      const group = document.getElementById('buttonGroup');
-      if (group) {
-        group.innerHTML = computeButtons(build);
-        // Re-add stop listeners to new buttons
-        addStopListeners();
-      }
-    });
+    updateInfo({build: ${summary}, currentAct: ${currentAct}});
+    ipcRenderer.on('pob-info-update', (_event, data) => updateInfo(data));
 
     function openGems() { ipcRenderer.send('open-pob-gems-window'); }
     function openTree() { ipcRenderer.send('open-pob-tree-window'); }

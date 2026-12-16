@@ -1,0 +1,133 @@
+// Exercise the exchange provider parsers, the game/league cache and UI math.
+// Only synthetic data is used here. These tests never contact Trade or a provider.
+require('tsx/cjs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { HistoryPrices } = require('../src/main/services/historyPrices.ts');
+const { HOUR_MS } = require('../src/shared/historyPrices.ts');
+const { planPriceCheck } = require('../src/main/price/item.ts');
+const { buildRequest } = require('../src/main/price/query.ts');
+const { readLocalRates } = require('../src/main/price/localRates.ts');
+const { money, rateHint, values } = require('../src/renderer/price/comparison.ts');
+
+const amounts = (...args) => values(...args).map(q => q.amount);
+const closed = (Math.floor(Date.now() / HOUR_MS) - 1) * HOUR_MS;
+const quote = value => ({ timestamp: closed / 1000, lastTradeAt: closed / 1000, value, volume: 5 });
+const watch = { items: [
+  { id: 1, name: 'Divine Orb', chaos: quote(200) },
+  { id: 2, name: 'Exalted Orb', chaos: quote(5) },
+  { id: 3, name: 'Orb of Fusing', divine: quote(0.001) }
+]};
+const scout = { Items: [
+  [1,'Exalted Orb','exalted',1/40], [2,'Chaos Orb','chaos',1/80],
+  [3,'Greater Exalted Orb','greater-exalted-orb',1/8], [4,'Regal Orb','regal',1/400],
+].map(([ItemId,Text,ApiId,Price]) => ({ItemId,Text,ApiId,PriceLogs:[
+  {Time:new Date(closed + HOUR_MS).toISOString(), Price: 66},
+  {Time:new Date(closed).toISOString(), Price}
+]})) };
+function folder(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'xile-currency-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+
+test('currency copies keep the actual stack count and exact trade name in both games', async () => {
+  for (const g of ['poe1','poe2']) {
+    for (const [stack, count] of [['6/20',6],['1,234 / 5,000',1234],['42',42],['0/10',1],['',1]]) {
+      const p = await planPriceCheck(`Item Class: Stackable Currency\r\nRarity: Currency\r\nExalted Orb\r\n--------\r\nStack Size: ${stack}\r\n--------\r\nAugments a rare item with a new random modifier`,g,8);
+      assert.equal(p.card.base,'Exalted Orb');
+      assert.equal(p.card.stackSize,count);
+      assert.deepEqual(p.card.filters,[]);
+      const r = buildRequest(p,{revision:8,league:'Standard',status:'securable',currency:'divine',filters:[]});
+      assert.equal(r.body.query.type,'Exalted Orb');
+      assert.equal(r.body.query.filters.trade_filters.filters.price.option,'divine');
+    }
+  }
+  const gem = await planPriceCheck('Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem (Level 18)\n--------\nItem Level: 82','poe2',9);
+  assert.equal(gem.card.stackSize,undefined);
+  assert.equal(gem.card.base,'Uncut Skill Gem');
+});
+
+test('one bulk PoE2 lookup serves concurrent selections and missing pairs, including after restart', async t => {
+  const dir = folder(t), calls=[];
+  const provider = async url => { calls.push(url); return Response.json(scout); };
+  const prices = new HistoryPrices(dir,provider);
+  const request = (name, source = prices) => readLocalRates(source,'poe2','Standard',[name],Date.now(),true);
+  const [a,b,c] = await Promise.all([request('Greater Exalted Orb'),request('Regal Orb'),request('Undiscovered Currency')]);
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/Leagues\/Standard\/Currencies\/ByCategory\?/);
+  assert.doesNotMatch(calls[0],/exalted|regal|undiscovered/i);
+  assert.deepEqual(amounts('Exalted Orb',40,a),[40,80,1]);
+  assert.deepEqual(amounts('Greater Exalted Orb',8,a),[40,80,1]);
+  assert.deepEqual(amounts('reg',400,b),[40,80,1]);
+  assert.deepEqual(amounts('Undiscovered Currency',20,c),[undefined,undefined,undefined]);
+  assert.equal(a.exalted.time, closed);
+  const restarted = await request('Greater Exalted Orb', new HistoryPrices(dir,provider));
+  assert.deepEqual(amounts('Greater Exalted Orb',8,restarted),[40,80,1]);
+  assert.equal(restarted.exalted.time,closed);
+  assert.equal(calls.length,1);
+});
+
+test('PoE1 quotes use the same cross rates as Merchant History, isolated from PoE2 and other leagues', async t => {
+  const dir = folder(t), calls=[];
+  const prices = new HistoryPrices(dir,async url => { calls.push(url); return Response.json(watch); });
+  const a = await readLocalRates(prices,'poe1','Standard',['Orb of Fusing'], Date.now(),true);
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/poe\.watch\/exchange\/ratios\?game=poe1&league=Standard/);
+  assert.deepEqual(amounts('Divine Orb',1,a),[40,200,1]);
+  assert.deepEqual(amounts('fuse',1000,a),[40,200,1]);
+  for (const [game,league] of [['poe1','Hardcore'],['poe2','Standard']]) {
+    const offline = await readLocalRates(prices,game,league,['fuse']);
+    assert.deepEqual(amounts('fuse',5,offline),[undefined,undefined,undefined]);
+  }
+  assert.equal(calls.length,1);
+});
+
+test('identity survives a provider outage, partial quotes stay honest, retry-after blocks further refreshes', async t => {
+  let calls=0;
+  const source = new HistoryPrices(folder(t), async () => {
+    calls++;
+    return new Response('',{status:429,headers:{'retry-after':'180'}});
+  });
+  for (const g of ['poe1', 'poe1', 'poe2', 'poe2']) {
+    const rates = await readLocalRates(source,g,'Standard',['ex'],Date.now(),true);
+    assert.deepEqual(amounts('Ex',7,rates),[7,undefined,undefined]);
+    assert.deepEqual(amounts('Chaos Orb',1,rates),[undefined,1,undefined]);
+    assert.deepEqual(amounts('Divine Orb',3,rates),[undefined,undefined,3]);
+  }
+  assert.equal(calls,2, 'each provider has its own cooldown');
+  const partial = {chaos:{value:1/250,time:closed},divine:{value:1,time:Date.now()}};
+  assert.deepEqual(amounts('Chaos Orb',250,partial),[undefined,250,1]);
+  assert.deepEqual(amounts('Chaos Orb',0,partial),[undefined,undefined,undefined]);
+  assert.deepEqual(amounts('perfect-chaos-orb',1,partial),[undefined,undefined,undefined]);
+  assert.match(rateHint(values('Chaos Orb',9,partial)[0]),/No recent/);
+  assert.match(money(0.00000004),/^</);
+  assert.notEqual(money(0.00004),'0');
+});
+
+test('a provider failure blocks only that provider across leagues and restarts', async t => {
+  const dir = folder(t);
+  for (const unavailable of ['poe1', 'poe2']) {
+    const path = join(dir, unavailable);
+    require('node:fs').mkdirSync(path);
+    const calls = [];
+    const available = unavailable === 'poe1' ? 'poe2' : 'poe1';
+    const fetch = async url => {
+      const game = url.includes('poe.watch') ? 'poe1' : 'poe2';
+      calls.push(game);
+      if (game === unavailable) return new Response('', {status:429,headers:{'retry-after':'7200'}});
+      return Response.json(game === 'poe2' ? scout : watch);
+    };
+    const quote = async (source, game, league) =>
+      amounts('Divine Orb', 1, await readLocalRates(source,game,league,[],Date.now(),true));
+    const source = new HistoryPrices(path, fetch);
+    assert.deepEqual(await quote(source,unavailable,'Standard'),[undefined,undefined,1]);
+    const restarted = new HistoryPrices(path, fetch);
+    assert.deepEqual(await quote(restarted,unavailable,'Hardcore'),[undefined,undefined,1]);
+    assert.deepEqual(await quote(restarted,available,'Standard'),[40,available === 'poe2' ? 80 : 200,1]);
+    assert.deepEqual(calls,[unavailable,available]);
+  }
+});

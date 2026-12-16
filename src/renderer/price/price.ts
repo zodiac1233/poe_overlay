@@ -1,0 +1,603 @@
+import { configurePick } from './pickers';
+import { selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
+  type PriceContext, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
+import { HOUR_MS } from '../../shared/historyPrices';
+import { drawFilters, type FilterRow } from './filters';
+import { exchangePanel, unitQuote } from './exchange';
+import { applyDefaults, gearPanel, setupSettings, showMode } from './options';
+import { conditions, hideTooltip, preview, showMessage, showResponse } from './results';
+
+const api = (window as Window & typeof globalThis & { priceCheck: PriceBridge }).priceCheck;
+const get = (id: string) => document.getElementById(id)!;
+const select = (id: string) => get(id) as HTMLSelectElement;
+const button = (id: string) => get(id) as HTMLButtonElement;
+const input = (id: string) => get(id) as HTMLInputElement;
+const base = select('base');
+const status = select('status');
+let currency = '';
+let wake: (() => void) | undefined;
+const compare = select('compare');
+const league = select('league');
+const range = select('range');
+const signed = input('signed');
+const includeCorrupted = input('state');
+const help = get('help');
+const search = button('search');
+const open = button('open');
+const modalOpen = () => !!document.querySelector('dialog[open]');
+const quick = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-currency]'));
+let context: PriceContext;
+let rows: FilterRow[] = [];
+let current: PriceSelection | undefined;
+let result: PriceResponse | undefined;
+let generation = 0;
+let busy = false;
+let retryAt = 0;
+let nextAuto = 0;
+let countdown: number | undefined;
+let scheduled: number | undefined;
+let due = 0;
+type Intent = 'item' | 'edit' | 'currency';
+let intent: Intent = 'edit';
+let paused: Intent | undefined;
+let snapshot: { key: string; rates: Promise<LocalRates> } | undefined;
+let pricingPage: PriceResponse | undefined;
+let loading = false;
+let manualFilters = false;
+
+function save() {
+  const prefs: PricePreferences = {
+    signedInMode: signed.checked, tolerance: Number(range.value), searchOnOpen: context.searchOnOpen,
+    editDelay: context.editDelay, quality20: context.quality20, defaults: context.defaults,
+    detailedMods: context.detailedMods, pickRules: context.pickRules,
+    currencies: context.currencies, tradeOrder: !compare.value,
+    compare: comparisonUnits.find(unit => unit === compare.value),
+    league: context.league, status: status.value as ListingStatus, side: context.side
+  };
+  Object.assign(context, prefs);
+  api.preferences(prefs);
+}
+
+function showLoginState(loggedIn: boolean) {
+  context.loggedIn = loggedIn;
+  get('signInRow').hidden = loggedIn;
+  get('loginPreference').hidden = !loggedIn;
+}
+
+function updateButtons() {
+  const now = Date.now();
+  const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
+  open.disabled = !current || loading;
+  search.disabled = !current || busy || wait > 0 || loading;
+  get('searchText').textContent = busy ? 'Searching' : wait ? 'Wait ' + wait + 's' : 'Search';
+  help.classList.toggle('pending', !!due);
+  if (current && !loading) {
+    const later = Math.max(0, (due - now) / 1000);
+    help.textContent = busy ? 'Checking Trade…' : due ?
+      (nextAuto > now || wait ? 'Trade cooldown · ' : '') + (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's' :
+      context.loggedIn ? (signed.checked ? '' : 'Guest search · Change in Settings') :
+      signed.checked ? 'Sign in to use your XileHUD login.' : 'Guest search · Sign in for more complex filters.';
+  }
+  window.clearTimeout(countdown);
+  if (wait || due > now) countdown = window.setTimeout(updateButtons, due && due - now < 2500 ? 100 : 500);
+}
+
+function unschedule() {
+  window.clearTimeout(scheduled);
+  scheduled = undefined;
+  due = 0;
+}
+
+function cancel() {
+  generation++;
+  wake?.();
+  paused = undefined;
+  unschedule();
+  if (busy) api.cancel();
+  busy = false;
+}
+
+// One foreground search for the latest valid item and edits. No polling,
+// automatic retries on server errors, or clipboard activity from a timer.
+function schedule(delay: number, reason: Intent) {
+  unschedule();
+  if (!current || loading || busy) return;
+  if (modalOpen()) {
+    // A deferred response can arrive while the user is editing settings.
+    paused = reason;
+    return;
+  }
+  paused = undefined;
+  intent = reason;
+  const order = generation;
+  due = Math.max(Date.now() + delay, retryAt, reason === 'currency' ? 0 : nextAuto);
+  scheduled = window.setTimeout(() => {
+    if (order !== generation || modalOpen() || !due) return;
+    // An initial search may be due before the first visible frame. Start
+    // it on visibility, and recheck the deadline independently of the UI.
+    if (document.hidden) return;
+    if (Date.now() < due) return schedule(due - Date.now(), reason);
+    unschedule();
+    void run(false, reason);
+  }, Math.min(2147483647, Math.max(0, due - Date.now())));
+  updateButtons();
+}
+
+function changeFilter(key: string, action: 'edit' | 'remove') {
+  const row = rows.find(r => r.filter.key === key);
+  if (!row) return;
+  if (action === 'edit') return row.focus();
+  row.checkbox.checked = false;
+  manualFilters = true;
+  refresh();
+}
+
+function exchange() {
+  const item = context.item!;
+  const selectedLeague = context.league;
+  const key = JSON.stringify([item.revision, selectedLeague, context.currencies, Math.floor(Date.now() / HOUR_MS)]);
+  if (key === snapshot?.key) return;
+  snapshot = undefined;
+  const rate = get('unitQuote');
+  rate.hidden = !currency;
+  if (!item.stackSize && !currency) return;
+  const selected = priceCurrencies.find(c => c === currency);
+  const request = snapshot = { key, rates: api.rates(item.revision, selectedLeague, selected).catch(() => ({})) };
+  if (selected) unitQuote(rate, selected);
+  if (item.stackSize) exchangePanel(get('rows'), item, selectedLeague);
+  request.rates.then(rates => {
+    if (snapshot !== request) return;
+    if (selected) unitQuote(rate, selected, rates);
+    if (item.stackSize) exchangePanel(get('rows'), item, selectedLeague, rates);
+  });
+}
+
+function refresh(trigger: Intent | 'manual' = 'edit') {
+  const item = context.item;
+  if (!item || loading) return;
+  const filters: PriceSelection['filters'] = [];
+  let invalid = '';
+  for (const row of rows) {
+    const { selected, error } = row.read();
+    if (selected) filters.push(selected);
+    if (error && !invalid) invalid = error;
+  }
+  get('pickSettings').classList.toggle('custom', !!pickRules());
+  get('count').textContent = String(filters.length);
+  const currencies = context.currencies ?? [];
+  currency = currencies.length === 1 ? currencies[0] : '';
+  for (const option of quick) {
+    const id = option.dataset.currency;
+    option.setAttribute('aria-pressed', String(id ? currencies.some(c => c === id) : !currencies.length));
+  }
+  open.title = currencies.length > 1 ? 'Open one unrestricted search on Trade' : 'Open this search on Trade';
+  exchange();
+  help.classList.toggle('error', !!invalid);
+  if (invalid) help.textContent = invalid;
+  const next = invalid ? undefined : {
+    revision: item.revision, league: context.league, status: status.value as ListingStatus,
+    exactBase: base.value === 'base', includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
+    currencies, currency: priceCurrencies.find(c => c === currency), signedInMode: signed.checked, filters
+  };
+  if (current && next && JSON.stringify(current) === JSON.stringify(next)) {
+    if (busy || (due && (trigger !== 'currency' || intent === 'currency'))) return;
+    if (result && (trigger !== 'currency' || (!result.message && Date.now() - result.checkedAt < 60000))) {
+      if (trigger === 'currency') results();
+      return;
+    }
+  }
+  cancel();
+  current = next;
+  result = undefined;
+  updateButtons();
+  if (!current) {
+    showMessage('Check the highlighted filter', invalid);
+    return;
+  }
+  preview(item, current, conditions(item, current, changeFilter),
+    trigger === 'item' ? context.searchOnOpen : trigger === 'currency' || trigger === 'edit' && !!context.editDelay);
+  // First try the main-process cache, even during the auto-search pacing
+  // interval. PriceMarket still enforces every budget before any request.
+  if (trigger === 'item' && context.searchOnOpen) {
+    nextAuto = 0;
+    schedule(0, trigger);
+  }
+  if (trigger === 'edit' && context.editDelay) schedule(context.editDelay, trigger);
+  // Clicking a price currency is an explicit search action. Coalesce rapid
+  // switches even when automatic searching on ordinary form edits is off.
+  if (trigger === 'currency') schedule(120, trigger);
+}
+
+function pickRules() {
+  const item = context.item;
+  return item?.pickCategory && item.pickOptions?.length ? context.pickRules?.[item.pickCategory] : undefined;
+}
+
+function suggest(reset: boolean) {
+  if (reset) manualFilters = false;
+  for (const row of rows) row.suggest(Number(range.value), reset, selectedByRule(row.filter, pickRules()));
+  refresh();
+}
+
+function loadingItem(state: boolean) {
+  loading = state;
+  get('workbench').inert = get('itemLine').inert = state;
+  button('preferences').disabled = state;
+  if (state) {
+    cancel();
+    snapshot = undefined;
+    hideTooltip();
+    current = undefined;
+    result = undefined;
+  }
+  updateButtons();
+}
+
+function draw(newItem: boolean) {
+  const old = new Map(rows.map(row => [row.identity, row]));
+  const root = get('rows');
+  if (newItem) root.classList.remove('more-properties');
+  const position = root.scrollTop;
+  gearPanel(context.item?.gear, context.game, edit => void project(edit), newItem);
+  rows = drawFilters(root, context.item!.filters, () => { manualFilters = true; refresh(); });
+  const item = context.item!;
+  button('pickSettings').disabled = !item.pickOptions?.length;
+  get('columns').classList.toggle('currency-item', !!item.stackSize);
+  for (const row of rows) {
+    row.suggest(Number(range.value), true, selectedByRule(row.filter, pickRules()));
+    if (!newItem) {
+      const previous = old.get(row.identity);
+      if (previous) row.restore(previous, manualFilters);
+      else if (manualFilters) row.checkbox.checked = false;
+    }
+  }
+  if (!newItem) root.scrollTop = position;
+  refresh(newItem ? 'item' : 'edit');
+}
+
+async function project(edit: GearEdit) {
+  if (loading || !context.item?.gear) return;
+  const gear = context.item.gear;
+  if (edit.quality20 === gear.quality20 && edit.runes.every((r, i) => gear.runes[i] === r)) return;
+  loadingItem(true);
+  const order = generation;
+  const response = await api.project(context.item.revision, edit).catch(() => ({} as Pick<PriceContext, 'item' | 'message'>));
+  if (order !== generation) return;
+  loadingItem(false);
+  if (response.item) {
+    context.item = response.item;
+    draw(false);
+  } else {
+    gearPanel(gear, context.game, edit => void project(edit));
+    refresh('manual');
+    showMessage('Preview unchanged', response.message || 'Try a different rune.');
+  }
+}
+
+function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
+  context.item = item;
+  current = undefined;
+  result = undefined;
+  manualFilters = false;
+  rows = [];
+  get('workbench').hidden = !item;
+  get('welcome').hidden = !!item;
+  get('name').textContent = item ? item.name || item.base || item.itemClass : 'Price check';
+  get('name').dataset.rarity = item?.rarity || '';
+  get('itemLine').hidden = !item;
+  if (!item) {
+    get('pasteHint').textContent = message || 'Hover an item in the game and press Ctrl+Alt+C for tiers, or Ctrl+C for a basic copy.';
+    get('rows').replaceChildren();
+    get('results').replaceChildren();
+    return;
+  }
+  const description = [
+    item.rarity,
+    item.unidentified && 'Unidentified', item.corrupted && 'Corrupted', item.mirrored && 'Mirrored', item.sanctified && 'Sanctified'
+  ].filter(Boolean).join(' · ');
+  get('subtitle').textContent = get('subtitle').title = description;
+  get('name').title = get('name').textContent || '';
+  base.replaceChildren();
+  if (item.canRelaxBase || !item.base) base.add(new Option('All ' + item.itemClass, 'category'));
+  if (item.base) base.add(new Option(item.base, 'base'));
+  if (item.base && (item.unidentified || item.rarity !== 'Rare')) base.value = 'base';
+  base.disabled = base.length < 2;
+  get('stateBox').hidden = !/^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(item.rarity);
+  includeCorrupted.checked = item.corrupted || item.sanctified;
+  base.title = (item.base || item.itemClass) + (base.disabled ? '' : ' · Choose exact base or item class');
+  draw(true);
+}
+
+function updateViewport(view: PriceViewport) {
+  const { display, scaleFactor, gameArea, overlay, target } = view;
+  const size = (s: PriceViewport['display']) => s.width + ' × ' + s.height;
+  const expected = gameArea ?? display;
+  get('displaySize').textContent = 'Display ' + size(display) + ' px · ' + Math.round(scaleFactor * 100) + '% scale';
+  get('overlaySize').textContent = (gameArea ? 'Game ' + size(gameArea) + ' · ' : '') + 'Overlay ' + size(overlay) + ' px';
+  get('overlaySize').classList.toggle('mismatch', Math.abs(overlay.width - expected.width) > 1 ||
+    Math.abs(overlay.height - expected.height) > 1);
+  get('viewportInfo').hidden = false;
+  placePanel(target);
+}
+
+function placePanel(target?: PriceViewport['target']) {
+  const marker = get('item-marker');
+  const panel = get('panel');
+  marker.hidden = !target;
+  if (!target) {
+    delete document.body.dataset.source;
+    panel.dataset.side = context.side;
+    return;
+  }
+  const { edge, x, y, panelWidth } = target;
+  marker.style.left = x + 'px';
+  marker.style.top = y + 'px';
+  // Reserve the entire game panel, plus room around the point if the
+  // player uses a centred UI or checked an item outside the normal grid.
+  const distance = edge === 'left' ? x : window.innerWidth - x;
+  document.body.style.setProperty('--reserved', Math.ceil(Math.max(panelWidth, distance + 20)) + 'px');
+  document.body.dataset.source = edge;
+  panel.dataset.side = edge;
+}
+
+async function paste(text?: string) {
+  if (modalOpen()) return;
+  loadingItem(true);
+  const order = generation;
+  const response = await api.paste(text).catch(() => ({ message: 'Could not paste this item. Copy it in the game and try again.' }));
+  if (order !== generation) return;
+  loadingItem(false);
+  // A manual paste has no associated point, even if the same item was copied.
+  placePanel();
+  display(response);
+}
+
+function results() {
+  if (!result || !context.item || !current) return;
+  showResponse(result, context.item, context.compare, () => conditions(context.item!, current!, changeFilter));
+  if (result.rows.length && !result.rates && pricingPage !== result) {
+    const page = result;
+    pricingPage = page;
+    const { revision, league, currency } = current;
+    const rates = batchRates ?? snapshot?.rates ?? api.rates(revision, league, currency);
+    rates.catch(() => ({})).then(rates => {
+      if (page !== result) return;
+      page.rates = rates;
+      results();
+    });
+  }
+}
+
+let batchRates: Promise<LocalRates> | undefined;
+function waitForBudget(until: number) {
+  return new Promise<void>(resolve => {
+    const timer = window.setTimeout(() => wake?.(), Math.min(2147483647, Math.max(1, until - Date.now())));
+    wake = () => { window.clearTimeout(timer); wake = undefined; resolve(); };
+  });
+}
+
+async function run(inBrowser = false, reason?: Intent) {
+  if (!current || loading || modalOpen() || (!inBrowser && (busy || Date.now() < retryAt))) return;
+  cancel();
+  const order = generation;
+  busy = true;
+  updateButtons();
+  if (!inBrowser) {
+    showMessage('Checking Trade…', 'Looking for priced listings in ' + current.league + '.');
+    // On a stacked panel, make the results visible on an explicit search.
+    // A delayed automatic search should never scroll filters out from under the user.
+    if (!reason) get('results').scrollIntoView({ block: 'nearest' });
+  }
+  try {
+    if (inBrowser) {
+      const message = await api.openTrade(current);
+      if (order === generation && message) showMessage('Could not open Trade', message);
+    } else {
+      const selection = current;
+      const queue = selection.currencies?.length ? selection.currencies : [undefined];
+      const seen = new Set<string>();
+      let combined: PriceResponse | undefined;
+      batchRates = undefined;
+      for (const [i, unit] of queue.entries()) {
+        const request = { ...selection, currency: unit };
+        let response: PriceResponse;
+        // Market checks the cache first. Only a deferred response means that
+        // no HTTP request ran. Never retry a server failure or a 429 here.
+        do {
+          if (order !== generation) return;
+          if (modalOpen() || document.hidden) {
+            await waitForBudget(Date.now() + 250);
+            continue;
+          }
+          response = await api.search(request, i ? 'followup' : reason === 'item' || reason === 'edit');
+          if (order !== generation) return;
+          retryAt = response.retryAt ?? 0;
+          nextAuto = response.readyAt ?? retryAt;
+          if (!response.deferred || !retryAt) break;
+          if (!i && reason) {
+            busy = false;
+            preview(context.item!, selection, conditions(context.item!, selection, changeFilter), true);
+            schedule(0, reason);
+            return;
+          }
+          if (!i && queue.length === 1) break;
+          help.textContent = 'Trade cooldown · ' + i + ' of ' + queue.length + ' currencies checked';
+          await waitForBudget(retryAt);
+        } while (true);
+        if (response.loginRequired) showLoginState(false);
+        if (response.message) {
+          result = combined?.rows.length ? { ...combined, progress: 'Partial results · ' + response.message } : response;
+          results();
+          break;
+        }
+        if (queue.length > 1 && !batchRates) batchRates = snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
+        const rows = response.rows.filter(row => {
+          if (!row.listingId) return true;
+          if (seen.has(row.listingId)) return false;
+          seen.add(row.listingId);
+          return true;
+        });
+        combined = {
+          rows: [...(combined?.rows ?? []), ...rows],
+          rates: combined?.rates,
+          checkedAt: Math.min(combined?.checkedAt ?? Infinity, response.checkedAt),
+          cached: (combined?.cached ?? true) && response.cached,
+          total: (combined?.total ?? 0) + response.total,
+          inexact: !!combined?.inexact || response.inexact,
+          progress: i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' currencies checked' : undefined
+        };
+        result = combined;
+        results();
+      }
+    }
+  } catch {
+    if (order === generation) showMessage('Search unavailable', 'Try again or open the same search on Trade.');
+  } finally {
+    if (order === generation) {
+      busy = false;
+      updateButtons();
+    }
+  }
+}
+
+async function start() {
+  context = await api.start();
+  for (const name of context.leagues) league.add(new Option(name, name));
+  get('game').textContent = context.game === 'poe2' ? 'PoE 2' : 'PoE 1';
+  league.value = context.league;
+  signed.checked = context.signedInMode;
+  showLoginState(context.loggedIn);
+  status.value = context.status;
+  compare.value = context.compare ?? '';
+  range.value = String(context.tolerance);
+  if (context.viewport) updateViewport(context.viewport);
+  api.onViewport(updateViewport);
+  setupSettings(context, prefs => {
+    const leagueChanged = context.league !== league.value;
+    context.league = league.value;
+    const loginChanged = context.loggedIn && signed.checked !== input('useLogin').checked;
+    if (loginChanged) signed.checked = input('useLogin').checked;
+    const gear = context.item?.gear;
+    const kind = gear?.kind;
+    const change = gear && kind && (prefs.defaults?.[kind] !== context.defaults?.[kind] || prefs.quality20 !== context.quality20);
+    Object.assign(context, prefs);
+    save();
+    showMode(context);
+    if (gear && change) void project(applyDefaults(gear, context));
+    else if (loginChanged || leagueChanged) refresh();
+  });
+  for (const id of ['mode', 'preferences']) get(id).addEventListener('click', () => {
+    league.value = context.league;
+    input('useLogin').checked = signed.checked;
+    if (due) paused = intent;
+    unschedule();
+    hideTooltip();
+    updateButtons();
+  });
+  // Native close events are queued. A previous dismissal may arrive after
+  // reopening the same dialog. Only resume once, when it is actually closed.
+  document.addEventListener('tier-open', () => {
+    if (due) paused = intent;
+    unschedule();
+    hideTooltip();
+    updateButtons();
+  });
+  document.addEventListener('close', () => {
+    if (modalOpen() || !paused) return;
+    const reason = paused;
+    paused = undefined;
+    if (reason === 'currency' || (reason === 'item' && context.searchOnOpen)) schedule(0, reason);
+    else if (reason === 'edit' && context.editDelay) schedule(context.editDelay, reason);
+    else refresh('manual');
+  }, true);
+  button('pickSettings').onclick = () => {
+    const item = context.item;
+    const category = item?.pickCategory;
+    if (!category || !item?.pickOptions?.length) return;
+    if (due) paused = intent;
+    unschedule();
+    hideTooltip();
+    configurePick(item, pickRules(), rules => {
+      const saved = context.pickRules ??= {};
+      if (rules) saved[category] = rules;
+      else delete saved[category];
+      save();
+      suggest(true);
+    });
+  };
+  button('pick').onclick = () => suggest(true);
+  button('clear').onclick = () => {
+    manualFilters = true;
+    for (const row of rows) row.checkbox.checked = false;
+    refresh();
+  };
+  range.onchange = () => { save(); suggest(false); };
+  signed.onchange = status.onchange = () => { save(); refresh(); };
+  base.onchange = includeCorrupted.onchange = () => refresh();
+  for (const option of quick) option.onclick = () => {
+    const id = priceCurrencies.find(c => c === option.dataset.currency);
+    const active = new Set(context.currencies);
+    if (!id) active.clear();
+    else if (active.has(id)) active.delete(id);
+    else active.add(id);
+    context.currencies = priceCurrencies.filter(c => active.has(c));
+    save();
+    refresh('currency');
+  };
+  compare.onchange = () => {
+    save();
+    if (compare.value && !result && !busy) refresh('currency');
+    else {
+      refresh('manual');
+      results();
+    }
+  };
+  button('login').onclick = () => api.login();
+  button('switch').onclick = () => {
+    hideTooltip();
+    const panel = get('panel');
+    const side = panel.dataset.side === 'right' ? 'left' : 'right';
+    panel.dataset.side = side;
+    // A one-off move must not override automatic docking on the next check.
+    if (!document.body.dataset.source) {
+      context.side = side;
+      save();
+    }
+  };
+  button('paste').onclick = button('pasteAction').onclick = () => void paste();
+  button('close').onclick = () => api.close();
+  search.onclick = () => void run();
+  open.onclick = () => void run(true);
+  document.addEventListener('keydown', e => {
+    if (modalOpen()) return;
+    if (e.key === 'Escape') api.close();
+    if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('select, button, summary'))) {
+      e.preventDefault();
+      if (!e.repeat) void run();
+    }
+  });
+  document.addEventListener('paste', e => {
+    const text = e.clipboardData?.getData('text/plain');
+    if (!text || (e.target instanceof HTMLInputElement && e.target.type === 'number' && !text.includes('Item Class:'))) return;
+    e.preventDefault();
+    void paste(text);
+  });
+  document.addEventListener('mousedown', e => {
+    if (!modalOpen() && e.button === 0 && e.target instanceof Element && !get('panel').contains(e.target)) api.close();
+  });
+  window.addEventListener('pagehide', cancel);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && due) schedule(Math.max(0, due - Date.now()), intent);
+  });
+  display(context);
+  api.ready();
+}
+
+void start().catch(() => {
+  get('workbench').hidden = true;
+  get('welcome').hidden = false;
+  get('pasteHint').textContent = 'Price Check could not start. Close the panel and try again.';
+  button('pasteAction').hidden = true;
+  button('close').onclick = () => api?.close();
+  api?.ready();
+});

@@ -1,15 +1,16 @@
 import { BrowserWindow, screen, ipcMain, globalShortcut } from 'electron';
-import { SettingsService, type CustomHotkey } from '../services/settingsService.js';
+import { SettingsService, type CustomHotkey, type GuideRun } from '../services/settingsService.js';
 import { buildLevelingPopoutHtml } from '../popouts/levelingPopoutTemplate.js';
 import { fitToWorkArea, keepWindowReachable, rememberWindowBounds } from './windowBounds.js';
-import { registerOverlayWindow, bringToFront, showOverlayMessageBox, withOverlayDialog } from './windowZManager.js';
+import { registerOverlayWindow, bringToFront, withOverlayDialog } from './windowZManager.js';
 import { disableWindowTransitions, runningGamePath } from './windowsOverlay.js';
-import { openLevelingSettingsSplash } from './levelingSettingsSplash.js';
+import { CampaignZones, passivePointGrant, type CampaignZone } from '../services/campaignZones.js';
+import { openLevelingSettingsSplash, updateClientTracking } from './levelingSettingsSplash.js';
 import { openPobInfoBar, closePobInfoBar, updatePobInfoBar, isPobInfoBarOpen } from './pobInfoBar.js';
-import { openLevelingGemsWindow, updateLevelingGemsWindow, updateLevelingGemsWindowBuild, updateLevelingGemsWindowCharacterLevel, closeLevelingGemsWindow, isGemsWindowOpen } from './levelingGemsWindow.js';
+import { openLevelingGemsWindow, updateLevelingGemsWindow, updateLevelingGemsWindowBuild, updateLevelingGemsWindowCharacterLevel, closeLevelingGemsWindow, isGemsWindowOpen, setGemsAutoDetect } from './levelingGemsWindow.js';
 import { openLevelingNotesWindow, updateNotesWindow, closeNotesWindow, isNotesWindowOpen } from './levelingNotesWindow.js';
-import { openLevelingGearWindow, updateGearWindow, updateGearWindowContext, closeGearWindow, isGearWindowOpen } from './levelingGearWindow.js';
-import { createPassiveTreeWindow, sendTreeData, updateTreeWindowContext, isTreeWindowOpen, closeTreeWindow } from '../windows/levelingTreeWindow.js';
+import { openLevelingGearWindow, updateGearWindow, updateGearWindowContext, setGearAutoDetect, closeGearWindow, isGearWindowOpen } from './levelingGearWindow.js';
+import { createPassiveTreeWindow, sendTreeData, updateTreeWindowContext, setTreeAutoDetect, setTreeNodeDetails, isTreeWindowOpen, closeTreeWindow } from '../windows/levelingTreeWindow.js';
 import { levelingHotkeyManager } from '../hotkeys/levelingHotkeyManager.js';
 import { executeLogout, typeInChat, typeInStashSearch } from '../utils/chatCommand.js';
 import fs from 'fs';
@@ -17,6 +18,7 @@ import path from 'path';
 import { app } from 'electron';
 import { StringDecoder } from 'string_decoder';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
+import { planGuideGems } from '../../shared/pob/gemQuestMatcher.js';
 import { 
   parsePobCode, 
   extractUniqueGems, 
@@ -52,14 +54,16 @@ import type {
 } from '../../shared/pob/types.js';
 
 const CLIENT_TXT_STARTUP_TAIL_BYTES = 50_000;
+const CLIENT_TXT_OVERLAP_BYTES = 128;
 const CLIENT_TXT_CHUNK_BYTES = 64 * 1024;
 const CLIENT_TXT_MAX_LINE_CHARS = 64 * 1024;
 const CLIENT_TXT_YIELD_CHUNKS = 16;
 const CLIENT_TXT_POLL_INTERVAL_MS = 500;
 const CLIENT_TXT_RETRY_DELAY_MS = 500;
 const CLIENT_TXT_MAX_RETRIES = 3;
-const CLIENT_TXT_GENERATING_REGEX = /\[DEBUG Client \d+\] Generating level (\d+) area "([^"]+)" with seed (\d+)/;
-const CLIENT_TXT_LEVEL_REGEX = /\[INFO Client \d+\] : (.+?) \((\w+)\) is now level (\d+)/;
+const CLIENT_TXT_DISCOVERY_INTERVAL_MS = 10_000;
+type TrackingPhase = 'locating' | 'missing' | 'reading' | 'waiting' | 'outside' | 'tracking' | 'unreadable';
+const CLIENT_TXT_LEVEL_REGEX = /^[^\[\]\r\n]{0,160}\[INFO Client(?: \d+)?\]\s*(?::\s*)?([\p{L}\p{N}\p{M}_-]+) \(([\p{L}\p{M}][\p{L}\p{M}\s'’-]*)\) is now level ([1-9]\d?|100)[.!]?\s*$/u;
 
 const ULTRA_HOVER_ACTIVE_MS = 40;
 const ULTRA_HOVER_AWAY_MS = 70;
@@ -95,13 +99,11 @@ export class LevelingWindow {
     this.isWideMode = saved?.wideMode ?? false;
     this.loadLevelingData();
     this.loadZoneRegistry();
+    this.campaignZones = new CampaignZones(this.zoneRegistry, this.levelingData);
     this.migratePoe2Interludes();
     this.loadProgress();
     this.registerIpcHandlers();
     this.registerHotkeys();
-    
-    // Auto-detect client.txt on first run (if not already attempted)
-    this.autoDetectClientTxtOnStartup();
   }
 
   // Hotkeys are global again; no foreground gating.
@@ -119,14 +121,6 @@ export class LevelingWindow {
     return this.overlayVersion === 'poe1' ? 'clientTxtLastCheckedPoe1' : 'clientTxtLastCheckedPoe2';
   }
 
-  private getClientTxtDetectionAttemptedKey(): 'clientTxtDetectionAttemptedPoe1' | 'clientTxtDetectionAttemptedPoe2' {
-    return this.overlayVersion === 'poe1' ? 'clientTxtDetectionAttemptedPoe1' : 'clientTxtDetectionAttemptedPoe2';
-  }
-
-  private getClientTxtNotificationShownKey(): 'clientTxtNotificationShownPoe1' | 'clientTxtNotificationShownPoe2' {
-    return this.overlayVersion === 'poe1' ? 'clientTxtNotificationShownPoe1' : 'clientTxtNotificationShownPoe2';
-  }
-
   private getLevelingWindowKey(): 'levelingWindowPoe1' | 'levelingWindowPoe2' {
     return this.overlayVersion === 'poe1' ? 'levelingWindowPoe1' : 'levelingWindowPoe2';
   }
@@ -139,9 +133,6 @@ export class LevelingWindow {
     if (!this.window || this.window.isDestroyed()) return;
     if (!this.window.isVisible()) {
       this.window.showInactive();
-      if (!this.clientTxtPath && this.settingsService.get(this.getClientTxtDetectionAttemptedKey())) {
-        this.showClientTxtNotFoundNotification();
-      }
       this.applyIgnoreMouseEvents(false);
       if (this.ultraHeaderHeight) this.startUltraHoverTracker();
       this.settingsService.update(this.getLevelingWindowKey(), c => ({ ...c, enabled: true }));
@@ -429,123 +420,6 @@ export class LevelingWindow {
     }
   }
 
-  /**
-   * Check if a zone name is a valid zone in the zone registry.
-   * Uses fuzzy matching to handle "The" prefix differences.
-   * This prevents false positives from null/empty SCENE entries.
-   */
-  private isValidZone(zoneName: string): boolean {
-    if (!zoneName || zoneName.trim() === '' || zoneName === '(null)' || zoneName === 'null') {
-      return false;
-    }
-    
-    if (!this.zoneRegistry || !this.zoneRegistry.zonesByAct) {
-      return false;
-    }
-
-    // Normalize zone name for fuzzy matching (remove "The" prefix, trim, lowercase)
-    const normalizeZone = (name: string): string => {
-      return name.trim().toLowerCase().replace(/^the\s+/i, '');
-    };
-    
-    const normalizedInput = normalizeZone(zoneName);
-    
-    // Check if zone exists in any act with fuzzy matching
-    for (const act of this.zoneRegistry.zonesByAct) {
-      // PoE1 format: act.locations with zoneName
-      if (act.locations) {
-        for (const location of act.locations) {
-          // Check main zone name
-          if (normalizeZone(location.zoneName) === normalizedInput) {
-            return true;
-          }
-          // Check alternative name if it exists
-          if (location.alternativeName && normalizeZone(location.alternativeName) === normalizedInput) {
-            return true;
-          }
-        }
-      }
-      // PoE2 format: act.zones with name
-      if (act.zones) {
-        for (const zone of act.zones) {
-          if (normalizeZone(zone.name) === normalizedInput) {
-            return true;
-          }
-        }
-      }
-    }
-    
-    return false;
-  }
-
-  /**
-   * Get zone name from area code (like "1_1_11_1" for PoE1 or "g1_1" for PoE2).
-   * This is the CORRECT way to detect zones - area codes are unique and reliable.
-   * Based on how Exile-UI does zone detection.
-   */
-  private getZoneNameFromAreaCode(areaCode: string): string | null {
-    if (!areaCode || !this.zoneRegistry || !this.zoneRegistry.zonesByAct) {
-      return null;
-    }
-
-    // Search through all acts to find the zone with this area code
-    for (const act of this.zoneRegistry.zonesByAct) {
-      // PoE1 format: act.locations with zoneKey
-      if (act.locations) {
-        for (const location of act.locations) {
-          // Check if this location has the matching area code (zoneKey)
-          if (location.zoneKey === areaCode) {
-            return location.zoneName;
-          }
-        }
-      }
-      // PoE2 format: act.zones with id
-      if (act.zones) {
-        for (const zone of act.zones) {
-          // Case-insensitive comparison for PoE2 (client.txt uses uppercase, registry uses lowercase)
-          if (zone.id.toLowerCase() === areaCode.toLowerCase()) {
-            return zone.name;
-          }
-        }
-      }
-    }
-    
-    return null;
-  }
-
-  /**
-   * Get the act number from an area code.
-   * Returns null if area code not found in registry.
-   */
-  private getActNumberFromAreaCode(areaCode: string): number | null {
-    if (!areaCode || !this.zoneRegistry || !this.zoneRegistry.zonesByAct) {
-      return null;
-    }
-
-    // Search through all acts to find the zone with this area code
-    for (const act of this.zoneRegistry.zonesByAct) {
-      // PoE1 format: act.locations with zoneKey, actId
-      if (act.locations) {
-        for (const location of act.locations) {
-          if (location.zoneKey === areaCode) {
-            return act.actId; // Return the act number
-          }
-        }
-      }
-      // PoE2 format: act.zones with id, actNumber
-      if (act.zones) {
-        for (const zone of act.zones) {
-          // Case-insensitive comparison for PoE2 (client.txt uses uppercase, registry uses lowercase)
-          if (zone.id.toLowerCase() === areaCode.toLowerCase()) {
-            return act.actNumber; // Return the act number
-          }
-        }
-      }
-    }
-    
-    return null;
-  }
-
   private getEmbeddedData(): any {
     // Minimal embedded data for Act 1 (copied from module.ts)
     return {
@@ -638,6 +512,65 @@ export class LevelingWindow {
     }));
   }
 
+  private updateGuideWindows(actIndex: number): void {
+    const act = actIndex + 1;
+    const level = this.settingsService.get(this.getLevelingWindowKey())?.characterLevel || 1;
+    updateLevelingGemsWindow(act, this.overlayVersion, this.settingsService);
+    updateTreeWindowContext(act, level);
+    updateGearWindowContext(act, level);
+    updatePobInfoBar(act);
+  }
+
+  private refreshBuildWindows(build: StoredPobBuild | null, imported = false): void {
+    const saved = this.settingsService.get(this.getLevelingWindowKey());
+    const act = (saved?.currentActIndex ?? 0) + 1;
+    const level = saved?.characterLevel || 1;
+    updateNotesWindow(build);
+    if (!build) {
+      closePobInfoBar();
+      closeTreeWindow();
+      closeLevelingGemsWindow();
+      closeGearWindow();
+      if (this.window && !this.window.isDestroyed()) this.window.webContents.send('pob-build-removed');
+      return;
+    }
+
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.webContents.send(imported ? 'pob-build-imported' : 'pob-build-updated', this.guideBuild(build));
+    }
+    if (imported || isPobInfoBarOpen()) {
+      openPobInfoBar({ settingsService: this.settingsService, overlayVersion: this.overlayVersion,
+        pobBuild: build, currentAct: act });
+    }
+    updateLevelingGemsWindowBuild(build, this.overlayVersion, this.settingsService);
+    updateGearWindow(build, act, level);
+    if (isTreeWindowOpen()) this.refreshTree(build);
+  }
+
+  private hasTree(build: StoredPobBuild | null): boolean {
+    return !!build?.treeSpecs?.some(spec => spec.allocatedNodes?.length || spec.parsedUrl?.nodes?.length || (spec as any).preview);
+  }
+
+  private refreshTree(build: StoredPobBuild | null): void {
+    if (!build?.treeSpecs || !this.hasTree(build)) {
+      closeTreeWindow();
+      return;
+    }
+    const saved = this.settingsService.get(this.getLevelingWindowKey());
+    sendTreeData(build.treeSpecs, this.overlayVersion, (saved?.currentActIndex ?? 0) + 1,
+      saved?.characterLevel || 1, saved?.uiSettings?.autoDetectLevelingSets ?? true,
+      saved?.selectedTreeIndex, build.treeVersion, build.buildSource, saved?.uiSettings?.showTreeNodeDetails);
+  }
+
+  private toggleTree(): void {
+    if (isTreeWindowOpen()) {
+      closeTreeWindow();
+    } else if (this.hasTree(this.getActivePobBuild())) {
+      // The player may change the build or advance an act while the window loads.
+      createPassiveTreeWindow(() => this.refreshTree(this.getActivePobBuild()));
+    }
+  }
+
   private registerIpcHandlers(): void {
     // Provide leveling data to renderer
     ipcMain.handle('get-leveling-data', async () => {
@@ -654,9 +587,10 @@ export class LevelingWindow {
       return {
         data: this.levelingData,
         progress: Array.from(this.completedSteps),
+        collectedRewards: this.rewardIds(saved?.collectedRewards),
         currentActIndex: currentActIndex,
         actTimers: saved?.actTimers ?? {},
-        settings: saved?.uiSettings ?? {},
+        settings: { ...saved?.uiSettings, mode: this.isWideMode ? 'wide' : 'tall' },
         characterName: saved?.characterName ?? null,
         characterClass: saved?.characterClass ?? null,
         characterLevel: saved?.characterLevel ?? null
@@ -675,58 +609,86 @@ export class LevelingWindow {
       return true;
     });
 
-    // Set current act index
-    ipcMain.handle('set-current-act-index', async (event, actIndex: number) => {
-      this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
-        ...c,
-        currentActIndex: actIndex
-      }));
-      
-      // Update gems window with new act
-      updateLevelingGemsWindow(actIndex + 1, this.overlayVersion, this.settingsService);
-      
-      // Update tree and gear windows with new act
-      const saved = this.settingsService.get(this.getLevelingWindowKey());
-      const characterLevel = (saved as any)?.characterLevel || 1;
-      updateTreeWindowContext(actIndex + 1, characterLevel);
-      updateGearWindowContext(actIndex + 1, characterLevel);
-      
-      // Update PoB info bar with new act
-      const pobBuild = this.getActivePobBuild();
-      if (pobBuild) {
-        updatePobInfoBar(pobBuild, actIndex + 1);
+    // Auto-advancing a route and using a reward are independent. Only a
+    // player's explicit confirmation can mark a specific reward collected.
+    ipcMain.handle('set-leveling-reward', (event, id: string, collected: boolean) => {
+      if (event.sender !== this.window?.webContents || typeof collected !== 'boolean' ||
+          !this.rewardIds([id]).length) return false;
+      const key = this.getLevelingWindowKey();
+      this.settingsService.update(key, saved => {
+        const ids = new Set(this.rewardIds(saved?.collectedRewards));
+        if (collected) ids.add(id);
+        else ids.delete(id);
+        return { ...saved, collectedRewards: [...ids] };
+      });
+      return true;
+    });
+
+    // Save a route or view change with a single settings write.
+    ipcMain.handle('save-guide-state', (event, state: {
+      currentActIndex: number;
+      actTimers: Record<number, number>;
+      completedAct?: number;
+      minimalMode: string;
+      pobImportCardHidden: boolean;
+    }) => {
+      if (event.sender !== this.window?.webContents || !Number.isInteger(state.currentActIndex) ||
+          !this.levelingData?.acts[state.currentActIndex]) return false;
+      const key = this.getLevelingWindowKey();
+      const saved = this.settingsService.get(key);
+      const { currentActIndex, actTimers, completedAct, minimalMode, pobImportCardHidden } = state;
+      const runHistory: NonNullable<typeof saved>['runHistory'] = { ...saved?.runHistory };
+      if (completedAct && !saved?.actTimers?.[completedAct] && actTimers[completedAct] > 0) {
+        const timestamp = Date.now();
+        const entry = { time: actTimers[completedAct], timestamp, date: new Date(timestamp).toISOString() };
+        runHistory[completedAct] = [...(runHistory[completedAct] ?? []), entry].slice(-50);
       }
-      
+      // The settings window owns the sliders and toggles. A hotkey or mode
+      // change mustn't overwrite a more recent edit made in that window.
+      this.settingsService.set(key, {
+        ...saved, currentActIndex, actTimers, runHistory,
+        uiSettings: { ...saved?.uiSettings, minimalMode, pobImportCardHidden }
+      });
+      if ((saved?.currentActIndex ?? 0) !== currentActIndex) this.updateGuideWindows(currentActIndex);
       return true;
     });
 
-    // Save act timers
-    ipcMain.handle('save-act-timers', async (event, actTimers: Record<number, number>) => {
-      this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
-        ...c,
-        actTimers: actTimers
-      }));
-      return true;
-    });
+    ipcMain.handle('get-current-zone', () => this.currentZone);
+    ipcMain.handle('get-client-tracking', () => this.clientTrackingStatus());
 
-    // Save UI settings
-    ipcMain.handle('save-leveling-settings', async (event, uiSettings: any) => {
-      this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
-        ...c,
-        uiSettings: uiSettings
-      }));
-      
-      return true;
-    });
-
-    // Get current zone from client.txt watcher
-    ipcMain.handle('get-current-zone', async () => {
-      if (this.lastZoneAreaCode && this.clientTxtPath) {
-        const zoneName = this.getZoneNameFromAreaCode(this.lastZoneAreaCode);
-        const actNumber = this.getActNumberFromAreaCode(this.lastZoneAreaCode);
-        return { zoneId: this.lastZoneAreaCode, zoneName, actNumber };
+    // Switching a guide is always explicit. A zone or a level-up alone can
+    // never clear progress, even if a different character starts in Act 1.
+    ipcMain.handle('switch-leveling-run', (_event, action: 'new' | 'previous') => {
+      if (action !== 'new' && action !== 'previous') return false;
+      const key = this.getLevelingWindowKey();
+      const saved = this.settingsService.get(key);
+      const active: GuideRun = {
+        currentActIndex: saved?.currentActIndex ?? 0,
+        progress: Array.from(this.completedSteps),
+        actTimers: saved?.actTimers ?? {}
+      };
+      const collected = this.rewardIds(saved?.collectedRewards);
+      if (collected.length) active.collectedRewards = collected;
+      const target: GuideRun | undefined = action === 'previous'
+        ? this.previousGuideRun()
+        : { currentActIndex: 0, progress: [], actTimers: {} };
+      if (!target) return false;
+      if (action === 'new' && !active.currentActIndex && !active.progress.length &&
+          !collected.length && !Object.keys(active.actTimers).length) return false;
+      const character = action === 'new' ? this.liveCharacter : saved;
+      const fields = {
+        characterName: character?.characterName,
+        characterClass: character?.characterClass,
+        characterLevel: character?.characterLevel
+      };
+      this.settingsService.set(key, { ...saved, ...target, ...fields, collectedRewards: target.collectedRewards ?? [], previousRun: active });
+      this.completedSteps = new Set(target.progress);
+      this.updateGuideWindows(target.currentActIndex);
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('leveling-run-switched', { ...target, ...fields });
       }
-      return null;
+      updateClientTracking(this.clientTrackingStatus());
+      return true;
     });
 
     // Save character info
@@ -753,35 +715,6 @@ export class LevelingWindow {
       return saved?.runHistory || {};
     });
 
-    // Save a completed run for an act
-    ipcMain.handle('save-run', async (event, actNumber: number, time: number) => {
-      const saved = this.settingsService.get(this.getLevelingWindowKey());
-      const runHistory = saved?.runHistory || {};
-      
-      if (!runHistory[actNumber]) {
-        runHistory[actNumber] = [];
-      }
-      
-      // Add new run with timestamp
-      runHistory[actNumber].push({
-        time: time,
-        timestamp: Date.now(),
-        date: new Date().toISOString()
-      });
-      
-      // Keep only last 50 runs per act to prevent bloat
-      if (runHistory[actNumber].length > 50) {
-        runHistory[actNumber] = runHistory[actNumber].slice(-50);
-      }
-      
-      this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
-        ...c,
-        runHistory: runHistory
-      }));
-      
-      return true;
-    });
-
     // Get best and previous run times for an act
     ipcMain.handle('get-run-comparison', async (event, actNumber: number) => {
       const saved = this.settingsService.get(this.getLevelingWindowKey());
@@ -789,7 +722,7 @@ export class LevelingWindow {
       const runs = runHistory[actNumber] || [];
       
       if (runs.length === 0) {
-        return { best: null, previous: null, averag: null };
+        return { best: null, previous: null, average: null, totalRuns: 0 };
       }
       
       // Get best time
@@ -851,19 +784,15 @@ export class LevelingWindow {
     // Reset progress
     ipcMain.handle('reset-leveling-progress', async () => {
       this.completedSteps = new Set();
+      this.liveCharacter = null;
       
-      // Reset act timers, current act index, and character info
-      const saved = this.settingsService.get(this.getLevelingWindowKey());
-      if (saved) {
-        saved.actTimers = {};
-        saved.currentActIndex = 0;
-        saved.characterLevel = undefined;
-        saved.characterName = undefined;
-        saved.characterClass = undefined;
-        this.settingsService.set(this.getLevelingWindowKey(), saved);
-      }
-      this.saveProgress();
-      
+      const key = this.getLevelingWindowKey();
+      this.settingsService.update(key, saved => ({
+        ...saved, progress: [], actTimers: {}, collectedRewards: [], currentActIndex: 0,
+        characterLevel: undefined, characterName: undefined, characterClass: undefined
+      }));
+      this.updateGuideWindows(0);
+
       // Notify renderer to clear character display
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('character-level-up', {
@@ -911,6 +840,7 @@ export class LevelingWindow {
     // Set layout mode
     ipcMain.on('leveling-set-layout', (event, mode: 'tall' | 'wide') => {
       this.layoutMode = mode;
+      this.isWideMode = mode === 'wide';
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('leveling-layout-mode', mode);
       }
@@ -938,7 +868,6 @@ export class LevelingWindow {
 
     // Handle settings updates from settings splash
     ipcMain.on('leveling-settings-update', (event, updates: any) => {
-      try { console.log('[LevelingWindow] settings-update incoming:', updates); } catch {}
       this.settingsService.update(this.getLevelingWindowKey(), (current: any) => {
         const updated: any = { ...(current || {}) };
         
@@ -960,12 +889,16 @@ export class LevelingWindow {
           updated.uiSettings = { ...((current || {}).uiSettings || {}), ...uiUpdates };
         }
         
-        const finalSettings = { ...updated, ...otherUpdates };
-        try { console.log('[LevelingWindow] settings-update merged:', finalSettings?.uiSettings); } catch {}
-        return finalSettings;
+        return { ...updated, ...otherUpdates };
       });
       
       // Notify renderer of setting changes
+      if (typeof updates.showTreeNodeDetails === 'boolean') setTreeNodeDetails(updates.showTreeNodeDetails);
+      if (typeof updates.autoDetectLevelingSets === 'boolean') {
+        setGemsAutoDetect(updates.autoDetectLevelingSets);
+        setGearAutoDetect(updates.autoDetectLevelingSets);
+        setTreeAutoDetect(updates.autoDetectLevelingSets);
+      }
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('leveling-settings-changed', updates);
       }
@@ -1054,33 +987,9 @@ export class LevelingWindow {
     });
 
     // Open/toggle passive tree window from PoB info bar
-    ipcMain.on('open-pob-tree-window', () => {
-      const pobBuild = this.getActivePobBuild();
-      
-      if (!pobBuild || !pobBuild.treeSpecs || pobBuild.treeSpecs.length === 0) {
-        console.warn('[LevelingWindow] Cannot open tree window - no PoB build with trees loaded');
-        return;
-      }
-      
-      if (isTreeWindowOpen()) {
-        closeTreeWindow();
-        console.log('[LevelingWindow] Tree window closed (toggle)');
-      } else {
-        console.log('[LevelingWindow] Opening tree window with', pobBuild.treeSpecs.length, 'tree specs for', this.overlayVersion);
-  const saved = this.settingsService.get(this.getLevelingWindowKey());
-        const currentActIndex = (saved as any)?.currentActIndex || 0;
-        const characterLevel = (saved as any)?.characterLevel || 1;
-        const autoDetectEnabled = (saved as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-  const savedTreeIndex = (saved as any)?.selectedTreeIndex;
-        const onTreeWindowReady = () => {
-          console.log('[LevelingWindow] Tree window reported ready, sending data');
-          sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-        };
-        createPassiveTreeWindow(onTreeWindowReady);
-      }
-    });
+    ipcMain.on('open-pob-tree-window', () => this.toggleTree());
 
-    // Open/toggle notes window from PoB info bar
+    // Open/toggle notes from the build bar.
     ipcMain.on('open-pob-notes-window', () => {
       const pobBuild = this.getActivePobBuild();
       
@@ -1111,16 +1020,6 @@ export class LevelingWindow {
           overlayVersion: this.overlayVersion,
           parentWindow: this.window || undefined
         });
-        
-        // Send initial context for auto-detection
-        const saved = this.settingsService.get(this.getLevelingWindowKey());
-        const currentAct = (saved as any)?.currentActIndex + 1 || 1;
-        const characterLevel = (saved as any)?.characterLevel || 1;
-        
-        // Use setTimeout to ensure window is ready
-        setTimeout(() => {
-          updateGearWindowContext(currentAct, characterLevel);
-        }, 100);
       }
     });
 
@@ -1159,16 +1058,6 @@ export class LevelingWindow {
         ...current,
         selectedGemsIndex: setIndex, // Root-level persistent selection
       }));
-    });
-    
-    // Act changed - notify gems, tree, and gear windows
-    ipcMain.on('leveling-act-changed', (event, actNumber: number) => {
-      updateLevelingGemsWindow(actNumber, this.overlayVersion, this.settingsService);
-      
-      const saved = this.settingsService.get(this.getLevelingWindowKey());
-      const characterLevel = (saved as any)?.characterLevel || 1;
-      updateTreeWindowContext(actNumber, characterLevel);
-      updateGearWindowContext(actNumber, characterLevel);
     });
     
     // Show PoB info bar
@@ -1248,7 +1137,7 @@ export class LevelingWindow {
         if (updatedList.activeId === buildId) {
           const activeBuild = getActiveBuild(updatedList);
           if (activeBuild && this.window && !this.window.isDestroyed()) {
-            this.window.webContents.send('pob-build-updated', activeBuild);
+            this.window.webContents.send('pob-build-updated', this.guideBuild(activeBuild));
           }
         }
         
@@ -1268,32 +1157,8 @@ export class LevelingWindow {
         this.savePobBuildsList(updatedList);
         
         // If we deleted the active build and a new one was activated, update windows
-        if (wasActive) {
-          const newActiveBuild = getActiveBuild(updatedList);
-          updateNotesWindow(newActiveBuild);
-          if (newActiveBuild) {
-            if (this.window && !this.window.isDestroyed()) {
-              this.window.webContents.send('pob-build-updated', newActiveBuild);
-            }
-            // Update POB info bar if open
-            if (isPobInfoBarOpen()) {
-              const currentActIndex = this.settingsService.get(this.getLevelingWindowKey())?.currentActIndex ?? 0;
-              openPobInfoBar({
-                settingsService: this.settingsService,
-                overlayVersion: this.overlayVersion,
-                pobBuild: newActiveBuild,
-                currentAct: currentActIndex + 1
-              });
-            }
-          } else {
-            // No builds left, close POB info bar
-            closePobInfoBar();
-            if (this.window && !this.window.isDestroyed()) {
-              this.window.webContents.send('pob-build-removed');
-            }
-          }
-        }
-        
+        if (wasActive) this.refreshBuildWindows(getActiveBuild(updatedList));
+
         return { success: true, newActiveId: updatedList.activeId };
       } catch (error: any) {
         console.error('[LevelingWindow] Failed to delete build:', error);
@@ -1308,52 +1173,7 @@ export class LevelingWindow {
         const updatedList = setActiveBuild(buildsList, buildId);
         this.savePobBuildsList(updatedList);
         
-        const activeBuild = getActiveBuild(updatedList);
-        if (activeBuild) {
-          // Update main window
-          if (this.window && !this.window.isDestroyed()) {
-            this.window.webContents.send('pob-build-updated', activeBuild);
-          }
-          
-          // Get current context
-          const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-          const currentActIndex = (currentSettings as any)?.currentActIndex ?? 0;
-          const characterLevel = (currentSettings as any)?.characterLevel || 1;
-          const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-          const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-          
-          // Update POB info bar if open
-          if (isPobInfoBarOpen()) {
-            openPobInfoBar({
-              settingsService: this.settingsService,
-              overlayVersion: this.overlayVersion,
-              pobBuild: activeBuild,
-              currentAct: currentActIndex + 1
-            });
-          }
-          
-          // Update gems window if open
-          if (isGemsWindowOpen()) {
-            updateLevelingGemsWindowBuild(activeBuild, this.overlayVersion, this.settingsService);
-            updateLevelingGemsWindow(currentActIndex + 1, this.overlayVersion, this.settingsService);
-            updateLevelingGemsWindowCharacterLevel(characterLevel);
-          }
-          
-          // Update tree window if open
-          if (isTreeWindowOpen() && activeBuild.treeSpecs && activeBuild.treeSpecs.length > 0) {
-            sendTreeData(activeBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, activeBuild.treeVersion, activeBuild.buildSource);
-          }
-          
-          // Update gear window if open
-          if (isGearWindowOpen() && activeBuild.itemSets && activeBuild.itemSets.length > 0) {
-            updateGearWindow(activeBuild.itemSets);
-            updateGearWindowContext(currentActIndex + 1, characterLevel);
-          }
-          
-          // Update notes window if open
-          updateNotesWindow(activeBuild);
-        }
-        
+        this.refreshBuildWindows(getActiveBuild(updatedList));
         return { success: true };
       } catch (error: any) {
         console.error('[LevelingWindow] Failed to activate build:', error);
@@ -1363,83 +1183,19 @@ export class LevelingWindow {
 
     // Remove PoB build (legacy - now deletes all builds)
     ipcMain.handle('remove-pob-build', async () => {
-      const buildsList = this.getPobBuildsList();
-      const emptyList = createEmptyBuildsList();
-      this.savePobBuildsList(emptyList);
-      
-      // Close PoB info bar
-      closePobInfoBar();
-      
-      // Notify renderer
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('pob-build-removed');
-      }
-      
+      this.savePobBuildsList(createEmptyBuildsList());
+      this.refreshBuildWindows(null);
+
       return { success: true };
     });
 
     // Auto-detect client.txt path
     ipcMain.handle('auto-detect-client-txt', async () => {
-      // First, try to find the path from a running POE process
-      const processDir = this.findPoeProcessPath();
-      if (processDir) {
-        const processBasedPath = path.join(processDir, 'logs', 'Client.txt');
-        if (fs.existsSync(processBasedPath)) {
-          this.settingsService.set(this.getClientTxtPathKey(), processBasedPath);
-          this.settingsService.set(this.getClientTxtAutoDetectedKey(), true);
-          this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
-          console.log(`[LevelingWindow] Found ${this.overlayVersion.toUpperCase()} Client.txt via running process`);
-          return { success: true, path: processBasedPath };
-        }
-      }
-
-      // Fall back to scanning common locations
-      const driveLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(letter => {
-        try {
-          return fs.existsSync(letter + ':\\');
-        } catch {
-          return false;
-        }
-      });
-
-      // Different folder names for POE1 vs POE2
-      const gameFolders = this.overlayVersion === 'poe1' 
-        ? ['Path of Exile', 'Path of Exile 1']
-        : ['Path of Exile 2', 'Path of Exile II', 'PathOfExile2'];
-
-      const relativePaths: string[] = [];
-      for (const gameFolder of gameFolders) {
-        relativePaths.push(
-          `Program Files (x86)\\Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-          `Program Files\\Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-          `Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-          `SteamLibrary\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-          `Program Files (x86)\\Grinding Gear Games\\${gameFolder}\\logs\\Client.txt`,
-          `Grinding Gear Games\\${gameFolder}\\logs\\Client.txt`
-        );
-      }
-
-      for (const drive of driveLetters) {
-        for (const rel of relativePaths) {
-          const testPath = path.join(drive + ':\\', rel);
-          if (fs.existsSync(testPath)) {
-            // Validate the path matches the current version
-            const testDir = path.dirname(path.dirname(testPath)); // Go up from logs/Client.txt to game root
-            if (this.isPathValidForVersion(testDir)) {
-              this.settingsService.set(this.getClientTxtPathKey(), testPath);
-              this.settingsService.set(this.getClientTxtAutoDetectedKey(), true);
-              this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
-              console.log(`[LevelingWindow] Found ${this.overlayVersion.toUpperCase()} Client.txt via path scanning`);
-              return { success: true, path: testPath };
-            } else {
-              console.log(`[LevelingWindow] Rejected path (wrong version):`, testPath);
-            }
-          }
-        }
-      }
-
-      console.log(`[LevelingWindow] Could not auto-detect ${this.overlayVersion.toUpperCase()} Client.txt`);
-      return { success: false, path: null };
+      const generation = this.clientTxtWatchGeneration;
+      const detected = this.activeClientPath() ?? await this.findInstalledClientPath();
+      if (!detected || generation !== this.clientTxtWatchGeneration) return { success: false, path: null };
+      this.useClientPath(detected, true);
+      return { success: true, path: detected };
     });
 
     // Manual select client.txt path (shared logic)
@@ -1472,9 +1228,7 @@ export class LevelingWindow {
           };
         }
         
-        this.settingsService.set(this.getClientTxtPathKey(), selectedPath);
-        this.settingsService.set(this.getClientTxtAutoDetectedKey(), false);
-        this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
+        this.useClientPath(selectedPath, false);
         return { success: true, path: selectedPath };
       }
 
@@ -1543,15 +1297,30 @@ export class LevelingWindow {
       return await this.importPobCode(code);
     });
 
-    // Get stored PoB build (legacy handler - returns active build)
-    ipcMain.handle('get-pob-build', async () => {
-      return this.getActivePobBuild();
-    });
+    ipcMain.handle('get-guide-build', () => this.guideBuild(this.getActivePobBuild()));
+  }
+
+  // The route never needs the original import, notes, gear or tree. Resolve
+  // both variants once per build so hiding optional quests needs no IPC.
+  private guideBuild(build: StoredPobBuild | null) {
+    if (!build) return null;
+    const summary = {
+      className: build.className,
+      weaponBaseProgression: build.weaponBaseProgression
+    };
+    if (this.overlayVersion !== 'poe1' || !build.gems?.length) return summary;
+    const acts = this.levelingData?.acts ?? [];
+    return {
+      ...summary,
+      gems: planGuideGems(acts, build.gems, build.className, true),
+      requiredGems: planGuideGems(acts, build.gems, build.className, false)
+    };
   }
 
   private clientTxtPath: string | null = null;
   private clientTxtWatchListener: fs.BigIntStatsListener | null = null;
   private lastFilePosition: number = 0;
+  private clientTxtOverlap = Buffer.alloc(0);
   private lastFileIno: bigint | null = null;
   private lastFileDev: bigint | null = null;
   private clientTxtInitialized: boolean = false;
@@ -1564,7 +1333,66 @@ export class LevelingWindow {
   private clientTxtWatchGeneration: number = 0;
   private clientTxtRetryTimer: NodeJS.Timeout | null = null;
   private clientTxtRetryCount: number = 0;
-  private lastZoneAreaCode: string | null = null; // Track last zone area code (simple prev/current tracking)
+  private readonly campaignZones: CampaignZones;
+  private liveCharacter: { characterName: string; characterClass: string; characterLevel: number } | null = null;
+  private currentZone: CampaignZone | null = null;
+  private trackingPhase: TrackingPhase = 'locating';
+  private discoveryTimer: NodeJS.Timeout | null = null;
+
+  private rewardIds(ids?: string[]): string[] {
+    if (!Array.isArray(ids) || !ids.length) return [];
+    const selected = new Set(ids);
+    const valid = new Set<string>();
+    for (const act of this.levelingData.acts) {
+      for (const step of act.steps) {
+        const id = step.zoneReward?.id;
+        if (id && selected.has(id)) valid.add(id);
+      }
+    }
+    return [...valid];
+  }
+
+  private previousGuideRun(): GuideRun | undefined {
+    const previous = this.settingsService.get(this.getLevelingWindowKey())?.previousRun;
+    if (!previous || !Number.isInteger(previous.currentActIndex) || !this.levelingData.acts[previous.currentActIndex] ||
+        !Array.isArray(previous.progress)) return;
+    // Only route state belongs to a run. Never overwrite unrelated settings
+    // with extra keys from an imported backup.
+    return { currentActIndex: previous.currentActIndex, progress: previous.progress,
+      actTimers: previous.actTimers ?? {}, collectedRewards: this.rewardIds(previous.collectedRewards) };
+  }
+
+  private clientTrackingStatus() {
+    const previous = this.previousGuideRun();
+    return {
+      previousRun: previous ? { act: previous.currentActIndex + 1, steps: previous.progress.length } : null,
+      phase: this.trackingPhase,
+      zone: this.currentZone,
+      path: this.clientTxtPath,
+      autoDetected: !!this.settingsService.get(this.getClientTxtAutoDetectedKey())
+    };
+  }
+
+  // Historical entries establish context for Strict mode. Only new transitions
+  // can complete a step, including when the log is changed in Settings.
+  private reportTracking(phase: TrackingPhase, zone: CampaignZone | null = null, live = false): void {
+    if (phase === this.trackingPhase && zone === this.currentZone) return;
+    this.trackingPhase = phase;
+    this.currentZone = zone;
+    const status = this.clientTrackingStatus();
+    if (this.window && !this.window.isDestroyed()) {
+      if (live && zone) this.window.webContents.send('zone-entered', zone);
+      else this.window.webContents.send('client-tracking', status);
+    }
+    updateClientTracking(status);
+  }
+
+  private useClientPath(filePath: string, automatic: boolean): void {
+    this.settingsService.set(this.getClientTxtPathKey(), filePath);
+    this.settingsService.set(this.getClientTxtAutoDetectedKey(), automatic);
+    this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
+    if (this.window && !this.window.isDestroyed()) this.startClientTxtWatcher();
+  }
 
   private findPoeProcessPath(): string | null {
     const executable = runningGamePath(this.overlayVersion);
@@ -1609,131 +1437,55 @@ export class LevelingWindow {
     }
   }
 
-  /**
-   * Auto-detect client.txt path on startup (only runs once per installation)
-   */
-  private async autoDetectClientTxtOnStartup(): Promise<void> {
-    // Check if we've already attempted detection
-    const detectionAttempted = this.settingsService.get(this.getClientTxtDetectionAttemptedKey());
-    const existingPath = this.settingsService.get(this.getClientTxtPathKey());
-    
-    // Skip if we've already tried OR if user has manually set a path
-    if (detectionAttempted || (existingPath && !this.settingsService.get(this.getClientTxtAutoDetectedKey()))) {
-      console.log(`[LevelingWindow] Skipping ${this.overlayVersion.toUpperCase()} auto-detection (already attempted or manually set)`);
-      return;
-    }
-
-    // If we have an existing auto-detected path, verify it still exists AND is for the correct version
-    if (existingPath && this.settingsService.get(this.getClientTxtAutoDetectedKey())) {
-      if (fs.existsSync(existingPath)) {
-        const existingDir = path.dirname(path.dirname(existingPath)); // Go up from logs/Client.txt to game root
-        if (this.isPathValidForVersion(existingDir)) {
-          console.log(`[LevelingWindow] Using existing auto-detected ${this.overlayVersion.toUpperCase()} path:`, existingPath);
-          return;
-        } else {
-          console.log(`[LevelingWindow] Previous auto-detected path is for wrong game version, re-detecting`);
-          // Clear the invalid path
-          this.settingsService.clear(this.getClientTxtPathKey());
-          this.settingsService.clear(this.getClientTxtAutoDetectedKey());
-        }
-      } else {
-        console.log(`[LevelingWindow] Previous auto-detected ${this.overlayVersion.toUpperCase()} path no longer exists, re-detecting`);
-      }
-    }
-
-    console.log(`[LevelingWindow] Attempting auto-detection of ${this.overlayVersion.toUpperCase()} Client.txt...`);
-    
-    // Mark that we've attempted detection (even if it fails)
-    this.settingsService.set(this.getClientTxtDetectionAttemptedKey(), true);
-    
-    // Try to find from running process first
-    const processDir = this.findPoeProcessPath();
-    if (processDir) {
-      const processBasedPath = path.join(processDir, 'logs', 'Client.txt');
-      if (fs.existsSync(processBasedPath)) {
-        this.settingsService.set(this.getClientTxtPathKey(), processBasedPath);
-        this.settingsService.set(this.getClientTxtAutoDetectedKey(), true);
-        this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
-        console.log(`[LevelingWindow] Auto-detected ${this.overlayVersion.toUpperCase()} Client.txt via running process:`, processBasedPath);
-        return;
-      }
-    }
-
-    // Fall back to scanning common locations
-    const driveLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(letter => {
-      try {
-        return fs.existsSync(letter + ':\\');
-      } catch {
-        return false;
-      }
-    });
-
-    // Different folder names for POE1 vs POE2
-    const gameFolders = this.overlayVersion === 'poe1' 
-      ? ['Path of Exile', 'Path of Exile 1']
-      : ['Path of Exile 2', 'Path of Exile II', 'PathOfExile2'];
-
-    const relativePaths: string[] = [];
-    for (const gameFolder of gameFolders) {
-      relativePaths.push(
-        `Program Files (x86)\\Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-        `Program Files\\Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-        `Steam\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-        `SteamLibrary\\steamapps\\common\\${gameFolder}\\logs\\Client.txt`,
-        `Program Files (x86)\\Grinding Gear Games\\${gameFolder}\\logs\\Client.txt`,
-        `Grinding Gear Games\\${gameFolder}\\logs\\Client.txt`
-      );
-    }
-
-    for (const drive of driveLetters) {
-      for (const rel of relativePaths) {
-        const testPath = path.join(drive + ':\\', rel);
-        if (fs.existsSync(testPath)) {
-          // Validate the path matches the current version
-          const testDir = path.dirname(path.dirname(testPath)); // Go up from logs/Client.txt to game root
-          if (this.isPathValidForVersion(testDir)) {
-            this.settingsService.set(this.getClientTxtPathKey(), testPath);
-            this.settingsService.set(this.getClientTxtAutoDetectedKey(), true);
-            this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
-            console.log(`[LevelingWindow] Auto-detected ${this.overlayVersion.toUpperCase()} Client.txt via path scanning:`, testPath);
-            return;
-          } else {
-            console.log(`[LevelingWindow] Rejected path (wrong version):`, testPath);
-          }
-        }
-      }
-    }
-
-    // If we get here, we couldn't find Client.txt
-    console.log(`[LevelingWindow] Could not auto-detect ${this.overlayVersion.toUpperCase()} Client.txt`);
+  private activeClientPath(): string | null {
+    const root = this.findPoeProcessPath();
+    if (!root) return null;
+    const log = path.join(root, 'logs', 'Client.txt');
+    return fs.existsSync(log) ? log : null;
   }
 
-  /**
-   * Show a notification when Client.txt cannot be found
-   */
-  private showClientTxtNotFoundNotification(): void {
-    // If the guide closes during startup, defer this until the next show.
-    const key = this.getClientTxtNotificationShownKey();
-    if (this.settingsService.get(key)) return;
-    setTimeout(() => {
-      if (!this.isVisible() || this.clientTxtPath || this.settingsService.get(key)) return;
-      this.settingsService.set(key, true);
-      const gameLabel = this.overlayVersion === 'poe1' ? 'PoE1' : 'PoE2';
-      showOverlayMessageBox({
-        type: 'info',
-        title: `${gameLabel} Client.txt Not Found`,
-        message: 'Auto Zone Detection',
-        detail: `We couldn\'t automatically detect the ${gameLabel} Client.txt file.\n\n` +
-                'If you want to use auto zone detection in the leveling overlay, ' +
-                'please set the path manually in the leveling overlay settings.\n\n' +
-                'This message will only be shown once.',
-        buttons: ['OK'],
-        defaultId: 0,
-        noLink: true
-      }).catch((err: any) => {
-        console.error('[LevelingWindow] Error showing notification:', err);
-      });
-    }, 1000);
+  // One asynchronous scan per missing configuration or explicit Auto Detect.
+  // Prefer the most recently written install if there are several copies.
+  private async findInstalledClientPath(): Promise<string | null> {
+    if (process.platform !== 'win32') return null;
+    const names = this.overlayVersion === 'poe1'
+      ? ['Path of Exile', 'Path of Exile 1', 'PathOfExile']
+      : ['Path of Exile 2', 'Path of Exile II', 'PathOfExile2'];
+    const roots = [
+      ...['Program Files (x86)\\Steam', 'Program Files\\Steam', 'Steam', 'SteamLibrary']
+        .map(folder => path.join(folder, 'steamapps', 'common')),
+      'Program Files (x86)\\Grinding Gear Games', 'Program Files\\Grinding Gear Games',
+      'Grinding Gear Games', 'Games', 'Program Files\\Epic Games', 'Epic Games'
+    ];
+    const choices: Array<{ log: string; time: number }> = [];
+    await Promise.all(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', async letter => {
+      const drive = letter + ':\\';
+      try { await fs.promises.access(drive); } catch { return; }
+      for (const folder of roots) {
+        for (const name of names) {
+          const log = path.join(drive, folder, name, 'logs', 'Client.txt');
+          try {
+            const stat = await fs.promises.stat(log);
+            if (stat.isFile()) choices.push({ log, time: stat.mtimeMs });
+          } catch { /* Not installed here. */ }
+        }
+      }
+    }));
+    return choices.sort((a, b) => b.time - a.time)[0]?.log ?? null;
+  }
+
+  // The game may start after the guide, or in another Steam library. This
+  // checks only the selected game's window. A manual choice always wins.
+  private waitForGame(generation: number): void {
+    if (process.platform !== 'win32') return;
+    this.discoveryTimer = setTimeout(() => {
+      this.discoveryTimer = null;
+      if (generation !== this.clientTxtWatchGeneration) return;
+      const detected = this.activeClientPath();
+      if (!detected) this.waitForGame(generation);
+      else if (detected !== this.clientTxtPath) this.useClientPath(detected, true);
+    }, CLIENT_TXT_DISCOVERY_INTERVAL_MS);
+    this.discoveryTimer.unref();
   }
 
   private resetClientTxtStreamState(): void {
@@ -1743,10 +1495,21 @@ export class LevelingWindow {
   }
 
   private resetClientTxtFileState(): void {
+    this.liveCharacter = null;
+    this.clientTxtInitialized = false;
     this.lastFilePosition = 0;
+    this.clientTxtOverlap = Buffer.alloc(0);
     this.lastFileIno = null;
     this.lastFileDev = null;
     this.resetClientTxtStreamState();
+  }
+
+  private rememberLogEnd(bytes: Buffer): void {
+    // Copy only a short suffix. The read buffer is reused on the next chunk.
+    const keep = CLIENT_TXT_OVERLAP_BYTES;
+    this.clientTxtOverlap = bytes.length >= keep
+      ? Buffer.from(bytes.subarray(-keep))
+      : Buffer.concat([this.clientTxtOverlap, bytes]).subarray(-keep);
   }
 
   private clearClientTxtRetryTimer(): void {
@@ -1776,54 +1539,52 @@ export class LevelingWindow {
     this.clientTxtRetryTimer.unref?.();
   }
 
-  private detectStartupZoneFromText(recentContent: string, chunkSize: number): void {
+  private selectedGuideAct(): number {
+    const index = this.settingsService.get(this.getLevelingWindowKey())?.currentActIndex ?? 0;
+    return this.levelingData.acts[index]?.actNumber ?? 1;
+  }
+
+  private detectStartupZoneFromText(recentContent: string): void {
+    const act = this.selectedGuideAct();
+    let latest: CampaignZone | null | undefined;
     const lines = recentContent.split('\n');
-
-    // Search backwards for the LAST "Generating level" entry
-    let lastZoneEntry: { areaCode: string; seed: string; level: string; zoneName: string | null } | null = null;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const match = CLIENT_TXT_GENERATING_REGEX.exec(lines[i]);
-      if (match) {
-        lastZoneEntry = {
-          areaCode: match[2],
-          seed: match[3],
-          level: match[1],
-          zoneName: this.getZoneNameFromAreaCode(match[2])
-        };
-        console.log(`[STARTUP] Found zone entry: level ${match[1]}, area "${match[2]}", seed ${match[3]}`);
-        break;
-      }
+    // A write can straddle the initial read. Carry its incomplete line into
+    // the next chunk instead of dropping half the first live transition.
+    this.clientTxtPendingLine = lines.pop() ?? '';
+    for (const line of lines) {
+      const zone = this.campaignZones.read(line, act, latest);
+      if (zone !== undefined) latest = zone;
     }
-
-    if (lastZoneEntry && lastZoneEntry.zoneName) {
-      const actNumber = this.getActNumberFromAreaCode(lastZoneEntry.areaCode);
-      console.log(`[STARTUP] Detected current zone: ${lastZoneEntry.areaCode} → "${lastZoneEntry.zoneName}" (Act ${actNumber})`);
-
-      // Set as last zone (no dedup needed on startup)
-      this.lastZoneAreaCode = lastZoneEntry.areaCode;
-
-      // Send to renderer to auto-check the current zone
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('zone-entered', { zoneId: lastZoneEntry.areaCode, zoneName: lastZoneEntry.zoneName, actNumber });
-      }
-    } else {
-      console.log(`[STARTUP] No recent zone detected in last ${chunkSize} bytes`);
-    }
+    this.reportTracking(latest ? 'tracking' : latest === null ? 'outside' : 'waiting', latest);
   }
 
   private startClientTxtWatcher() {
-    // Stop any existing watcher
     this.stopClientTxtWatcher();
-
-    const clientPath = this.settingsService.get(this.getClientTxtPathKey());
-    if (!clientPath || !fs.existsSync(clientPath)) {
-      console.log(`${this.overlayVersion.toUpperCase()} Client.txt not configured or not found, skipping file watch`);
-      return;
-    }
-
     const generation = this.clientTxtWatchGeneration;
+    const saved = this.settingsService.get(this.getClientTxtPathKey());
+    const manual = !!saved && !this.settingsService.get(this.getClientTxtAutoDetectedKey());
+    const active = manual ? null : this.activeClientPath();
+    if (active && active !== saved) {
+      this.settingsService.set(this.getClientTxtPathKey(), active);
+      this.settingsService.set(this.getClientTxtAutoDetectedKey(), true);
+      this.settingsService.set(this.getClientTxtLastCheckedKey(), Date.now());
+    }
+    const clientPath = active ?? saved;
+    const exists = !!clientPath && fs.existsSync(clientPath);
+    if (!manual && !active) {
+      this.waitForGame(generation);
+      if (!exists) {
+        this.reportTracking('locating');
+        void this.findInstalledClientPath().then(file => {
+          if (generation !== this.clientTxtWatchGeneration || this.clientTxtInitialized) return;
+          if (file) this.useClientPath(file, true);
+          else this.reportTracking('missing');
+        });
+      }
+    }
+    if (!clientPath) return;
     this.clientTxtPath = clientPath;
-    console.log(`Starting ${this.overlayVersion.toUpperCase()} Client.txt watcher at:`, clientPath);
+    this.reportTracking(exists ? 'reading' : 'missing');
 
     // Use fs.watchFile (polling-based) instead of fs.watch for better reliability on Windows.
     const watchListener: fs.BigIntStatsListener = curr => {
@@ -1839,7 +1600,7 @@ export class LevelingWindow {
     fs.watchFile(clientPath, { bigint: true, persistent: false, interval: CLIENT_TXT_POLL_INTERVAL_MS }, watchListener);
 
     // Initial detection and retries use the same bounded asynchronous tail read.
-    void this.handleClientTxtChange(clientPath);
+    if (exists) void this.handleClientTxtChange(clientPath);
   }
 
   private handleClientTxtChange(filePath: string): Promise<void> {
@@ -1890,8 +1651,24 @@ export class LevelingWindow {
       }
 
       const currentSize = Number(stats.size);
+      const rotated = this.clientTxtFileUnlinked || currentSize < this.lastFilePosition ||
+        (this.lastFileIno !== null && this.lastFileIno !== 0n && stats.ino !== 0n &&
+          (stats.ino !== this.lastFileIno || stats.dev !== this.lastFileDev));
+
+      // A truncate and rewrite between notifications can leave the same file
+      // ID and even the same byte count. Check the old end before appending.
+      if (rotated) {
+        this.resetClientTxtFileState();
+      } else if (this.clientTxtInitialized && this.clientTxtOverlap.length) {
+        const old = this.clientTxtOverlap;
+        const check = Buffer.allocUnsafe(old.length);
+        const { bytesRead } = await fh.read(check, 0, old.length, this.lastFilePosition - old.length);
+        if (generation !== this.clientTxtWatchGeneration) return;
+        if (bytesRead !== old.length || !check.equals(old)) this.resetClientTxtFileState();
+      }
       if (!this.clientTxtInitialized) {
-        // Skip historical level-ups. Only the latest zone matters at startup.
+        // Treat a replacement exactly like a newly selected file. Its history
+        // is context, never a set of live quest completions or level-ups.
         const size = Math.min(CLIENT_TXT_STARTUP_TAIL_BYTES, currentSize);
         const tail = Buffer.allocUnsafe(size);
         let total = 0;
@@ -1901,8 +1678,10 @@ export class LevelingWindow {
           if (!bytesRead) break;
           total += bytesRead;
         }
-        this.detectStartupZoneFromText(tail.toString('utf8', 0, total), total);
-        this.lastFilePosition = currentSize;
+        const bytes = tail.subarray(0, total);
+        this.detectStartupZoneFromText(this.clientTxtDecoder.write(bytes));
+        this.rememberLogEnd(bytes);
+        this.lastFilePosition = currentSize - size + total;
         this.lastFileIno = stats.ino;
         this.lastFileDev = stats.dev;
         this.clientTxtInitialized = true;
@@ -1912,17 +1691,7 @@ export class LevelingWindow {
         return;
       }
 
-      const rotatedByIdentity =
-        this.lastFileIno !== null &&
-        this.lastFileIno !== 0n &&
-        stats.ino !== 0n &&
-        (stats.ino !== this.lastFileIno || stats.dev !== this.lastFileDev);
-      const rotatedByUnlink = this.clientTxtFileUnlinked;
-      this.clientTxtFileUnlinked = false;
-
-      if (rotatedByUnlink || rotatedByIdentity || currentSize < this.lastFilePosition) {
-        this.resetClientTxtFileState();
-      }
+      if (this.trackingPhase === 'unreadable') this.reportTracking(this.currentZone ? 'tracking' : 'waiting', this.currentZone);
 
       this.lastFileIno = stats.ino;
       this.lastFileDev = stats.dev;
@@ -1951,11 +1720,8 @@ export class LevelingWindow {
           }
           if (Number(postStats.size) < offset) {
             console.log('[CLIENT.TXT] File truncated mid-read, resetting position');
-            this.lastFilePosition = 0;
-            this.resetClientTxtStreamState();
-            if (Number(postStats.size) > 0) {
-              this.clientTxtReadPending = true;
-            }
+            this.resetClientTxtFileState();
+            this.clientTxtReadPending = true;
           }
           break;
         }
@@ -1964,7 +1730,9 @@ export class LevelingWindow {
         this.lastFilePosition = offset;
         this.clientTxtRetryCount = 0;
         this.clearClientTxtRetryTimer();
-        this.processClientTxtChunk(buffer.subarray(0, bytesRead));
+        const bytes = buffer.subarray(0, bytesRead);
+        this.rememberLogEnd(bytes);
+        this.processClientTxtChunk(bytes);
         chunksRead++;
 
         if (chunksRead % CLIENT_TXT_YIELD_CHUNKS === 0 && offset < currentSize) {
@@ -1975,7 +1743,8 @@ export class LevelingWindow {
       if (generation !== this.clientTxtWatchGeneration || this.clientTxtPath !== filePath) {
         return;
       }
-      // Provide more detailed error information
+      if (error.code === 'ENOENT') this.reportTracking('missing');
+      else this.reportTracking('unreadable', this.currentZone);
       if (error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'EBUSY' || error.code === 'EAGAIN') {
         console.error('[Client.txt] Access denied - file may be locked by antivirus or permissions issue:', error.message);
         this.scheduleClientTxtRetry(filePath, generation);
@@ -2020,38 +1789,22 @@ export class LevelingWindow {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
     if (!line) return;
 
-    // CORRECT Zone Detection: Use "Generating level" pattern with area codes
-    // Format: [DEBUG Client XXXX] Generating level XX area "AREA_CODE" with seed XXXXXXXX
-    // Example: 2025/10/30 02:00:50 30813843 1186a003 [DEBUG Client 3488] Generating level 12 area "1_1_11_1" with seed 2987920182
-    // This is how Exile-UI does it - area codes are unique and never NULL
-    if (line.includes('Generating level')) {
-      const generatingMatch = CLIENT_TXT_GENERATING_REGEX.exec(line);
-      if (generatingMatch) {
-        const [, , areaCode] = generatingMatch;
-
-        // Look up the zone name from the area code using the zone registry
-        const zoneName = this.getZoneNameFromAreaCode(areaCode);
-        const actNumber = this.getActNumberFromAreaCode(areaCode);
-
-        if (!zoneName || actNumber === null) {
-          console.log(`[ZONE] Unknown area code: "${areaCode}"`);
-          return;
-        }
-
-        // Simple zone tracking: Only send if this is a DIFFERENT zone than last time
-        if (areaCode !== this.lastZoneAreaCode) {
-          console.log(`[ZONE] ${zoneName} (Act ${actNumber}) [${areaCode}]`);
-
-          // Update last zone
-          this.lastZoneAreaCode = areaCode;
-
-          // Send zone ID, zone NAME, and ACT NUMBER to renderer
-          if (this.window && !this.window.isDestroyed()) {
-            this.window.webContents.send('zone-entered', { zoneId: areaCode, zoneName, actNumber });
-          }
-        }
+    if (line.includes('Generating level') || line.includes('You have entered')) {
+      const zone = this.campaignZones.read(line, this.selectedGuideAct(), this.currentZone);
+      if (zone !== undefined) {
+        this.reportTracking(zone ? 'tracking' : 'outside', zone, true);
         return;
       }
+    }
+
+    // Only the live tail reaches here. Never replay an old grant on startup,
+    // resume, or log rotation. No text, chat or inferred quest ID leaves here.
+    if (line.includes('You have received')) {
+      const amount = passivePointGrant(line);
+      if (amount && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('passive-points-received', amount);
+      }
+      return;
     }
 
     // Level-up detection (same for both POE1 and POE2)
@@ -2060,15 +1813,8 @@ export class LevelingWindow {
       if (match) {
         const [, characterName, className, levelStr] = match;
         const level = parseInt(levelStr, 10);
-        console.log(`Character level up: ${characterName} (${className}) → Level ${level}`);
-
-        // Store character info and level
-        this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
-          ...c,
-          characterLevel: level,
-          characterName: characterName,
-          characterClass: className
-        }));
+        this.liveCharacter = { characterName, characterClass: className, characterLevel: level };
+        this.settingsService.update(this.getLevelingWindowKey(), c => ({ ...c, ...this.liveCharacter }));
 
         // Send to renderer
         if (this.window && !this.window.isDestroyed()) {
@@ -2093,7 +1839,10 @@ export class LevelingWindow {
 
   private stopClientTxtWatcher() {
     this.clientTxtWatchGeneration++;
-    this.lastZoneAreaCode = null;
+    if (this.discoveryTimer) clearTimeout(this.discoveryTimer);
+    this.discoveryTimer = null;
+    this.currentZone = null;
+    this.trackingPhase = 'locating';
     this.clientTxtReadPending = false;
     this.clientTxtReadInFlight = null;
     this.clientTxtFileUnlinked = false;
@@ -2357,42 +2106,7 @@ export class LevelingWindow {
       console.log('[Mobalytics Import] Build added to list and set as active');
 
       // Send update to renderer
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('pob-build-imported', pobBuild);
-      }
-
-      // Get current context for window updates
-      const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-      const currentActIndex = (currentSettings as any)?.currentActIndex ?? 0;
-      const characterLevel = (currentSettings as any)?.characterLevel || 1;
-      const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-      const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-
-      // Open PoB info bar
-      openPobInfoBar({
-        settingsService: this.settingsService,
-        overlayVersion: this.overlayVersion,
-        pobBuild: pobBuild,
-        currentAct: currentActIndex + 1
-      });
-
-      // Update all open windows with the new build
-      if (isGemsWindowOpen()) {
-        updateLevelingGemsWindowBuild(pobBuild, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindow(currentActIndex + 1, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindowCharacterLevel(characterLevel);
-      }
-      
-      if (isTreeWindowOpen() && pobBuild.treeSpecs && pobBuild.treeSpecs.length > 0) {
-        sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-      }
-      
-      if (isGearWindowOpen() && pobBuild.itemSets && pobBuild.itemSets.length > 0) {
-        updateGearWindow(pobBuild.itemSets);
-        updateGearWindowContext(currentActIndex + 1, characterLevel);
-      }
-      
-      updateNotesWindow(pobBuild);
+      this.refreshBuildWindows(pobBuild, true);
 
       return {
         success: true,
@@ -2436,39 +2150,7 @@ export class LevelingWindow {
 
       console.log('[Maxroll Import] Build added to list and set as active');
 
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('pob-build-imported', pobBuild);
-      }
-
-      const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-      const currentActIndex = (currentSettings as any)?.currentActIndex ?? 0;
-      const characterLevel = (currentSettings as any)?.characterLevel || 1;
-      const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-      const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-
-      openPobInfoBar({
-        settingsService: this.settingsService,
-        overlayVersion: this.overlayVersion,
-        pobBuild: pobBuild,
-        currentAct: currentActIndex + 1
-      });
-
-      if (isGemsWindowOpen()) {
-        updateLevelingGemsWindowBuild(pobBuild, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindow(currentActIndex + 1, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindowCharacterLevel(characterLevel);
-      }
-
-      if (isTreeWindowOpen() && pobBuild.treeSpecs && pobBuild.treeSpecs.length > 0) {
-        sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-      }
-
-      if (isGearWindowOpen() && pobBuild.itemSets && pobBuild.itemSets.length > 0) {
-        updateGearWindow(pobBuild.itemSets);
-        updateGearWindowContext(currentActIndex + 1, characterLevel);
-      }
-
-      updateNotesWindow(pobBuild);
+      this.refreshBuildWindows(pobBuild, true);
 
       return {
         success: true,
@@ -2621,46 +2303,7 @@ export class LevelingWindow {
       console.log('[PoB Import] Build added to list and set as active');
 
       // Send update to renderer
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('pob-build-imported', pobBuild);
-      }
-
-      // Get current context for window updates
-      const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-      const currentActIndex = (currentSettings as any)?.currentActIndex ?? 0;
-      const characterLevel = (currentSettings as any)?.characterLevel || 1;
-      const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-      const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-
-      // Open PoB info bar with tree and gems buttons
-      openPobInfoBar({
-        settingsService: this.settingsService,
-        overlayVersion: this.overlayVersion,
-        pobBuild: pobBuild,
-        currentAct: currentActIndex + 1
-      });
-
-      // Update all open windows with the new build
-      // Update gems window if open
-      if (isGemsWindowOpen()) {
-        updateLevelingGemsWindowBuild(pobBuild, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindow(currentActIndex + 1, this.overlayVersion, this.settingsService);
-        updateLevelingGemsWindowCharacterLevel(characterLevel);
-      }
-      
-      // Update tree window if open
-      if (isTreeWindowOpen() && pobBuild.treeSpecs && pobBuild.treeSpecs.length > 0) {
-        sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-      }
-      
-      // Update gear window if open
-      if (isGearWindowOpen() && pobBuild.itemSets && pobBuild.itemSets.length > 0) {
-        updateGearWindow(pobBuild.itemSets);
-        updateGearWindowContext(currentActIndex + 1, characterLevel);
-      }
-      
-      // Update notes window if open
-      updateNotesWindow(pobBuild);
+      this.refreshBuildWindows(pobBuild, true);
 
       return {
         success: true,
@@ -2719,27 +2362,7 @@ export class LevelingWindow {
     
     // Register tree hotkey
     if (hotkeys.tree) {
-      const success = levelingHotkeyManager.register('tree', hotkeys.tree, () => {
-        // Toggle tree window (close if open, open if closed)
-        if (isTreeWindowOpen()) {
-          closeTreeWindow();
-        } else {
-          const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-          const pobBuild = this.getActivePobBuild();
-          
-          if (pobBuild && pobBuild.treeSpecs && pobBuild.treeSpecs.length > 0) {
-            const currentActIndex = (currentSettings as any)?.currentActIndex || 0;
-            const characterLevel = (currentSettings as any)?.characterLevel || 1;
-            const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-            const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-            
-            const onTreeWindowReady = () => {
-              sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-            };
-            createPassiveTreeWindow(onTreeWindowReady);
-          }
-        }
-      });
+      const success = levelingHotkeyManager.register('tree', hotkeys.tree, () => this.toggleTree());
       if (success) {
         this.registeredHotkeys.push(hotkeys.tree);
       }
@@ -2813,64 +2436,26 @@ export class LevelingWindow {
     // Register "Toggle All Windows" hotkey (Gems, Tree, Gear, Notes)
     if (hotkeys.allWindows) {
       const success = levelingHotkeyManager.register('allWindows', hotkeys.allWindows, () => {
-        const pobBuild = this.getActivePobBuild();
-        
-        if (!pobBuild) return;
-        
-        // Check if ANY of the windows are open
-        const anyOpen = isGemsWindowOpen() || isTreeWindowOpen() || isGearWindowOpen() || isNotesWindowOpen();
-        
-        if (anyOpen) {
-          // Close all windows with small delays to prevent taskbar flicker
-          if (isGemsWindowOpen()) closeLevelingGemsWindow();
-          setTimeout(() => { if (isTreeWindowOpen()) closeTreeWindow(); }, 50);
-          setTimeout(() => { if (isGearWindowOpen()) closeGearWindow(); }, 100);
-          setTimeout(() => { if (isNotesWindowOpen()) closeNotesWindow(); }, 150);
-        } else {
-          // Open all windows with small delays to prevent taskbar flicker
-          const currentSettings = this.settingsService.get(this.getLevelingWindowKey()) || {};
-          const currentActIndex = (currentSettings as any)?.currentActIndex || 0;
-          const characterLevel = (currentSettings as any)?.characterLevel || 1;
-          const autoDetectEnabled = (currentSettings as any)?.uiSettings?.autoDetectLevelingSets ?? true;
-          const savedTreeIndex = (currentSettings as any)?.selectedTreeIndex;
-          
-          // Open gems window immediately
-          openLevelingGemsWindow({
-            settingsService: this.settingsService,
-            overlayVersion: this.overlayVersion,
-            parentWindow: this.window || undefined
-          });
-          
-          // Open tree window after a small delay
-          setTimeout(() => {
-            if (pobBuild.treeSpecs && pobBuild.treeSpecs.length > 0) {
-              const onTreeWindowReady = () => {
-                sendTreeData(pobBuild.treeSpecs, this.overlayVersion, currentActIndex + 1, characterLevel, autoDetectEnabled, savedTreeIndex, pobBuild.treeVersion, pobBuild.buildSource);
-              };
-              createPassiveTreeWindow(onTreeWindowReady);
-            }
-          }, 50);
-          
-          // Open gear window after a delay
-          setTimeout(() => {
-            if (pobBuild.itemSets && pobBuild.itemSets.length > 0) {
-              openLevelingGearWindow({
-                settingsService: this.settingsService,
-                overlayVersion: this.overlayVersion,
-                parentWindow: this.window || undefined
-              });
-            }
-          }, 100);
-          
-          // Open notes window after a delay
-          setTimeout(() => {
-            openLevelingNotesWindow({
-              settingsService: this.settingsService,
-              overlayVersion: this.overlayVersion,
-              parentWindow: this.window || undefined
-            });
-          }, 150);
+        // Window creation and close run as one toggle. Delayed opens could
+        // otherwise reopen a panel after a second toggle or a build deletion.
+        if (isGemsWindowOpen() || isTreeWindowOpen() || isGearWindowOpen() || isNotesWindowOpen()) {
+          closeLevelingGemsWindow();
+          closeTreeWindow();
+          closeGearWindow();
+          closeNotesWindow();
+          return;
         }
+        const build = this.getActivePobBuild();
+        if (!build) return;
+        const options = {
+          settingsService: this.settingsService,
+          overlayVersion: this.overlayVersion,
+          parentWindow: this.window || undefined
+        };
+        openLevelingGemsWindow(options);
+        this.toggleTree();
+        if (build.itemSets?.length) openLevelingGearWindow(options);
+        openLevelingNotesWindow(options);
       });
       if (success) {
         this.registeredHotkeys.push(hotkeys.allWindows);

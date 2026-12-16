@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getUniques: () => ipcRenderer.invoke('get-uniques'),
     getOmens: () => ipcRenderer.invoke('get-omens'),
     getCurrency: () => ipcRenderer.invoke('get-currency'),
+    currencyQuote: (game: 'poe1' | 'poe2', name: string) => ipcRenderer.invoke('currency-quote', game, name),
     getKeystones: () => ipcRenderer.invoke('get-keystones'),
     getAscendancyPassives: () => ipcRenderer.invoke('get-ascendancy-passives'),
     getAtlasNodes: () => ipcRenderer.invoke('get-atlas-nodes'),

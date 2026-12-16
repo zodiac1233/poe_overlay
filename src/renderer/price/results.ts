@@ -1,0 +1,273 @@
+import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSelection } from '../../shared/price';
+import { formatCurrencyLabel } from '../overlay/history/historyFormat';
+import { groupAffixes, listingSide } from './affixes';
+import { element } from './filters';
+import { runeIcons } from './runeArt';
+import { money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
+import { currencyId } from '../../shared/historyPrices';
+
+const info = document.getElementById('resultInfo')!;
+const root = document.getElementById('results')!;
+const cards = new WeakMap<PriceRow, ReturnType<typeof comparisonCard>>();
+
+export function showMessage(title: string, message: string) {
+  hideTooltip();
+  info.textContent = '';
+  info.removeAttribute('title');
+  const block = element('div', '', 'no-results');
+  block.append(element('strong', title), element('p', message));
+  root.replaceChildren(block);
+  root.scrollTop = 0;
+  return block;
+}
+
+// The same controls are available before searching and when a search is too narrow.
+export function conditions(item: PriceItem, search: PriceSelection, change: (key: string, action: 'edit' | 'remove') => void) {
+  const list = element('ul', '', 'conditions');
+  for (const { key, min, max } of search.filters) {
+    const row = item.filters.find(f => f.key === key);
+    if (!row) continue;
+    const bounds = min !== undefined && max !== undefined ? (min === max ? '= ' + min : min + ' to ' + max)
+      : min !== undefined ? '≥ ' + min : max !== undefined ? '≤ ' + max : 'Required';
+    const li = element('li');
+    const pct = row.label.endsWith(' %');
+    const edit = element('button');
+    edit.title = 'Edit this filter';
+    edit.append(element('strong', row.label.replace(/ %$/, '')), element('span', bounds + (pct ? '%' : '')));
+    edit.onclick = () => change(key, 'edit');
+    const remove = element('button', '×', 'remove-filter');
+    remove.title = 'Remove ' + row.label;
+    remove.setAttribute('aria-label', remove.title);
+    remove.onclick = () => change(key, 'remove');
+    li.append(edit, remove);
+    list.append(li);
+  }
+  return list;
+}
+
+export function preview(item: PriceItem, search: PriceSelection, list: HTMLElement, automatic = false) {
+  const scope = search.exactBase ? item.base : item.itemClass;
+  const block = showMessage('Ready to search', [scope, search.league, search.currency].filter(Boolean).join(' · '));
+  const count = search.filters.length;
+  if (count) block.append(list);
+  const intro = count ? 'Click a filter to edit it.' : 'No property or modifier requirements.';
+  block.append(element('p', automatic ? intro : intro + ' Press Enter to compare asking prices.'));
+  if (!search.signedInMode && count > 5) {
+    block.append(element('p', 'Guest searches may need fewer filters. You can also use your XileHUD login.', 'warning'));
+  }
+}
+
+function timeAgo(ts: number) {
+  const secs = Math.max(0, (Date.now() - ts) / 1000);
+  if (secs < 60) return 'Just now';
+  if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
+  if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
+  return Math.floor(secs / 86400) + 'd ago';
+}
+
+const tooltip = document.getElementById('tooltip')!;
+let anchor: HTMLElement | undefined;
+export function hideTooltip() {
+  tooltip.hidden = true;
+  anchor?.removeAttribute('aria-describedby');
+  anchor = undefined;
+}
+root.addEventListener('scroll', hideTooltip);
+window.addEventListener('resize', hideTooltip);
+
+const asking = (row: PriceRow) => row.price.amount.toLocaleString(undefined, { maximumFractionDigits: 5 }) + ' ' + formatCurrencyLabel(row.price.currency);
+
+function equivalents(prices: Estimate[]) {
+  const line = element('div', '', 'equivalents');
+  for (const price of prices) {
+    const text = (price.amount === undefined ? 'N/A' : '≈ ' + money(price.amount)) + ' ' + units[price.unit];
+    const value = element('span', text, 'equivalent' + (price.amount === undefined ? ' missing' : ''));
+    value.title = rateHint(price);
+    line.append(value);
+  }
+  return line;
+}
+
+function addDetails(container: HTMLElement, row: PriceRow, compact = false) {
+  const { lines, firstSuffix } = groupAffixes(row.details, listingSide);
+  for (const line of lines) {
+    if (typeof line === 'string') {
+      if (compact) continue;
+      container.append(element('div', line));
+      continue;
+    }
+    if (line === firstSuffix) container.append(element('hr', '', 'affix-divider'));
+    const part = element('div', '', line.matched ? 'matched' : '');
+    if (line.runeArt) part.append(runeIcons(line.runeArt));
+    for (const t of line.tiers) {
+      const tier = element('span', t, 'tier');
+      tier.dataset.tier = t.match(/^[A-Za-z]*(\d+)$/)?.[1] ?? '';
+      part.append(tier, ' ');
+    }
+    part.append(line.text);
+    container.append(part);
+  }
+}
+
+const metrics = [
+  ['dps', 'Total DPS'], ['pdps', 'Physical DPS'], ['edps', 'Elemental DPS'], ['aps', 'Attacks/sec'],
+  ['crit', 'Critical chance', '%'], ['reload_time', 'Reload', 's'], ['ar', 'Armour'], ['ev', 'Evasion'],
+  ['es', 'Energy Shield'], ['ward', 'Ward'], ['block', 'Block chance', '%'], ['spirit', 'Spirit'], ['quality', 'Quality', '%']
+];
+
+function stats(row: PriceRow, item: PriceItem) {
+  const grid = element('div', '', 'stat-table');
+  const preview = item.filters.some(f => f.original !== undefined);
+  function add(label: string, ours: string, theirs?: string, diff?: number, selected = false) {
+    if (!grid.childElementCount) grid.append(element('span', 'Item stats'), element('span', preview ? 'Preview' : 'Yours'), element('span', 'Listed'));
+    const name = element('span', label, selected ? 'checked-stat' : '');
+    if (selected) name.title = 'Selected search filter';
+    const result = element('b', theirs ?? '—', diff && diff > 0 ? 'higher' : diff ? 'lower' : '');
+    if (!theirs) result.title = 'No comparable value in the listing';
+    grid.append(name, element('span', ours), result);
+  }
+  for (const stat of row.comparisons ?? []) add(stat.label, stat.yours, stat.listed, stat.difference, true);
+  for (const [id, label, suffix = ''] of metrics) {
+    const key = 'p-' + id;
+    if (row.comparisons?.some(s => s.key === key)) continue;
+    const ours = item.filters.find(f => f.key === key)?.value;
+    const theirs = row.values?.[key];
+    if (theirs === undefined) continue;
+    const diff = ours === undefined ? undefined : (theirs - ours) * (id === 'reload_time' ? -1 : 1);
+    add(label, ours === undefined ? '—' : ours + suffix, theirs + suffix, diff);
+  }
+  return grid;
+}
+
+function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices: Estimate[]) {
+  if (target.parentElement?.hasAttribute('open') || !target.isConnected) return;
+  hideTooltip();
+  anchor = target;
+  anchor.setAttribute('aria-describedby', 'tooltip');
+  const head = element('div', '', 'tip-heading');
+  head.dataset.rarity = row.rarity?.toLowerCase() ?? '';
+  const meta = [row.base !== row.title ? row.base : '', row.rarity, row.details.find(d => typeof d === 'string' && d.startsWith('Item level '))];
+  head.append(element('strong', row.title), element('div', meta.filter(Boolean).join(' · ')));
+  const ask = element('div', asking(row), 'tip-ask');
+  if (prices.length) ask.append(equivalents(prices));
+  tooltip.replaceChildren(head, ask);
+  const summary = [row.sockets, ...row.flags ?? []].filter(Boolean);
+  if (summary.length) tooltip.append(element('div', summary.join(' · '), 'tip-info'));
+  if (row.requirements?.length) tooltip.append(element('div', 'Requires ' + row.requirements.join(' · '), 'tip-info'));
+  tooltip.append(stats(row, item));
+  const raw = row.details.filter(d => typeof d === 'string' && !/^(Item level |Sockets |Requires |Quality |Attacks per Second |Critical (?:Hit|Strike) Chance |Armour |Evasion Rating |Energy Shield |(?:Runic )?Ward |Chance to Block |Block Chance |Spirit |Reload Time )/.test(d) && !row.flags?.includes(d));
+  if (raw.length) tooltip.append(element('div', raw.join(' · '), 'tip-info'));
+  const mods = element('div', '', 'details');
+  addDetails(mods, row, true);
+  if (mods.childElementCount) tooltip.append(mods);
+  const hint = element('div', 'Click listing to keep details open', 'tip-foot');
+  tooltip.append(hint);
+  tooltip.hidden = false;
+  const rect = target.getBoundingClientRect();
+  const edge = root.getBoundingClientRect().left;
+  const frame = document.getElementById('panel')!.getBoundingClientRect();
+  const width = edge - frame.left - 16;
+  // Keep the offer under the pointer readable and the source item clear.
+  // In the stacked layout, use the space above the listing for the preview.
+  const stacked = width < 220;
+  const compact = stacked && rect.top < 600;
+  tooltip.classList.toggle('compact', compact);
+  tooltip.style.width = Math.min(compact ? 458 : 405, stacked ? frame.width - 16 : width) + 'px';
+  tooltip.style.maxHeight = stacked && rect.top > 310 ? Math.floor(rect.top - 16) + 'px' : '';
+  if (mods.scrollHeight > mods.clientHeight + 1) hint.textContent = 'Click listing to see all modifiers';
+  tooltip.style.left = (stacked ? frame.left + (frame.width - tooltip.offsetWidth) / 2 : edge - tooltip.offsetWidth - 8) + 'px';
+  const top = stacked ? rect.top - tooltip.offsetHeight - 8 : rect.top + (rect.height - tooltip.offsetHeight) / 2;
+  tooltip.style.top = Math.max(8, Math.min(innerHeight - tooltip.offsetHeight - 8, top)) + 'px';
+}
+
+// Local comparable sales can use this same card later, with distinct wording.
+// Only actual listings count towards the search total.
+function comparisonCard(row: PriceRow, item: PriceItem) {
+  const card = element('details', '', 'offer ' + row.kind);
+  const summary = element('summary');
+  const priceLine = element('div', '', 'price-line');
+  priceLine.append(element('b', asking(row)));
+  let prices: Estimate[] = [];
+  const ts = row.kind === 'listing' ? row.listedAt : row.soldAt;
+  if (ts) {
+    const age = element('time', timeAgo(ts));
+    age.title = new Date(ts).toLocaleString();
+    age.dateTime = new Date(ts).toISOString();
+    priceLine.append(age);
+  }
+  const subtitle = [
+    row.base !== row.title ? row.base : '',
+    row.kind === 'listing' && row.stock ? 'Stack of ' + row.stock : '',
+    row.kind === 'listing' ? row.seller : 'You sold this item'
+  ].filter(Boolean).join(' · ');
+  summary.append(priceLine);
+  summary.append(element('div', row.title, 'listing-title'));
+  if (subtitle) summary.append(element('small', subtitle));
+  const first = row.comparisons?.find(stat => stat.key.startsWith('m-') && stat.listed && stat.difference !== undefined);
+  const metricsLine = element('div', '', 'metrics');
+  if (first) metricsLine.append(element('span', first.listed + ' ' + first.label, 'checked-stat'));
+  if (row.summary?.length) metricsLine.append((first ? ' · ' : '') + row.summary.join(' · '));
+  if (metricsLine.textContent) summary.append(metricsLine);
+  const details = element('div', '', 'details');
+  details.append(stats(row, item));
+  addDetails(details, row);
+  if (!row.details.length) details.append(element('div', 'No additional item details available.'));
+  card.append(summary, details);
+  summary.onmouseenter = () => showTooltip(summary, row, item, prices);
+  summary.onfocus = () => { if (summary.matches(':focus-visible')) showTooltip(summary, row, item, prices); };
+  summary.onmouseleave = summary.onblur = summary.onclick = hideTooltip;
+  function updateRates(rates: PriceResponse['rates']) {
+    if (!rates) return;
+    prices = values(row.price.currency, row.price.amount, rates)
+      .filter(p => p.unit !== currencyId(row.price.currency));
+    summary.querySelector('.equivalents')?.remove();
+    priceLine.after(equivalents(prices));
+    if (anchor === summary) showTooltip(summary, row, item, prices);
+  }
+  return { card, updateRates };
+}
+
+export function showResponse(result: PriceResponse, item: PriceItem, unit: ComparisonUnit | undefined, filters: () => HTMLElement) {
+  if (result.message) {
+    showMessage('Search unavailable', result.message);
+    return;
+  }
+  if (result.progress && !result.rows.length) {
+    showMessage('Checking currencies', result.progress);
+  } else if (!result.rows.length) {
+    const block = showMessage(result.total ? 'No priced offers on this page' : 'No matching listings',
+      result.total ? 'Offers can disappear between search and inspection. Open on Trade to see the full list.'
+        : 'Try clearing a secondary modifier, lowering a minimum or including online sellers.');
+    const activeFilters = filters();
+    if (!result.total && activeFilters.childElementCount) block.append(activeFilters);
+  } else {
+    const page = orderedPage(result.rows, unit, result.rates);
+    const available = page.filter(offer => offer.price?.amount).length;
+    const note = (result.progress ? result.progress + ' · ' : '') + (!result.rates ? 'Checking exchange rates…' :
+      !unit ? 'Asking prices · Hover to compare, click for details.' :
+      !available ? 'No recent rates for this league. Showing asking prices.' :
+      'Sorted by ' + formatCurrencyLabel(unit) + ' value · ' + (available < page.length ?
+        available + ' of ' + page.length + ' priced locally' : 'Local rates'));
+    const offers = page.map(({ row }) => {
+      const offer = cards.get(row) ?? comparisonCard(row, item);
+      cards.set(row, offer);
+      return offer;
+    });
+    // Local rates arrive after the listings. Keep the hovered or focused
+    // summary attached unless sorting actually moved the offers.
+    const sameOrder = root.childElementCount === offers.length + 1 &&
+      offers.every(({ card }, index) => card === root.children[index + 1]);
+    if (sameOrder) {
+      root.firstElementChild!.textContent = note;
+    } else {
+      hideTooltip();
+      const previous = root.scrollTop;
+      root.replaceChildren(element('p', note, 'trade-note'), ...offers.map(({ card }) => card));
+      root.scrollTop = previous;
+    }
+    for (const offer of offers) offer.updateRates(result.rates);
+  }
+  info.textContent = (result.cached ? 'Cached · ' : '') + result.rows.length + ' of '
+    + result.total.toLocaleString() + (result.inexact ? '+' : '');
+  info.title = 'Checked ' + new Date(result.checkedAt).toLocaleTimeString() + '. Identical searches are cached for 60 seconds.';
+}
