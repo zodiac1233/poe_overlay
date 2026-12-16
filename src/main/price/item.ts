@@ -1,6 +1,6 @@
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { GearEdit, ModSource, PriceFilter, PriceItem, PriceSettings } from '../../shared/price.js';
-import { gameText } from '../../shared/gameText.js';
+import { gameText, stripItemWarning } from '../../shared/gameText.js';
 import { ItemParser } from '../item-parser.js';
 import type { ModifierData } from '../modifier-database.js';
 import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
@@ -160,7 +160,7 @@ type ReadTiers = (category: string) => Promise<ModifierData[]>;
 export async function planPriceCheck(text: string, game: OverlayVersion, revision: number, readTiers?: ReadTiers,
     prefs?: PriceSettings, edit?: GearEdit): Promise<PricePlan> {
   if (typeof text !== 'string' || text.length > 32768 || text.includes('\0')) throw Error('Paste one copied item.');
-  const raw = text.trim().replace(/\r/g, '').replace(/^You cannot use this item\. Its stats will be ignored\.?\s*\n-{8,}\n?/i, '');
+  const raw = stripItemWarning(text).replace(/\r/g, '');
   const parts = raw.split(/^[-]{8,}\s*$/m).map(p => p.trim().split('\n').map(l => gameText(l.trim())).filter(Boolean)).filter(p => p.length);
   const header = parts.shift();
   if (!header || header.length > 5 || !parts.length || !/^Item Class: .+/.test(header[0]) ||

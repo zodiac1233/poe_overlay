@@ -15,7 +15,7 @@
     "download-images": "tsx scripts/downloadImages.ts",
     "recover-images": "tsx scripts/recover-missing-images.ts",
     "typecheck": "tsc --noEmit",
-    "test:price": "node --test tests/price.test.cjs tests/priceCurrency.test.cjs tests/priceEquipment.test.cjs tests/priceMarket.test.cjs tests/priceShortcut.test.cjs tests/priceViewport.test.cjs",
+    "test:price": "node --test tests/price.test.cjs tests/priceCapture.test.cjs tests/priceCurrency.test.cjs tests/priceEquipment.test.cjs tests/priceMarket.test.cjs tests/priceShortcut.test.cjs tests/priceViewport.test.cjs",
     "test:price:panel": "npm run build && electron tests/priceWindow.smoke.cjs && electron tests/priceOptions.smoke.cjs",
     "test:zones": "node --test tests/campaignZones.test.cjs tests/guideGems.test.cjs",
     "test:modifiers:panel": "npm run build && electron tests/modifiers.smoke.cjs",

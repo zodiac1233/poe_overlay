@@ -4,6 +4,8 @@ import * as os from 'os';
 let autoUpdater: any = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
 import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn } from './ui/windowsOverlay.js';
+import { stripItemWarning } from '../shared/gameText.js';
+import { PriceCapture } from './hotkeys/priceCapture.js';
 import { PriceShortcut, bindingError, priceBinding } from './hotkeys/priceShortcut.js';
 import type { PriceWindow } from './price/priceWindow.js';
 import * as path from 'path';
@@ -1798,7 +1800,7 @@ class OverlayApp {
     }
 
     private async waitForClipboardItem(
-        sequence: number, previousText: string, signal: AbortSignal, singleRead = false
+        sequence: number, previousText: string, signal: AbortSignal
     ): Promise<{ rawText: string; trimmedText: string } | null> {
         const configured = this.settingsService?.get('clipboardDelay');
         const extra = typeof configured === 'number' && configured > 0 ? configured : 0;
@@ -1816,7 +1818,6 @@ class OverlayApp {
                         return { rawText, trimmedText: rawText.trim() };
                     }
                 } catch { /* The writer may still have the clipboard open. */ }
-                if (singleRead) return null;
             }
             const now = Date.now();
             if (now >= deadline) break;
@@ -1828,7 +1829,7 @@ class OverlayApp {
 
     private isLikelyItemClipboardText(text: string): boolean {
         if (!text || text.length < 15) return false;
-        const normalized = text.trim();
+        const normalized = stripItemWarning(text);
         if (normalized.length < 10) return false;
         const firstLine = normalized.split(/\r?\n/, 1)[0] ?? '';
         return OverlayApp.ITEM_CLIPBOARD_PREFIXES.some(prefix => firstLine.startsWith(prefix));
@@ -1844,7 +1845,7 @@ class OverlayApp {
 
 
     // Best-effort copy trigger: send real Ctrl/Command+C sequence to force a copy in PoE
-    private async trySimulateCopyShortcut(onCopySent: () => void): Promise<boolean> {
+    private async trySimulateCopyShortcut(onCopySent?: () => void): Promise<boolean> {
         const logger = (message: string, details?: unknown) => {
             if (details) {
                 console.debug(message, details);
@@ -2236,7 +2237,7 @@ class OverlayApp {
     // Only the tray opens an empty panel for an intentional paste.
     private async openPrice(fromGame: boolean) {
         if (this.priceWindow?.open) return this.priceWindow.close(fromGame);
-        if (this.activeCapture || !this.settingsService) return;
+        if (!this.settingsService) return;
         const source = fromGame ? foregroundGame() : undefined;
         if (fromGame && !source) return;
         const sequence = source && clipboardSequence();
@@ -2244,17 +2245,20 @@ class OverlayApp {
         // Freeze the point before the clipboard wait or lazy module load. The
         // mouse may already be on the way to the filters when either finishes.
         const cursor = source ? screen.getCursorScreenPoint() : undefined;
-        const capture = this.activeCapture = new AbortController();
+        const capture = PriceCapture.start(this.activeCapture);
+        if (!capture) return;
+        this.activeCapture = capture;
         try {
             const load = import('./price/priceWindow.js');
             let text: string | undefined;
-            if (sequence) {
-                let pending: ReturnType<OverlayApp['waitForClipboardItem']> | undefined;
-                const sent = await this.trySimulateCopyShortcut(() => {
-                    pending = this.waitForClipboardItem(sequence, '', capture.signal, true);
-                });
-                if (sent) text = (await pending)?.rawText;
-                else capture.abort();
+            if (source && sequence) {
+                const extra = this.settingsService.get('clipboardDelay');
+                const focused = () => foregroundGame()?.hwnd === source.hwnd;
+                if (await this.trySimulateCopyShortcut()) {
+                    text = await capture.waitForText(sequence, clipboardSequence, clipboard, focused,
+                        650 + (typeof extra === 'number' && extra > 0 ? extra : 0));
+                    if (!text || !this.isLikelyItemClipboardText(text)) text = undefined;
+                }
             }
             const { PriceWindow } = await load;
             if (capture.signal.aborted || (source && (!text || foregroundGame()?.hwnd !== source.hwnd))) return;
@@ -2270,10 +2274,11 @@ class OverlayApp {
                 login: () => this.openPoeLoginWindow()
             });
         } catch {
+            if (this.activeCapture !== capture) return;
             this.priceWindow?.close();
             console.warn('[Price] Could not open the price check');
         } finally {
-            this.activeCapture = undefined;
+            if (this.activeCapture === capture) this.activeCapture = undefined;
         }
     }
 

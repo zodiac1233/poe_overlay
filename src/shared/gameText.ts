@@ -1,3 +1,8 @@
+// PoE can put this warning before Item Class, e.g. on another player's gear.
+export function stripItemWarning(text: string) {
+  return text.trim().replace(/^You cannot use this item\. Its stats will be ignored\.?\s*\n-{8,}\s*\n/i, '');
+}
+
 /** Game links use [internal key|display text]. Keep the label even when it is shorter. */
 export function gameText(text: string): string {
   if (text.includes('<<')) {
