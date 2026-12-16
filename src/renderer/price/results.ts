@@ -1,3 +1,4 @@
+import type { OverlayVersion } from '../../types/overlayVersion';
 import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSelection } from '../../shared/price';
 import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
@@ -91,12 +92,12 @@ function equivalents(prices: Estimate[]) {
   return line;
 }
 
-function addDetails(container: HTMLElement, row: PriceRow, compact = false) {
+function addDetails(container: HTMLElement, row: PriceRow, item: PriceItem, game: OverlayVersion, compact = false) {
   const { lines, firstSuffix } = groupAffixes(row.details, listingSide);
   let previousImplicit = false;
   for (const line of lines) {
     if (typeof line === 'string') {
-      if (compact) continue;
+      if (compact || (row.flags?.includes(line) && stateCurrency(line, item.itemClass))) continue;
       container.append(element('div', line));
       continue;
     }
@@ -106,14 +107,22 @@ function addDetails(container: HTMLElement, row: PriceRow, compact = false) {
     }
     previousImplicit = implicit;
     const part = element('div', '', line.matched ? 'matched' : '');
+    if (line.source) part.dataset.source = line.source;
     if (implicit) part.append(implicitBadge(), ' ');
-    if (line.runeArt) part.append(runeIcons(line.runeArt));
     for (const t of line.tiers) {
       const tier = element('span', t, 'tier');
       tier.dataset.tier = t.match(/^[A-Za-z]*(\d+)$/)?.[1] ?? '';
       part.append(tier, ' ');
     }
-    part.append(implicit ? line.text.replace(/^Implicit · /, '') : line.text);
+    if (line.runeArt) part.append(runeIcons(line.runeArt));
+    const text = implicit ? line.text.replace(/^Implicit · /, '') : line.text;
+    part.append(line.states?.length ? text.replace(/^(Fractured|Desecrated) · /, '') : text);
+    for (const flag of line.states ?? []) {
+      const mark = stateIcon(flag, item.itemClass, game);
+      if (!mark) continue;
+      part.classList.add(flag.toLowerCase());
+      part.append(mark);
+    }
     container.append(part);
   }
 }
@@ -148,7 +157,7 @@ function stats(row: PriceRow, item: PriceItem) {
   return grid;
 }
 
-function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices: Estimate[]) {
+function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices: Estimate[], game: OverlayVersion) {
   if (target.parentElement?.hasAttribute('open') || !target.isConnected) return;
   hideTooltip();
   anchor = target;
@@ -160,14 +169,19 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   const ask = element('div', asking(row), 'tip-ask');
   if (prices.length) ask.append(equivalents(prices));
   tooltip.replaceChildren(head, ask);
-  const summary = [row.sockets, ...row.flags ?? []].filter(Boolean);
-  if (summary.length) tooltip.append(element('div', summary.join(' · '), 'tip-info'));
+  const summary = element('div', row.sockets, 'tip-info');
+  for (const flag of row.flags ?? []) {
+    const icon = stateIcon(flag, item.itemClass, game);
+    if (icon) summary.append(icon);
+    else summary.append((summary.childNodes.length ? ' · ' : '') + flag);
+  }
+  if (summary.childNodes.length) tooltip.append(summary);
   if (row.requirements?.length) tooltip.append(element('div', 'Requires ' + row.requirements.join(' · '), 'tip-info'));
   tooltip.append(stats(row, item));
   const raw = row.details.filter(d => typeof d === 'string' && !/^(Item level |Sockets |Requires |Quality |Attacks per Second |Critical (?:Hit|Strike) Chance |Armour |Evasion Rating |Energy Shield |(?:Runic )?Ward |Chance to Block |Block Chance |Spirit |Reload Time )/.test(d) && !row.flags?.includes(d));
   if (raw.length) tooltip.append(element('div', raw.join(' · '), 'tip-info'));
   const mods = element('div', '', 'details');
-  addDetails(mods, row, true);
+  addDetails(mods, row, item, game, true);
   if (mods.childElementCount) tooltip.append(mods);
   const hint = element('div', 'Click listing to keep details open', 'tip-foot');
   tooltip.append(hint);
@@ -189,12 +203,65 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   tooltip.style.top = Math.max(8, Math.min(innerHeight - tooltip.offsetHeight - 8, top)) + 'px';
 }
 
+// Use only local currency art. Bloodvials and bones vary by equipment class.
+function stateCurrency(flag: string, itemClass: string) {
+  const armour = /Armours|Helmets|Boots|Gloves|Shields|Bucklers|Targes|Foci/.test(itemClass);
+  const jewellery = /Rings|Amulets|Belts/.test(itemClass);
+  const jewel = /Jewels/.test(itemClass);
+  switch (flag) {
+    case 'Corrupted': return 'vaal_orb';
+    case 'Fractured': return 'fracturing_orb';
+    case 'Bloodforged':
+      if (jewel) return 'raw_bloodstone';
+      if (armour) return 'bloodvial_of_eldra';
+      if (jewellery) return itemClass === 'Belts' ? 'bloodvial_of_sevira' : 'bloodvial_of_rithva';
+      return 'bloodvial_of_komaki';
+    case 'Desecrated':
+      if (jewel) return 'preserved_cranium';
+      if (jewellery) return 'preserved_collarbone';
+      if (itemClass === 'Waystones') return 'preserved_vertebrae';
+      return armour ? 'preserved_rib' : 'preserved_jawbone';
+  }
+}
+
+function stateIcon(flag: string, itemClass: string, game: OverlayVersion) {
+  const currency = stateCurrency(flag, itemClass);
+  if (!currency) return;
+  const mark = element('span', '', 'listing-state ' + flag.toLowerCase());
+  mark.title = flag === 'Bloodforged' ? 'Bloodforged (CoW)' : flag;
+  const icon = document.createElement('img');
+  icon.alt = mark.title;
+  icon.draggable = false;
+  icon.onerror = () => icon.replaceWith(flag === 'Bloodforged' ? 'CoW' : flag[0]);
+  icon.src = 'local-image:///' + (game === 'poe1' ? 'poe1/' : '') + 'currency/' + currency + '.webp';
+  mark.append(icon);
+  return mark;
+}
+
+function listingTitle(card: HTMLElement, row: PriceRow, itemClass: string, game: OverlayVersion) {
+  const title = element('div', '', 'listing-title');
+  title.append(element('span', row.title));
+  const icons = element('span', '', 'listing-states');
+  const stripe = element('span', '', 'state-stripe');
+  stripe.setAttribute('aria-hidden', 'true');
+  for (const flag of row.flags ?? []) {
+    const mark = stateIcon(flag, itemClass, game);
+    if (!mark) continue;
+    const state = flag.toLowerCase();
+    card.classList.add(state);
+    icons.append(mark);
+    stripe.append(element('span', '', state));
+  }
+  if (icons.childElementCount) {
+    title.append(icons, stripe);
+  }
+  return title;
+}
+
 // Local comparable sales can use this same card later, with distinct wording.
 // Only actual listings count towards the search total.
-function comparisonCard(row: PriceRow, item: PriceItem) {
+function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
   const card = element('details', '', 'offer ' + row.kind);
-  const corrupted = row.flags?.includes('Corrupted');
-  if (corrupted) card.classList.add('corrupted');
   const summary = element('summary');
   const priceLine = element('div', '', 'price-line');
   priceLine.append(element('b', asking(row)));
@@ -207,13 +274,12 @@ function comparisonCard(row: PriceRow, item: PriceItem) {
     priceLine.append(age);
   }
   const subtitle = [
-    corrupted ? 'Corrupted' : '',
     row.base !== row.title ? row.base : '',
     row.kind === 'listing' && row.stock ? 'Stack of ' + row.stock : '',
     row.kind === 'listing' ? row.seller : 'You sold this item'
   ].filter(Boolean).join(' · ');
   summary.append(priceLine);
-  summary.append(element('div', row.title, 'listing-title'));
+  summary.append(listingTitle(card, row, item.itemClass, game));
   if (subtitle) summary.append(element('small', subtitle));
   const first = row.comparisons?.find(stat => stat.key.startsWith('m-') && stat.listed && stat.difference !== undefined);
   const metricsLine = element('div', '', 'metrics');
@@ -222,11 +288,11 @@ function comparisonCard(row: PriceRow, item: PriceItem) {
   if (metricsLine.textContent) summary.append(metricsLine);
   const details = element('div', '', 'details');
   details.append(stats(row, item));
-  addDetails(details, row);
+  addDetails(details, row, item, game);
   if (!row.details.length) details.append(element('div', 'No additional item details available.'));
   card.append(summary, details);
-  summary.onmouseenter = () => showTooltip(summary, row, item, prices);
-  summary.onfocus = () => { if (summary.matches(':focus-visible')) showTooltip(summary, row, item, prices); };
+  summary.onmouseenter = () => showTooltip(summary, row, item, prices, game);
+  summary.onfocus = () => { if (summary.matches(':focus-visible')) showTooltip(summary, row, item, prices, game); };
   summary.onmouseleave = summary.onblur = summary.onclick = hideTooltip;
   function updateRates(rates: PriceResponse['rates']) {
     if (!rates) return;
@@ -234,12 +300,12 @@ function comparisonCard(row: PriceRow, item: PriceItem) {
       .filter(p => p.unit !== currencyId(row.price.currency));
     summary.querySelector('.equivalents')?.remove();
     priceLine.after(equivalents(prices));
-    if (anchor === summary) showTooltip(summary, row, item, prices);
+    if (anchor === summary) showTooltip(summary, row, item, prices, game);
   }
   return { card, updateRates };
 }
 
-export function showResponse(result: PriceResponse, item: PriceItem, unit: ComparisonUnit | undefined, filters: () => HTMLElement) {
+export function showResponse(result: PriceResponse, item: PriceItem, game: OverlayVersion, unit: ComparisonUnit | undefined, filters: () => HTMLElement) {
   if (result.message) {
     showMessage('Search unavailable', result.message);
     return;
@@ -261,7 +327,7 @@ export function showResponse(result: PriceResponse, item: PriceItem, unit: Compa
       'Sorted by ' + formatCurrencyLabel(unit) + ' value · ' + (available < page.length ?
         available + ' of ' + page.length + ' priced locally' : 'Local rates'));
     const offers = page.map(({ row }) => {
-      const offer = cards.get(row) ?? comparisonCard(row, item);
+      const offer = cards.get(row) ?? comparisonCard(row, item, game);
       cards.set(row, offer);
       return offer;
     });

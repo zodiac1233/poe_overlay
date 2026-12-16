@@ -166,7 +166,7 @@ type Comparable = {
   requirements?: string[];
   sockets?: string;
   flags?: string[];
-  details: Array<string | { text: string; tiers: string[]; matched: boolean; runeArt?: RuneArt[]; source?: ModSource; statId?: string }>;
+  details: Array<string | { text: string; tiers: string[]; states?: string[]; matched: boolean; runeArt?: RuneArt[]; source?: ModSource; statId?: string }>;
 };
 export type PriceListing = Comparable & {
   kind: 'listing';

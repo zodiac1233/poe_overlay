@@ -49,9 +49,50 @@ function metrics(item: RecordValue, properties: Map<string, string>) {
   return { summary: summary.slice(0, 3), values };
 }
 
+function flagged(value: RecordValue | undefined, name: string) {
+  return value?.[name] === true || (Array.isArray(value?.flags)
+    ? value.flags.includes(name) : value?.flags?.[name] === true);
+}
+
+function isBloodmark(mod: RecordValue | undefined, affix = false) {
+  return flagged(mod, 'bloodforged') || flagged(mod, 'bloodmark') || mod?.domain === 'bloodmark'
+    || (affix && clean(mod?.name).toLowerCase() === 'of blood');
+}
+
+// Recent Trade responses attach affix metadata to each line. Older ones
+// keep it in extended.mods, even when the displayed line is just a string.
+function listingFlags(item: RecordValue, game: SearchRequest['game']) {
+  const nonempty = (lines: unknown) => Array.isArray(lines) && lines.some(Boolean);
+  const extended = item.extended?.mods;
+  let fractured = flagged(item, 'fractured') || nonempty(item.fracturedMods) || nonempty(extended?.fractured);
+  let desecrated = flagged(item, 'desecrated') || nonempty(item.desecratedMods) || nonempty(extended?.desecrated);
+  let bloodforged = false;
+  function inspect(mod: RecordValue, affix = false) {
+    fractured ||= flagged(mod, 'fractured');
+    desecrated ||= flagged(mod, 'desecrated');
+    // Never classify by the item's name or flavour text.
+    if (game === 'poe2') bloodforged ||= isBloodmark(mod, affix);
+  }
+  inspect(item);
+  for (const group of ['explicit', 'fractured', 'desecrated']) {
+    const lines = item[group + 'Mods'];
+    if (Array.isArray(lines)) for (const line of lines.slice(0, 30)) {
+      if (!line || typeof line !== 'object') continue;
+      inspect(line);
+      if (Array.isArray(line.mods)) for (const mod of line.mods.slice(0, 4)) if (mod) inspect(mod, true);
+    }
+    const mods = extended?.[group];
+    if (Array.isArray(mods)) for (const mod of mods.slice(0, 30)) if (mod) inspect(mod, true);
+  }
+  return [item.corrupted && 'Corrupted', item.mirrored && 'Mirrored', item.sanctified && 'Sanctified',
+    item.identified === false && 'Unidentified', item.split && 'Split', fractured && 'Fractured',
+    bloodforged && 'Bloodforged', game === 'poe2' && desecrated && 'Desecrated',
+    item.synthesised && 'Synthesised'].filter(Boolean) as string[];
+}
+
 // Trade uses both per-line objects and parallel metadata for older items.
 // Keep the original source even when the listing lacks a stat identifier.
-function modifierDetail(item: RecordValue, key: string, index: number, prefix: string, selected: Set<string>) {
+function modifierDetail(item: RecordValue, key: string, index: number, prefix: string, selected: Set<string>, game: SearchRequest['game']) {
   const line = item[key][index];
   const raw = clean(modText(line));
   const text = key === 'bondedMods' ? raw.replace(/^Bonded(?:\s*:\s*|$)/i, '') : raw;
@@ -59,14 +100,23 @@ function modifierDetail(item: RecordValue, key: string, index: number, prefix: s
   const group = key.replace(/Mods$/, '');
   const hashes = item.extended?.hashes?.[group]?.[index];
   const id = line?.hash ?? hashes?.[0];
-  const mods = Array.isArray(line?.mods) ? line.mods : Array.isArray(hashes?.[1])
+  const mods: RecordValue[] = Array.isArray(line?.mods) ? line.mods.slice(0, 4) : Array.isArray(hashes?.[1])
     ? hashes[1].slice(0, 4).map((i: number) => item.extended?.mods?.[group]?.[i]) : [];
-  const tiers = mods.slice(0, 4).map((m: RecordValue) => clean(m?.tier)).filter(Boolean);
-  const origin = prefix || ['fractured', 'crafted', 'desecrated', 'mutated'].find(name =>
-    Array.isArray(line?.flags) ? line.flags.includes(name) : line?.flags?.[name] === true);
+  const tiers = mods.map(m => clean(m?.tier)).filter(Boolean);
+  const has = (name: string) => flagged(line, name) || mods.some(m => flagged(m, name));
+  const origin = prefix || ['fractured', 'crafted', 'desecrated', 'mutated'].find(has);
+  // Display state is independent of the Trade source. Bloodmarks still
+  // search as explicit stats, and a corruption implicit stays implicit.
+  const states: string[] = [];
+  if (has('corrupted')) states.push('Corrupted');
+  if (prefix === 'Fractured' || has('fractured')) states.push('Fractured');
+  if (game === 'poe2') {
+    if (isBloodmark(line) || mods.some(m => isBloodmark(m, true))) states.push('Bloodforged');
+    if (prefix === 'Desecrated' || has('desecrated')) states.push('Desecrated');
+  }
   const label = origin ? origin[0].toUpperCase() + origin.slice(1) + ' · ' + text : text;
   const source = origin?.toLowerCase() ?? group;
-  return { text: label, tiers, matched: selected.has(id), statId: clean(id) || undefined,
+  return { text: label, tiers, ...(states.length && { states }), matched: selected.has(id), statId: clean(id) || undefined,
     source: /^(explicit|implicit|enchant|crafted|fractured|rune|desecrated|veiled|mutated|imbued)$/.test(source)
       ? source as ModSource : undefined };
 }
@@ -106,9 +156,7 @@ export function listingRow(hit: RecordValue | null, selected = new Set<string>()
     extra['p-ilvl'] = item.ilvl;
     details.push('Item level ' + item.ilvl);
   }
-  const flags = [item.corrupted && 'Corrupted', item.mirrored && 'Mirrored', item.sanctified && 'Sanctified',
-    item.identified === false && 'Unidentified', item.split && 'Split', item.fractured && 'Fractured',
-    item.synthesised && 'Synthesised'].filter(Boolean) as string[];
+  const flags = listingFlags(item, game);
   details.push(...flags);
   const rarity = clean(item.rarity) || clean(item.frameTypeId) ||
     ['Normal', 'Magic', 'Rare', 'Unique', 'Gem', 'Currency', 'Divination Card', 'Quest', 'Prophecy', 'Foil', 'Foil'][item.frameType];
@@ -162,7 +210,7 @@ export function listingRow(hit: RecordValue | null, selected = new Set<string>()
       ['implicitMods', 'explicitMods', 'enchantMods'].flatMap(group => Array.isArray(item[group])
         ? item[group].slice(0, 30).map((m: unknown) => clean(modText(m))) : [])) : [];
     for (let i = 0; i < Math.min(30, item[key].length); i++) {
-      const detail = modifierDetail(item, key, i, isRune ? '' : prefix, selected);
+      const detail = modifierDetail(item, key, i, isRune ? '' : prefix, selected, game);
       if (detail) details.push(isRune ? { ...detail, runeArt: art[i] ?? [] } : detail);
     }
   }

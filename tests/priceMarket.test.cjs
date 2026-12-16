@@ -478,3 +478,37 @@ test('listing details show item property text, granted skills and modifier origi
     'Scourge · -7 to Strength','Crucible · +6 to Mana']) assert.ok(lines.includes(line),line);
   assert.ok(!lines.some(t=>/Bonded · Bonded|%0|\{0\}/.test(t)));
 });
+
+test('listing states stack across item, affix, and legacy Trade metadata without matching item names', () => {
+  const flags = (data, game = 'poe2') => listingRow({...hit(), item: {
+    name: 'Of Blood', baseType: 'Warmonger Bow', ...data
+  }}, new Set(), game).flags;
+  assert.deepEqual(flags({corrupted: true, fractured: true, desecrated: true, explicitMods: [
+    {description:'Always Poison on Hit with Attacks', mods:[{name:'of Blood',tier:'S1'}]},
+    {description:'+10 to Mana',flags:['fractured']}
+  ]}), ['Corrupted','Fractured','Bloodforged','Desecrated']);
+  assert.deepEqual(flags({explicitMods:[{flags:{desecrated:true}}, {flags:['fractured']}],
+    extended:{mods:{explicit:[{name:'of Blood'}]}}}), ['Fractured','Bloodforged','Desecrated']);
+  assert.deepEqual(flags({fracturedMods:['+10 to Mana'], desecratedMods:['+8 to Strength']}),
+    ['Fractured','Desecrated']);
+  assert.deepEqual(flags({fracturedMods:[], desecratedMods:[], explicitMods:[{mods:[{name:'of Bloodlust'}]}]}),[]);
+  assert.deepEqual(flags({bloodforged:true}), ['Bloodforged']);
+  assert.deepEqual(flags({corrupted:true, fractured:true, explicitMods:[{mods:[{name:'of Blood'}]}]},'poe1'),
+    ['Corrupted','Fractured']);
+});
+
+test('a mixed-tier fractured roll keeps both labels and only marks the affected line', () => {
+  const row = listingRow({...hit(), item: {
+    name: 'Dread Branch', baseType: 'Warmonger Bow', corrupted: true,
+    explicitMods: [
+      {description:'126% increased Physical Damage', mods:[{tier:'P7',flags:['fractured']},{tier:'P5'}]},
+      {description:'+25 to Accuracy Rating',mods:[{tier:'P5'}]},
+      {description:'Always Poison on Hit with Attacks',mods:[{tier:'S1',name:'of Blood'}]},
+      {description:'+9 to Strength',flags:{desecrated:true}}
+    ]
+  }}, new Set(), 'poe2');
+  const lines = row.details.filter(d => typeof d !== 'string');
+  assert.deepEqual(lines[0].tiers, ['P7','P5']);
+  assert.deepEqual(lines.map(line => line.states ?? []), [['Fractured'],[],['Bloodforged'],['Desecrated']]);
+  assert.equal(lines[2].source, 'explicit');
+});

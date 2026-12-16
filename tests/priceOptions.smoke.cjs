@@ -108,7 +108,7 @@ async function main() {
   const localFetch = session.defaultSession.fetch.bind(session.defaultSession);
   protocol.handle('local-image', request => {
     const path = new URL(request.url).pathname;
-    assert.match(path, /^\/augments\/[a-z0-9_-]+\.webp$/);
+    assert.match(path, /^\/(?:augments|(?:poe1\/)?currency)\/[a-z0-9_-]+\.webp$/);
     const url = resolveImage(path);
     assert.ok(url?.startsWith('file:'));
     return localFetch(url);
@@ -160,6 +160,14 @@ async function main() {
       if (post) return Response.json({id:'mock1', total: 6, result: ['a','b','c','d','e','f']},{headers});
       return Response.json({result: Array.from({length:6}, (_,i) => {
         const entry = sale(i,game);
+        if (i === 0 || i === 2) entry.item.explicitMods[0].flags = {fractured:true};
+        if (i === 2 || i === 4) entry.item.corrupted = true;
+        if (game === 'poe2') {
+          if (i === 1 || i === 2) entry.item.explicitMods[4] = {
+            description: 'Always Poison on Hit with Attacks', mods: [{tier:'S1', name:'of Blood'}]
+          };
+          if (i === 3 || i === 5) entry.item.explicitMods[1].flags = ['desecrated'];
+        }
         if (mode === 'taming') entry.item = {
           name:'The Taming', baseType:'Prismatic Ring', rarity:'Unique', ilvl:78,
           implicitMods:['+8% to all Elemental Resistances'], explicitMods:['+17% to all Elemental Resistances']
@@ -456,8 +464,14 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.match(await js("document.querySelector('.offer').textContent"),/70 Exalted/);
   assert.deepEqual(reads,[{g:'poe2',league:'Standard',online:'snapshot'}]);
   assert.match(await js("document.querySelector('.offer .equivalents').textContent"),/175 C.*2\.188 Div/);
+  await see("document.querySelectorAll('.listing-states img').length===8 && Array.from(document.querySelectorAll('.listing-states img')).every(img=>img.naturalWidth>0)");
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('.offer.corrupted.fractured .listing-states img'),img=>img.alt)"),
+    ['Corrupted','Fractured','Bloodforged (CoW)']);
   await shot('price-offers');
   await hover();
+  await see("document.querySelector('#tooltip .details .listing-state.bloodforged:last-child img')?.naturalWidth>0");
+  assert.ok(await js("document.querySelector('#tooltip .details .listing-state.bloodforged').previousSibling.textContent.trim().length > 0"));
+  assert.match(await js("document.querySelector('#tooltip .details .bloodforged img').src"), /bloodvial_of_komaki/);
   const bowGroups = ['P2','P4',1,'S1','S1','S1'];
   await checkGroups('#tooltip .details', bowGroups);
   await checkArt('#tooltip .details', ['2× Greater Iron Rune']);
@@ -474,6 +488,10 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('.offer summary');
   await see("document.querySelector('#tooltip').hidden && document.querySelector('.offer').open");
   await checkGroups('.offer[open] .details', bowGroups);
+  assert.ok(await js("document.querySelector('.offer[open] .details .bloodforged img').naturalWidth"));
+  assert.ok(await js("document.querySelector('.offer.fractured .details .listing-state.fractured:last-child img').src.endsWith('/fracturing_orb.webp')"));
+  assert.doesNotMatch(await js("document.querySelector('.offer.fractured .details').textContent"), /Fractured/);
+  assert.ok(await js("document.querySelector('.offer.desecrated .details .desecrated img').src.endsWith('/preserved_jawbone.webp')"));
   await checkArt('.offer[open] .details', ['2× Greater Iron Rune']);
   await change('#compare','divine');
   await change('#compare','chaos');
@@ -560,6 +578,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await offered();
   assert.equal(calls.length,10);
   assert.match(calls[8].url,/\/api\/trade\/search\/Standard$/);
+  await see("Array.from(document.querySelectorAll('.listing-states img')).filter(img=>img.naturalWidth && img.src.includes('/poe1/currency/')).length===4");
   await shot('price-armour',1280,720);
   await hover();
   await checkGroups('#tooltip .details', ['P1','P3',1,'S2','S3','S1']);
@@ -689,7 +708,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('#search');
   await until(() => calls.length === start+4, 'complete two searches for three currencies', 12000);
   await see("document.querySelectorAll('.offer').length===3");
-  await see("document.querySelector('.offer.corrupted small')?.textContent.includes('Corrupted')");
+  await see("document.querySelector('.offer.corrupted .listing-state img')?.alt==='Corrupted'");
   const posts = calls.slice(start).filter(c=>c.body);
   assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['exalted_divine','chaos']);
   assert.ok(posts.every(c=>!c.body.query.filters.misc_filters?.filters.corrupted));

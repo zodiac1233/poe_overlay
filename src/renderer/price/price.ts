@@ -371,7 +371,7 @@ async function paste(text?: string) {
 
 function results() {
   if (!result || !context.item || !current) return;
-  showResponse(result, context.item, context.compare, () => conditions(context.item!, current!, changeFilter));
+  showResponse(result, context.item, context.game, context.compare, () => conditions(context.item!, current!, changeFilter));
   if (result.rows.length && !result.rates && pricingPage !== result) {
     const page = result;
     pricingPage = page;
