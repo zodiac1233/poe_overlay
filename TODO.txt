@@ -1,0 +1,4 @@
+Next build
+
+[ ] Remove the Regal Orb (Reg) toggle from Price Check and stop running a
+    separate Regal search, including for saved currency selections.
