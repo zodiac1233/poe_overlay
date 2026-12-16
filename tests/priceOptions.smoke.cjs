@@ -149,9 +149,15 @@ async function main() {
       }
       if (mode === 'blocked') return new Response('', {status: 429, headers: {'Retry-After':'2'}});
       if (mode === 'slow') return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(Error())));
-      if (opts.method === 'POST') return Response.json({id:'mock1', total: 6, result: ['a','b','c','d','e','f']});
-      const headers = mode === 'paced' ? {'X-Rate-Limit-Rules':'ip,account', 'X-Rate-Limit-Account':'2:3:7',
-        'X-Rate-Limit-Account-State':'2:3:0'} : {};
+      const post = opts.method === 'POST';
+      const headers = mode === 'paced' ? {
+        'X-Rate-Limit-Rules':'ip,account',
+        'X-Rate-Limit-IP':post ? '8:10:15,30:60:90' : '12:10:15',
+        'X-Rate-Limit-IP-State':post ? '9:60:0,6:10:0' : '4:10:0',
+        'X-Rate-Limit-Account':post ? '6:10:30' : '2:3:7',
+        'X-Rate-Limit-Account-State':post ? '3:10:0' : '2:3:0'
+      } : {};
+      if (post) return Response.json({id:'mock1', total: 6, result: ['a','b','c','d','e','f']},{headers});
       return Response.json({result: Array.from({length:6}, (_,i) => {
         const entry = sale(i,game);
         if (mode === 'taming') entry.item = {
@@ -220,6 +226,10 @@ async function main() {
     pw.close();
     await until(() => !pw.open && BrowserWindow.getAllWindows().length === 0,'destroy');
   }
+  const limitHover = (enter = true) => js(`(() => {
+    document.querySelector('#searchControl').dispatchEvent(new MouseEvent('${enter ? 'mouseenter' : 'mouseleave'}'));
+    return !document.querySelector('#tradeLimits').hidden;
+  })()`);
   const n = async () => js("document.querySelectorAll('.offer').length");
   const offered = () => until(async () => await n() === 6,'six offers');
   const hover = async () => {
@@ -332,6 +342,10 @@ Adds 16 to 23 Fire Damage (fractured)
   const marker = () => js("document.getElementById('item-marker').getBoundingClientRect().toJSON()");
   const initialMarker = await marker();
   assert.ok(initialMarker.width > 0);
+  assert.equal(await limitHover(),false, 'idle search waits before showing the tooltip');
+  await see("!document.querySelector('#tradeLimits').hidden");
+  assert.equal(await js("document.querySelector('#tradeLimits table').hidden"),true);
+  assert.equal(await limitHover(false),false);
   await shot('price-basic');
   assert.equal(await number(),302);
   await click('#preferences');
@@ -382,6 +396,19 @@ Adds 16 to 23 Fire Damage (fractured)
   await offered();
   assert.equal(calls.length,2);
   assert.equal(calls[0].body.query.filters.equipment_filters.filters.pdps.min,427);
+  assert.equal(await limitHover(),true,'cooldown opens immediately');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#tradeLimits tbody td:last-child'),td=>td.textContent)"),['2','21','3','8','0']);
+  assert.match(await js("document.querySelector('#limitStatus').textContent"),/Cooldown/);
+  if (process.env.PRICE_CAPTURE) {
+    await wait(100);
+    const rect = await js(`(() => {
+      const tip = document.querySelector('#tradeLimits').getBoundingClientRect();
+      const panel = document.querySelector('#panel').getBoundingClientRect();
+      return {x:Math.floor(panel.left), y:Math.floor(tip.top-16), width:Math.ceil(panel.width),height:Math.ceil(panel.bottom-tip.top+16)};
+    })()`);
+    fs.writeFileSync(join(process.env.PRICE_CAPTURE,'price-limits.png'),(await win().capturePage(rect)).toPNG());
+  }
+  assert.equal(await limitHover(false),false);
   await see("document.querySelector('.equivalents')?.textContent.includes('96 Ex')");
   assert.equal(reads.length,1);
   await change('#compare','chaos');
@@ -422,6 +449,9 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('[data-currency=divine]');
   await click('[data-currency=divine]');
   await click('[data-currency=chaos]');
+  assert.equal(await limitHover(),true,'pending auto-search opens immediately');
+  assert.match(await js("document.querySelector('#limitStatus').textContent"),/Queued/);
+  await limitHover(false);
   await click('#preferences');
   // The previous Save can dispatch its close event after this dialog reopens.
   // The current edit must remain paused until the actual dismissal.
@@ -448,6 +478,15 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('[data-currency=""]');
   await click('[data-currency=divine]');
   await until(() => calls.length===6,'slow search');
+  const searchPoint = await js(`(() => {
+    const b = document.querySelector('#search').getBoundingClientRect();
+    return { x: Math.round(b.x+b.width/2), y: Math.round(b.y+b.height/2) };
+  })()`);
+  win().webContents.sendInputEvent({ type:'mouseMove', ...searchPoint });
+  await see("!document.querySelector('#tradeLimits').hidden");
+  assert.match(await js("document.querySelector('#limitStatus').textContent"),/Searching/);
+  win().webContents.sendInputEvent({ type:'mouseMove', x: 1, y: 1 });
+  await see("document.querySelector('#tradeLimits').hidden");
   mode = 'ok';
   await click('[data-currency=""]');
   await click('[data-currency=exalted]');

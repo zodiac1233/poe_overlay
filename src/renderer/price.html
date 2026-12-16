@@ -123,10 +123,20 @@
           Open on Trade
           <svg viewBox="0 0 24 24"><path d="M10 5H4v15h15v-6M13 4h7v7m0-7L10 14"/></svg>
         </button>
-        <button id="search" class="primary">
-          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-          <span id="searchText">Search</span><kbd>Enter</kbd>
-        </button>
+        <div id="searchControl">
+          <button id="search" class="primary">
+            <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <span id="searchText">Search</span><kbd>Enter</kbd>
+          </button>
+          <div id="tradeLimits" role="tooltip" hidden>
+            <div class="limits-head"><strong>Trade rate limits</strong><span id="limitStatus"></span></div>
+            <table>
+              <thead><tr><th>Request</th><th>Rule</th><th>Window</th><th>Used / limit</th><th>Left</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p>No limits reported yet. Usage appears when Trade returns it.</p>
+          </div>
+        </div>
       </footer>
     </div>
   </main>

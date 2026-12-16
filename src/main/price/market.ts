@@ -1,4 +1,4 @@
-import type { ModSource, PriceListing, PriceResponse } from '../../shared/price.js';
+import type { ModSource, PriceListing, PriceResponse, TradeLimit, TradeLimits } from '../../shared/price.js';
 import { gameText, modText } from '../../shared/gameText.js';
 import { tradeUrls, type SearchRequest } from './query.js';
 import { weaponDamage } from './weapon.js';
@@ -193,6 +193,21 @@ export class PriceMarket {
   private readyAt = { search: 0, fetch: 0 };
   private paceAt = { search: 0, fetch: 0 };
   private active?: AbortController;
+  // Keep the last server observations separate from cached listing pages.
+  private observations = new Map<Endpoint, TradeLimits['windows'][number] & Pick<SearchRequest, 'game' | 'signedInMode'>>();
+  onLimitsChanged?: () => void;
+
+  tradeLimits(game: SearchRequest['game'], signedInMode: boolean): TradeLimits {
+    const windows: TradeLimits['windows'] = [];
+    for (const endpoint of ['search', 'fetch'] as const) {
+      const entry = this.observations.get(endpoint);
+      if (entry && entry.game === game && entry.signedInMode === signedInMode) {
+        windows.push({ endpoint, observedAt: entry.observedAt, rules: entry.rules });
+      }
+    }
+    return { windows, readyAt: this.nextSearchAt(), autoAt: this.nextSearchAt(true) };
+  }
+
   constructor(private transport: Transport, private now: () => number = Date.now) {}
 
   cancel() {
@@ -203,6 +218,8 @@ export class PriceMarket {
   clearSession() {
     this.cancel();
     this.cache.clear();
+    this.observations.clear();
+    this.onLimitsChanged?.();
   }
 
   nextSearchAt(automatic = false) {
@@ -221,7 +238,8 @@ export class PriceMarket {
     return id ? urls.results + encodeURIComponent(id) : urls.open;
   }
 
-  private updateLimits(endpoint: Endpoint, headers: Headers, status: number) {
+  private updateLimits(endpoint: Endpoint, headers: Headers, status: number, request: SearchRequest, signal: AbortSignal) {
+    const rules: TradeLimit[] = [];
     const now = this.now();
     const retry = headers.get('retry-after');
     if (retry || status === 429) {
@@ -241,6 +259,7 @@ export class PriceMarket {
         if (!state || !Number.isFinite(count) || !Number.isFinite(window) || count <= 0 || window <= 0) continue;
         const [used, , penalty] = state;
         if (!Number.isFinite(used) || used < 0) continue;
+        rules.push({ rule: rule.trim().toLowerCase(), seconds: window, used, limit: count });
         if (used >= count || penalty > 0) {
           const delay = penalty > 0 ? penalty : window;
           this.readyAt[endpoint] = Math.max(this.readyAt[endpoint], now + delay * 1000);
@@ -252,6 +271,12 @@ export class PriceMarket {
         }
       }
     }
+    // Late headers still constrain pacing, but cannot repopulate a cleared session.
+    if (rules.length && !signal.aborted) {
+      const { game, signedInMode } = request;
+      this.observations.set(endpoint, { endpoint, game, signedInMode, observedAt: now, rules });
+    }
+    this.onLimitsChanged?.();
   }
 
   private async send(endpoint: Endpoint, url: string, request: SearchRequest, signal: AbortSignal) {
@@ -266,7 +291,7 @@ export class PriceMarket {
       credentials: request.signedInMode ? 'include' : 'omit',
       ...(post && { body: JSON.stringify(request.body) })
     }, request.signedInMode);
-    this.updateLimits(endpoint, response.headers, response.status);
+    this.updateLimits(endpoint, response.headers, response.status, request, signal);
     signal.throwIfAborted();
     if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
       await response.body?.cancel().catch(() => {});

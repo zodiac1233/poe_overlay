@@ -115,7 +115,15 @@ export interface PriceViewport {
   target?: { x: number; y: number; edge: 'left' | 'right'; panelWidth: number };
 }
 
+export type TradeLimit = { rule: string; seconds: number; used: number; limit: number };
+export type TradeLimits = {
+  windows: Array<{ endpoint: 'search' | 'fetch'; observedAt: number; rules: TradeLimit[] }>;
+  readyAt: number;
+  autoAt: number;
+};
+
 export interface PriceContext extends PriceSettings {
+  tradeLimits: TradeLimits;
   game: OverlayVersion;
   loggedIn: boolean;
   viewport?: PriceViewport;
@@ -185,6 +193,7 @@ export type PricePreferences = Pick<PriceContext, 'league' | 'status' | 'signedI
 export interface PriceBridge {
   ready(): void;
   start(): Promise<PriceContext>;
+  onTradeLimits(callback: (limits: TradeLimits) => void): void;
   onViewport(callback: (view: PriceViewport) => void): void;
   paste(text?: string): Promise<Pick<PriceContext, 'item' | 'message'>>;
   project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;

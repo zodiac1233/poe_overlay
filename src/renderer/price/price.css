@@ -565,3 +565,42 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 .rule label small { display: block; color: var(--dim); text-transform: capitalize; }
 .rule:has(:checked) { color: var(--gold); }
 .rule select { width: 78px; }
+
+#searchControl { position: relative; flex: none; }
+#search:disabled { pointer-events: none; }
+#tradeLimits {
+  position: absolute; z-index: 5; right: 0; bottom: calc(100% + 8px); pointer-events: none;
+  width: min(378px, 100cqw - 30px); max-height: calc(100vh - 66px); overflow: hidden;
+  border: 1px solid #766144; border-radius: 7px; background: #16181d; box-shadow: 0 8px 28px #000b;
+  color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.limits-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  padding: 10px 13px; background: linear-gradient(110deg, #322a23, #202228); border-bottom: 1px solid #4a433b;
+}
+.limits-head strong { color: var(--gold); font-size: 14px; }
+#limitStatus { color: #98dfd2; font-weight: 600; }
+#limitStatus.waiting { color: var(--gold); }
+#tradeLimits p { margin: 12px; color: var(--dim); }
+#tradeLimits table { border-collapse: collapse; width: 100%; text-align: right; }
+#tradeLimits th, #tradeLimits td { padding: 7px 6px; white-space: nowrap; }
+#tradeLimits th { color: #b1b6c2; font-size: 10.5px; font-weight: 600; background: #21242b; }
+#tradeLimits th:first-child, #tradeLimits td[rowspan] { text-align: left; padding-left: 13px; }
+#tradeLimits th:last-child, #tradeLimits td:last-child { padding-right: 13px; }
+#tradeLimits td[rowspan] { font-weight: 600; vertical-align: top; }
+#tradeLimits small { display: block; margin-top: 1px; font-weight: 400; color: var(--dim); font-size: 10px; }
+#tradeLimits tr { --level: #91d6c8; }
+#tradeLimits tr[data-level=high] { --level: var(--gold); }
+#tradeLimits tr[data-level=full] { --level: #ff998d; }
+#tradeLimits td { border-top: 1px solid #282b32; }
+#tradeLimits .limit-group td { border-top-color: var(--edge); }
+#tradeLimits td:nth-last-child(4) { text-transform: capitalize; }
+#tradeLimits td:last-child { color: var(--level); font-weight: 650; }
+.limit-meter {
+  height: 3px; border-radius: 2px; margin: 3px 0 0 auto; width: 100%;
+  background: linear-gradient(to right, var(--level) var(--usage), #393d46 var(--usage));
+}
+#tradeLimits tbody:has(tr:nth-child(10)) td { padding-block: 4px; }
+@container (max-width: 375px) {
+  #tradeLimits th, #tradeLimits td { padding-inline: 3px; font-size: 10px; }
+}

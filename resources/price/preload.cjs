@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('priceCheck', {
   start: () => ipcRenderer.invoke('price-start'),
   ready: () => ipcRenderer.send('price-ready'),
+  onTradeLimits: callback => { ipcRenderer.on('price-limits', (_, limits) => callback(limits)); },
   onViewport: callback => { ipcRenderer.on('price-viewport', (_, view) => callback(view)); },
   paste: text => ipcRenderer.invoke('price-paste', text),
   project: (revision, edit) => ipcRenderer.invoke('price-project', revision, edit),

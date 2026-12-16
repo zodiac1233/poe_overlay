@@ -1,3 +1,4 @@
+import { searchLimits } from './limits';
 import { configurePick } from './pickers';
 import { baseItemPick, groupedCurrencies, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
   type PriceContext, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
@@ -39,6 +40,7 @@ let nextAuto = 0;
 let countdown: number | undefined;
 let scheduled: number | undefined;
 let due = 0;
+const limits = searchLimits(search, () => ({ busy, due, retryAt }));
 type Intent = 'item' | 'edit' | 'currency';
 let intent: Intent = 'edit';
 let paused: Intent | undefined;
@@ -80,6 +82,7 @@ function updateButtons() {
       context.loggedIn ? (signed.checked ? '' : 'Guest search · Change in Settings') :
       signed.checked ? 'Sign in to use your XileHUD login.' : 'Guest search · Sign in for more complex filters.';
   }
+  limits.update();
   window.clearTimeout(countdown);
   if (wait || due > now) countdown = window.setTimeout(updateButtons, due && due - now < 2500 ? 100 : 500);
 }
@@ -426,6 +429,7 @@ async function run(inBrowser = false, reason?: Intent) {
           response = await api.search(request, i ? 'followup' : reason === 'item' || reason === 'edit');
           if (order !== generation) return;
           retryAt = response.retryAt ?? 0;
+          limits.update();
           nextAuto = response.readyAt ?? retryAt;
           if (!response.deferred || !retryAt) break;
           if (!i && reason) {
@@ -476,6 +480,8 @@ async function run(inBrowser = false, reason?: Intent) {
 
 async function start() {
   context = await api.start();
+  limits.render(context.tradeLimits);
+  api.onTradeLimits(limits.render);
   for (const name of context.leagues) league.add(new Option(name, name));
   get('game').textContent = context.game === 'poe2' ? 'PoE 2' : 'PoE 1';
   league.value = context.league;
@@ -506,6 +512,7 @@ async function start() {
     if (due) paused = intent;
     unschedule();
     hideTooltip();
+    limits.hide();
     updateButtons();
   });
   // Native close events are queued. A previous dismissal may arrive after
@@ -514,6 +521,7 @@ async function start() {
     if (due) paused = intent;
     unschedule();
     hideTooltip();
+    limits.hide();
     updateButtons();
   });
   document.addEventListener('close', () => {

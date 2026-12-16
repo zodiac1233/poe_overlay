@@ -145,6 +145,7 @@ export class PriceWindow {
       clearTimeout(settle);
       screen.removeListener('display-metrics-changed', refreshViewport);
       screen.removeListener('display-removed', refreshViewport);
+      market.onLimitsChanged = undefined;
       market.cancel();
       plan = undefined;
       copy = '';
@@ -167,6 +168,10 @@ export class PriceWindow {
     win.setMenu(null);
 
     let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
+    const tradeLimits = () => market.tradeLimits(game, prefs.signedInMode);
+    market.onLimitsChanged = () => {
+      if (!disposed && !win.isDestroyed()) win.webContents.send('price-limits', tradeLimits());
+    };
     const save = (input: PricePreferences) => {
       if (disposed) return;
       const next = preferences(game, league, input);
@@ -205,7 +210,7 @@ export class PriceWindow {
       marker = result.item ? options.cursor : undefined;
       const viewport = disposed ? undefined : fitPriceWindow(win, area, marker);
       lastLayout = JSON.stringify(viewport);
-      return { ...prefs, ...result, loggedIn, viewport, game, leagues: leagueChoices(game),
+      return { ...prefs, ...result, loggedIn, viewport, game, tradeLimits: tradeLimits(), leagues: leagueChoices(game),
         defaultChoices: game === 'poe2' ? defaultRuneChoices() : undefined };
     });
     ipc.once('price-ready', () => {

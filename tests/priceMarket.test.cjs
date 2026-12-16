@@ -391,11 +391,23 @@ test('auto pace matches windows by duration and respects the tightest account, I
   const result = await market.search(request(),true);
   assert.equal(result.readyAt,119_000);
   assert.equal(market.nextSearchAt(),100_500);
+  const snapshot = market.tradeLimits('poe2', false);
+  assert.deepEqual(snapshot, { readyAt:100_500, autoAt:119_000, windows:[
+    {endpoint:'search', observedAt:99_000, rules:[
+      {rule:'ip', seconds:10, used:2, limit:8},
+      {rule:'ip', seconds:60, used:4, limit:12},
+      {rule:'account', seconds:30, used:7, limit:8}
+    ]},
+    {endpoint:'fetch', observedAt:99_000, rules:[{rule:'client', seconds:60, used:13, limit:15}]}
+  ]});
+  assert.deepEqual(market.tradeLimits('poe2', true).windows, []);
+  assert.deepEqual(market.tradeLimits('poe1', false).windows, []);
   assert.equal((await market.search(request(),true)).cached,true);
   now+=19_999;
   const pending=await market.search(request({league:'Hardcore'}),true);
   assert.equal(pending.deferred,true);
   assert.equal(pending.retryAt,119_000);
+  assert.deepEqual(market.tradeLimits('poe2', false), snapshot);
   assert.deepEqual(calls,['POST','GET']);
   now++;
   assert.equal((await market.search(request({league:'Hardcore'}),true)).rows.length,1);
@@ -416,8 +428,10 @@ test('active restrictions on a fetch response govern the next search even after 
     }});
   },()=>now);
   assert.equal((await market.search(request(),true)).readyAt,102_000);
+  assert.equal(market.tradeLimits('poe2',false).windows[0].endpoint,'fetch');
   now+=62_000;
   market.clearSession();
+  assert.deepEqual(market.tradeLimits('poe2',false).windows,[]);
   for (const automatic of [false,true]) {
     const result=await market.search(request({game:'poe1',signedInMode:true}),automatic);
     assert.equal(result.deferred,true);
