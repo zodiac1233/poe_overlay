@@ -2,6 +2,11 @@ name: Build XileHUD Release
 
 on:
   workflow_dispatch:
+    inputs:
+      notes_only:
+        description: Update draft notes only (replace the description without rebuilding)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'zodiac1233/poe_overlay' && github.ref == 'refs/heads/main'
+    if: inputs.notes_only == false && github.repository == 'zodiac1233/poe_overlay' && github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 40
     outputs:
@@ -57,26 +62,63 @@ jobs:
 
   draft:
     needs: build
+    # A notes-only run intentionally skips the Windows job.
+    if: >-
+      !cancelled() && github.repository == 'zodiac1233/poe_overlay' && github.ref == 'refs/heads/main' &&
+      (needs.build.result == 'success' || inputs.notes_only)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: release-notes
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.notes_only == false
         with:
           name: windows-x64
           path: assets
-      - name: Create a draft for manual review
-        working-directory: assets
+      - name: Prepare release notes and draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
+          BUILT_VERSION: ${{ needs.build.outputs.version }}
+          NOTES_ONLY: ${{ inputs.notes_only }}
         run: |
           set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           tag="v$VERSION"
+          notes="release-notes/$VERSION.md"
+          if [[ "$NOTES_ONLY" == true ]]; then
+            if ! grep -q '[^[:space:]]' "$notes"; then
+              echo "::error::Missing or empty $notes"
+              exit 1
+            fi
+            # Only update the body of the unique matching draft. Keep its
+            # original commit, assets, title and publication state intact.
+            id=$(gh api --paginate "repos/$GH_REPO/releases" \
+              --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")
+            if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+              echo "::error::Expected one unpublished draft for $tag."
+              exit 1
+            fi
+            gh api --method PATCH "repos/$GH_REPO/releases/$id" -F "body=@$notes" --silent
+            echo "Updated the [$tag draft notes]($GITHUB_SERVER_URL/$GH_REPO/releases)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          [[ "$VERSION" == "$BUILT_VERSION" ]] || exit 1
+          if grep -qs '[^[:space:]]' "$notes"; then
+            notes_args=(--notes-file "../$notes")
+          else
+            echo "::warning::Missing or empty $notes. Review generated notes before publishing."
+            notes_args=(--generate-notes)
+          fi
+          cd assets
           installer="XileHUD-Setup-$VERSION.exe"
           sha256sum "$installer" "$installer.blockmap" latest.yml > SHA256SUMS.txt
 
@@ -89,6 +131,6 @@ jobs:
           fi
 
           gh release create "$tag" --draft --target "$GITHUB_SHA" \
-            --title "XileHUD $VERSION" --generate-notes \
+            --title "XileHUD $VERSION" "${notes_args[@]}" \
             "$installer" "$installer.blockmap" latest.yml SHA256SUMS.txt
           echo "Review the [draft release]($GITHUB_SERVER_URL/$GH_REPO/releases) before publishing." >> "$GITHUB_STEP_SUMMARY"

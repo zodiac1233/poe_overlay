@@ -275,10 +275,14 @@ Leveling-Overlay:
 
 [Build XileHUD Release](https://github.com/zodiac1233/poe_overlay/actions/workflows/release.yml) runs only when a maintainer starts it on `main`. Ordinary pushes do not build or publish a release.
 
-1. Check that `package.json` and `package-lock.json` have the intended version. For a new version, run `npm version 0.7.8 --no-git-tag-version` with the desired number and commit both files before starting the workflow.
+1. Check that `package.json` and `package-lock.json` have the intended version. For a new version, run `npm version 0.7.8 --no-git-tag-version` with the desired number and commit both files before starting the workflow. Write the player-facing changes in a matching file such as [release-notes/0.7.8.md](release-notes/0.7.8.md). Without a matching file the workflow falls back to GitHub's generated notes.
 2. In **Actions**, select **Build XileHUD Release**, then **Run workflow** on `main`. The Windows runner installs locked dependencies, checks types, builds the app, runs the offline tests and packages an unsigned x64 installer.
 3. Open [Releases](https://github.com/zodiac1233/poe_overlay/releases) and review the draft. Check its notes and test the installer before publishing. Keep the installer, its `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` together. The updater uses the metadata and installer from the same build.
 4. When ready, choose **Publish release**. A draft stays unpublished until you do this.
+
+To replace the description of an existing draft, commit the edited notes on `main` and check **Update draft notes only** when starting the workflow. This uses the current package version and leaves the installer, title and target commit alone. It overwrites any edits to the draft text on GitHub. Published releases cannot be selected.
+
+The updater checks published releases. A draft or prerelease will not appear as an update. Publish a stable release and mark it as the latest, then use **Check Now** on an older installation.
 
 The draft uses the exact commit selected for the run and a tag such as `v0.7.8`. An existing tag or draft with that version stops the upload. Review any existing draft before retrying. Only the draft job has repository write permission, granted by GitHub for the run. No personal GitHub credentials are needed.
 

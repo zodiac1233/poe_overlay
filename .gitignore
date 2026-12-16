@@ -56,6 +56,7 @@ bundled-images-old/
 # Documents that are local reference only
 *.md
 !README.md
+!/release-notes/*.md
 
 data/poe1/PoE1Modifiers/_categories.json
 data/poe2/Leveling/leveling-data-v2.backup2.json

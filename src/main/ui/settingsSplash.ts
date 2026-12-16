@@ -1309,7 +1309,7 @@ function buildSettingsSplashHtml(
           <span class="setting-label-text">Current Version</span>
           <span class="setting-label-desc">v${appVersion}</span>
         </div>
-        <span class="setting-label-text" id="latestVersionDisplay" style="color: var(--text-secondary); font-size: 12px;">Latest: -</span>
+        <span class="setting-label-text" id="latestVersionDisplay" style="color: var(--text-secondary); font-size: 12px;">Latest public release</span>
       </div>
       <div class="setting-item">
         <div class="setting-label">
@@ -1785,8 +1785,8 @@ function buildSettingsSplashHtml(
         if (latestVersionDisplay && !result.version) {
           latestVersionDisplay.textContent = '';
         } else if (latestVersionDisplay) {
-          latestVersionDisplay.textContent = 'Latest: v' + String(result.version).replace(/^v/i, '');
-          latestVersionDisplay.style.color = result.available ? 'var(--accent-orange)' : 'var(--accent-green)';
+          latestVersionDisplay.textContent = 'Latest public release · v' + String(result.version).replace(/^v/i, '');
+          latestVersionDisplay.style.color = result.ahead ? 'var(--text-secondary)' : result.available ? 'var(--accent-orange)' : 'var(--accent-green)';
         }
         
         // Show/hide buttons based on update state
@@ -1811,7 +1811,7 @@ function buildSettingsSplashHtml(
         
         if (result.error) {
           updateStatus.classList.add('error');
-        } else if (result.available) {
+        } else if (result.available || result.ahead) {
           updateStatus.classList.add('info');
         } else {
           updateStatus.classList.add('success');

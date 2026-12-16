@@ -75,3 +75,23 @@ test('Settings uses one check, reports downloads accurately, and falls back to t
   }
   assert.equal(api.mock.callCount(), 2);
 });
+
+test('a build ahead of GitHub is distinguished from matching the public release', async t => {
+  const api = t.mock.method(global, 'fetch', async () => Response.json({ tag_name: 'v0.6.19' }));
+  const updater = { checkForUpdates: async () => ({ isUpdateAvailable: false, updateInfo: { version: '0.6.19' } }) };
+  for (const source of [updater, null]) {
+    const preview = await checkSettingsUpdate('0.7.7', source);
+    assert.equal(preview.available, false);
+    assert.equal(preview.ahead, true);
+    assert.equal(preview.version, '0.6.19');
+    assert.match(preview.message, /newer than the latest public release/);
+    const stable = await checkSettingsUpdate('0.6.19+local', source);
+    assert.equal(stable.available, false);
+    assert.ok(!stable.ahead);
+    assert.match(stable.message, /up to date/);
+  }
+  const held = await checkSettingsUpdate('0.6.18', updater);
+  assert.equal(held.available, false);
+  assert.match(held.message, /not yet available/);
+  assert.equal(api.mock.callCount(), 2);
+});

@@ -12,6 +12,7 @@ export interface OverlayUpdateCheckResult {
   message: string;
   url?: string;
   error?: boolean;
+  ahead?: boolean;
 }
 
 export function normalizeVersionString(version?: string | null): string | null {
@@ -22,6 +23,20 @@ function versionParts(version: string): number[] {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/.exec(version);
   if (!match) throw new Error('Invalid release version');
   return match.slice(1).map(Number);
+}
+
+function comparePublished(currentVersion: string, version: string): OverlayUpdateCheckResult {
+  const remote = versionParts(version);
+  const local = versionParts(normalizeVersionString(currentVersion) ?? '');
+  const diff = remote.findIndex((part, i) => part !== local[i]);
+  if (diff === -1) return { available: false, version, message: 'XileHUD is up to date.' };
+  if (remote[diff] < local[diff]) {
+    return {
+      available: false, ahead: true, version,
+      message: 'Your installed version is newer than the latest public release. Drafts and prereleases are excluded.'
+    };
+  }
+  return { available: true, version, message: `Version v${version} is available on GitHub.` };
 }
 
 export async function checkOverlayUpdateStatus(currentVersion: string): Promise<OverlayUpdateCheckResult> {
@@ -37,16 +52,8 @@ export async function checkOverlayUpdateStatus(currentVersion: string): Promise<
 
     const data = await response.json() as { tag_name?: string };
     const version = normalizeVersionString(data.tag_name);
-    const current = normalizeVersionString(currentVersion);
-    if (!version || !current) throw new Error('Missing version');
-    const remote = versionParts(version);
-    const local = versionParts(current);
-    const diff = remote.findIndex((part, i) => part !== local[i]);
-    const available = diff !== -1 && remote[diff] > local[diff];
-    return {
-      available, version, url: RELEASES_URL,
-      message: available ? `Version v${version} is available on GitHub.` : 'XileHUD is up to date.'
-    };
+    if (!version) throw new Error('Missing version');
+    return { ...comparePublished(currentVersion, version), url: RELEASES_URL };
   } catch {
     return {
       available: false, version: null, url: RELEASES_URL, error: true,
@@ -69,7 +76,10 @@ export async function checkSettingsUpdate(
         const progress = result.downloadPromise ? ' Downloading...' : '';
         return { available: true, version, message: `Version v${version} is available.${progress}` };
       }
-      return { available: false, version, message: 'XileHUD is up to date.' };
+      const comparison = comparePublished(currentVersion, version);
+      // The updater can decline a newer version during staged rollouts.
+      if (!comparison.available) return comparison;
+      return { available: false, version, message: 'This release is not yet available for automatic updates.' };
     }
   } catch {
     // A manual installer can be available even if latest.yml is missing.
