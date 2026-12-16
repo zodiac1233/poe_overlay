@@ -269,6 +269,7 @@ async function main() {
   assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=p-edps] .tier'),t=>[t.textContent,t.dataset.element,t.title.split(' · ')[0]])"),
     [['P8','fire','Adds 16 to 23 Fire Damage'],['P5','cold','Adds 40 to 50 Cold Damage'],['P4','lightning','Adds 1 to 80 Lightning Damage']]);
   assert.equal(await js("new Set(Array.from(document.querySelectorAll('[data-key=p-edps] .tier'),t=>getComputedStyle(t).color)).size"),3);
+  assert.equal(await js("document.querySelectorAll('.modifier .tier[data-element]').length"),0, 'individual damage rolls keep their tier colors');
   await shot('price-elements',1536,960);
   await click('#baseItem');
   assert.ok(await js("document.querySelector('.modifier.secondary.on [data-source=fractured]').offsetHeight"));
@@ -540,6 +541,8 @@ Adds 16 to 23 Fire Damage (fractured)
   await show('poe1',cuirass);
   assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=total-res] .tier'), t=>[t.textContent,t.dataset.element])"),
     [['S2','fire'],['S3','cold'],['S1','lightning']]);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('.modifier .tier'), t=>[t.textContent,t.hasAttribute('data-element')])"),
+    [['P2',false],['S2',false],['S3',false],['S1',false]], 'individual resistance rolls keep their tier colors');
   await fillLevel('.mod-label');
   assert.deepEqual(await levels(), ['85', '']);
   await click('#levelFilter input[type=checkbox]');
@@ -739,6 +742,8 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('#search');
   await offered();
   assert.deepEqual(calls.at(-2).body.query.stats[0].filters.map(f=>f.id.split('.')[0]), ['implicit','explicit']);
+  // Wait for the final listing order before measuring the tooltip's divider.
+  await see("document.querySelector('.trade-note') && !document.querySelector('.trade-note').textContent.includes('Checking exchange rates')");
   await hover();
   const ringStats = await table('#tooltip');
   assert.match(ringStats[0], /^IMP · /);

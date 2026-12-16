@@ -27,14 +27,13 @@ function annotate(filter: PriceFilter, text: HTMLElement) {
       const code = part.side === 'Prefix' ? 'P' : part.side === 'Suffix' ? 'S' : 'T';
       const badge = element('span', (part.inferred ? '~' : '') + code + (part.tier ?? ''), 'tier');
       if (part.tier) badge.dataset.tier = String(part.tier);
-      // Keep tier numbers readable for mixed damage. Only colour an
-      // unambiguous element, and never interpret "fire a projectile" as Fire.
-      const label = 'label' in part ? String(part.label) : filter.label;
-      const elements = new Set(label.toLowerCase().match(/\b(?:fire|cold|lightning)\b/g));
-      if (elements.size === 1 && /\b(?:fire|cold|lightning) (?:damage|resistances?)\b/i.test(label)) {
-        badge.dataset.element = [...elements][0];
-      }
-      if (filter.propertyTiers) {
+      if (filter.propertyTiers && 'label' in part) {
+        // Only combined stats need colour to identify the roll's element.
+        const label = String(part.label);
+        const elements = new Set(label.toLowerCase().match(/\b(?:fire|cold|lightning)\b/g));
+        if (elements.size === 1 && /\b(?:fire|cold|lightning) (?:damage|resistances?)\b/i.test(label)) {
+          badge.dataset.element = [...elements][0];
+        }
         badge.title = [label, part.affix, part.inferred ? 'Inferred tier' : ''].filter(Boolean).join(' · ');
         hints.push(badge.title);
       }
