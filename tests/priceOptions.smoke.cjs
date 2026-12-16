@@ -154,6 +154,10 @@ async function main() {
         'X-Rate-Limit-Account-State':'2:3:0'} : {};
       return Response.json({result: Array.from({length:6}, (_,i) => {
         const entry = sale(i,game);
+        if (mode === 'taming') entry.item = {
+          name:'The Taming', baseType:'Prismatic Ring', rarity:'Unique', ilvl:78,
+          implicitMods:['+8% to all Elemental Resistances'], explicitMods:['+17% to all Elemental Resistances']
+        };
         if (mode === 'boots') entry.item = {
           name:'Wake of Destruction', baseType:'Secured Leggings', rarity:'Unique', ilvl:79,
           properties:[prop('Armour',69),prop('Energy Shield',25)],
@@ -303,10 +307,18 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await visible('ilvl'), true);
   assert.equal(await visible('rune_sockets'), false);
   assert.equal(await js("document.querySelector('#rows [data-key=p-ilvl]')"), null);
-  assert.deepEqual(await js("Array.from(document.querySelectorAll('#levelFilter input[type=number]'), e=>e.value)"),['','']);
+  const levels = () => js("Array.from(document.querySelectorAll('#levelFilter input[type=number]'), e=>e.value)");
+  const fillLevel = selector => js("document.querySelector('#levelFilter " + selector + "').dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true }))");
+  assert.deepEqual(await levels(), ['', '']);
+  assert.equal(await fillLevel('input[type=number]'), false);
+  assert.deepEqual(await levels(), ['83', '']);
+  assert.equal(await js("document.querySelector('#levelFilter input').checked"), true);
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Item level.*83/);
   assert.equal(await js("document.querySelector('#state').checked"),true);
   await js("document.querySelectorAll('#levelFilter input[type=number]').forEach((el,i)=>{ el.value=i?'85':'76';el.dispatchEvent(new Event('input')) })");
   assert.match(await js("document.querySelector('.conditions').textContent"), /Item level.*76.*85/);
+  await fillLevel('input:last-child');
+  assert.deepEqual(await levels(), ['76', '83']);
   await js("document.querySelectorAll('#levelFilter input[type=number]').forEach(el=>{el.value='';el.dispatchEvent(new Event('input'))})");
   assert.equal(await js("document.querySelector('#levelFilter input').checked"),false);
   await click('[data-key=p-ilvl] input');
@@ -450,6 +462,9 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(calls.length,8);
 
   await show('poe1',cuirass);
+  await fillLevel('.mod-label');
+  assert.deepEqual(await levels(), ['85', '']);
+  await click('#levelFilter input[type=checkbox]');
   assert.equal(await twoLines(), false, 'layout is stored per game');
   assert.equal(await visible('quality'), false);
   assert.equal(await js("document.getElementById('runes').hidden"),true);
@@ -630,6 +645,30 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(calls.length,beforeJewel+3);
   await close();
   assert.deepEqual(settings.get('priceCheck').poe2.currencies,['exalted','chaos']);
+  settings.set('priceCheck', {poe2:{currencies:[]}});
+  mode = 'taming';
+  await show('poe2', ['Item Class: Rings','Rarity: Unique','The Taming','Prismatic Ring','--------',
+    'Requires: Level 42','--------','Item Level: 80','--------',
+    '{ Implicit Modifier — Elemental, Fire, Cold, Lightning, Resistance }','+10(7-10)% to all Elemental Resistances',
+    '--------','{ Unique Modifier — Elemental, Fire, Cold, Lightning, Resistance }',
+    '+19(10-20)% to all Elemental Resistances'].join('\n'));
+  await checkGroups('#rows', [1]);
+  assert.equal(await js("document.querySelector('#rows .source.implicit').textContent"), 'IMP');
+  assert.match(await js("document.querySelector('#rows .affix-divider + .row').textContent"), /19% to all/);
+  await js("document.querySelectorAll('#rows .text[data-source]').forEach(e=>e.closest('.row').querySelector('input').click())");
+  assert.equal(await js("document.querySelectorAll('.conditions .source.implicit').length"), 1);
+  await click('#search');
+  await offered();
+  assert.deepEqual(calls.at(-2).body.query.stats[0].filters.map(f=>f.id.split('.')[0]), ['implicit','explicit']);
+  await hover();
+  const ringStats = await table('#tooltip');
+  assert.match(ringStats[0], /^IMP · /);
+  assert.deepEqual([ringStats[1],ringStats[2],ringStats[4],ringStats[5]], ['10%','8%','19%','17%']);
+  await checkGroups('#tooltip .details', [1]);
+  await click('.offer summary');
+  await checkGroups('.offer[open] .details', [1]);
+  assert.deepEqual(await table('.offer[open]'),ringStats);
+  await close();
   assert.equal(traffic,0);
   assert.deepEqual(errors,[]);
   console.log('PASS projection, defaults, search on open, coalesced edits, cooldowns, cancellation, sorting and hover in both games');

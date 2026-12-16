@@ -11,10 +11,17 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return el;
 }
 
+export function implicitBadge() {
+  const badge = element('span', 'IMP', 'source implicit');
+  badge.title = 'Implicit modifier';
+  return badge;
+}
+
 function annotate(filter: PriceFilter, text: HTMLElement) {
   const { source, unavailable, bounds } = filter;
   const details = element('div', '', 'mod-detail');
   const hints: string[] = [filter.label];
+  if (source === 'implicit') details.append(implicitBadge());
   for (const part of filter.contributors ?? [filter]) {
     if (part.tier || part.side) {
       const code = part.side === 'Prefix' ? 'P' : part.side === 'Suffix' ? 'S' : 'T';
@@ -91,7 +98,7 @@ export class FilterRow {
       input.setAttribute('aria-label', maxLevel ? label : label + (field === 'min' ? ' minimum' : ' maximum'));
       input.title = 'Scroll or use arrow keys to adjust. Shift moves ten steps. Right-click clears.';
       if (itemLevel) {
-        input.title = (field === 'min' ? 'Minimum' : 'Maximum') + ' item level · Copied iLvl ' + value;
+        input.title = (field === 'min' ? 'Minimum' : 'Maximum') + ' item level · Right-click to use copied iLvl ' + value;
         if (filter.itemLevelRange) input.placeholder = field === 'min' ? 'Min' : 'Max';
       }
       input.onfocus = () => input.select();
@@ -128,9 +135,17 @@ export class FilterRow {
       if (filter.tierGroups?.length) input.title = 'Right-click to choose a tier or clear this bound.';
       input.oncontextmenu = e => {
         e.preventDefault();
-        if (filter.tierGroups?.length) chooseBound(input, field, filter.tierGroups, clear);
+        if (itemLevel && value !== undefined) {
+          if (input.valueAsNumber === value && this.checkbox.checked) return;
+          input.value = String(value);
+          input.dispatchEvent(new Event('input'));
+        } else if (filter.tierGroups?.length) chooseBound(input, field, filter.tierGroups, clear);
         else clear();
       };
+      if (itemLevel && field === 'min') {
+        wrapper.title = input.title;
+        wrapper.oncontextmenu = input.oncontextmenu;
+      }
       this.el.append(input);
     }
   }
@@ -239,9 +254,12 @@ export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange:
     if (dropped) title.append(element('em', dropped + ' skipped'));
     head.append(title, element('span', 'Min'), element('span', 'Max'));
     root.append(head);
-    const { lines, firstSuffix } = groupAffixes(groupFilters, filterSide);
-    for (const filter of lines) {
-      if (filter === firstSuffix) root.append(element('hr', '', 'affix-divider'));
+    const implicits = groupFilters.filter(f => f.source === 'implicit');
+    const { lines, firstSuffix } = groupAffixes(groupFilters.filter(f => f.source !== 'implicit'), filterSide);
+    for (const filter of [...implicits, ...lines]) {
+      if ((implicits.length && filter === lines[0]) || filter === firstSuffix) {
+        root.append(element('hr', '', 'affix-divider'));
+      }
       const row = new FilterRow(filter, onChange);
       root.append(row.el);
       rows.push(row);

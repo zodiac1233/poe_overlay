@@ -5,7 +5,7 @@ type Side = PriceFilter['side'];
 // One displayed stat can combine multiple affixes. Keep a mixed roll intact
 // without claiming that the whole value belongs to a prefix or a suffix.
 export function listingSide(line: PriceRow['details'][number]): Side {
-  if (typeof line === 'string' || !line.tiers.length) return;
+  if (typeof line === 'string' || line.source === 'implicit' || !line.tiers.length) return;
   if (line.tiers.every(t => /^P\d*$/i.test(t))) return 'Prefix';
   if (line.tiers.every(t => /^S\d*$/i.test(t))) return 'Suffix';
 }

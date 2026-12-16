@@ -50,6 +50,7 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
         }
       } else {
         label = statLabel(target.template);
+        if (filter.source === 'implicit') label = 'IMP · ' + label;
         unit = target.template.includes('#%') ? '%' : '';
         if (target.pair) yours = target.pair.join('–');
         let low = 0, high = 0;

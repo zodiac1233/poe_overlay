@@ -1,7 +1,7 @@
 import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSelection } from '../../shared/price';
 import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
-import { element } from './filters';
+import { element, implicitBadge } from './filters';
 import { runeIcons } from './runeArt';
 import { money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
 import { currencyId } from '../../shared/historyPrices';
@@ -33,7 +33,9 @@ export function conditions(item: PriceItem, search: PriceSelection, change: (key
     const pct = row.label.endsWith(' %');
     const edit = element('button');
     edit.title = 'Edit this filter';
-    edit.append(element('strong', row.label.replace(/ %$/, '')), element('span', bounds + (pct ? '%' : '')));
+    const name = element('strong', row.label.replace(/ %$/, ''));
+    if (row.source === 'implicit') name.prepend(implicitBadge(), ' ');
+    edit.append(name, element('span', bounds + (pct ? '%' : '')));
     edit.onclick = () => change(key, 'edit');
     const remove = element('button', '×', 'remove-filter');
     remove.title = 'Remove ' + row.label;
@@ -91,21 +93,27 @@ function equivalents(prices: Estimate[]) {
 
 function addDetails(container: HTMLElement, row: PriceRow, compact = false) {
   const { lines, firstSuffix } = groupAffixes(row.details, listingSide);
+  let previousImplicit = false;
   for (const line of lines) {
     if (typeof line === 'string') {
       if (compact) continue;
       container.append(element('div', line));
       continue;
     }
-    if (line === firstSuffix) container.append(element('hr', '', 'affix-divider'));
+    const implicit = line.source === 'implicit';
+    if ((previousImplicit && !implicit) || line === firstSuffix) {
+      container.append(element('hr', '', 'affix-divider'));
+    }
+    previousImplicit = implicit;
     const part = element('div', '', line.matched ? 'matched' : '');
+    if (implicit) part.append(implicitBadge(), ' ');
     if (line.runeArt) part.append(runeIcons(line.runeArt));
     for (const t of line.tiers) {
       const tier = element('span', t, 'tier');
       tier.dataset.tier = t.match(/^[A-Za-z]*(\d+)$/)?.[1] ?? '';
       part.append(tier, ' ');
     }
-    part.append(line.text);
+    part.append(implicit ? line.text.replace(/^Implicit · /, '') : line.text);
     container.append(part);
   }
 }
