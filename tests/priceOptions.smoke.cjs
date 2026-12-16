@@ -652,6 +652,7 @@ Adds 16 to 23 Fire Damage (fractured)
     '{ Implicit Modifier — Elemental, Fire, Cold, Lightning, Resistance }','+10(7-10)% to all Elemental Resistances',
     '--------','{ Unique Modifier — Elemental, Fire, Cold, Lightning, Resistance }',
     '+19(10-20)% to all Elemental Resistances'].join('\n'));
+  assert.equal(await js("document.querySelector('#rows [data-key=p-lvl]')"), null);
   await checkGroups('#rows', [1]);
   assert.equal(await js("document.querySelector('#rows .source.implicit').textContent"), 'IMP');
   assert.match(await js("document.querySelector('#rows .affix-divider + .row').textContent"), /19% to all/);

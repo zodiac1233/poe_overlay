@@ -52,6 +52,16 @@ test('leveling gear uses an optional exact upper requirement independent of item
   }
 });
 
+test('unique items skip the leveling filter but retain their item level in both games', async () => {
+  for (const [game, requirement] of [['poe1', 'Requirements:\nLevel: 42'], ['poe2', 'Requires: Level 42']]) {
+    const plan = await planPriceCheck(copy('Rings', 'Unique', 'The Taming\nPrismatic Ring',
+      requirement, 'Item Level: 80', '+19% to all Elemental Resistances'), game, 1);
+    assert.ok(!plan.card.filters.some(f => f.key === 'p-lvl'));
+    assert.ok(!plan.targets.has('p-lvl'));
+    assert.equal(find(plan, 'p-ilvl').value, 80);
+  }
+});
+
 test('required level cutoff excludes 65 and above and never infers a missing requirement', async () => {
   for (const [game, text] of [
     ['poe1', copy('Rings', 'Unique', 'Rare Name\nIron Ring', 'Requirements:\nLevel: 65', 'Item Level: 40')],

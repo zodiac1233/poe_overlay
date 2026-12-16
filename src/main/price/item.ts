@@ -234,7 +234,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   // A high item level doesn't prevent low-level characters from equipping it.
   // Never substitute the gem's rank, the item level or the area level here.
   const requiredLevel = parsed.requirements?.level ?? read(/^Requires Level (\d+)\b/mi);
-  if (requiredLevel < 65) prop('lvl', 'Max required level', 'req', requiredLevel, 1, true);
+  if (!unique && requiredLevel < 65) prop('lvl', 'Max required level', 'req', requiredLevel, 1, true);
   const damage = weaponDamage(headerText);
   if (damage) {
     prop('dps', 'Total DPS', weapon, damage.dps);
