@@ -11,6 +11,10 @@ function overlay(initial) {
   let current = { ...initial };
   return {
     moves: 0,
+    // On Windows the native placement check runs even in Node. Model
+    // a live window with no native surface so the DIP fallback is tested.
+    isDestroyed: () => false,
+    getNativeWindowHandle: () => Buffer.alloc(8),
     getContentBounds: () => current,
     setContentBounds(next, animate) {
       assert.equal(animate, false);
