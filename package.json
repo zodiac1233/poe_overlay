@@ -41,6 +41,7 @@
     "cross-env": "^7.0.3",
     "electron": "28.3.0",
     "electron-builder": "23.6.0",
+    "js-yaml": "4.3.3",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
     "vite": "^5.0.0"
@@ -77,6 +78,8 @@
     ],
     "asarUnpack": ["node_modules/uiohook-napi/prebuilds/**/*.node", "node_modules/koffi/build/koffi/**/*.node"],
     "extraResources": [
+      { "from": "LICENSE", "to": "LICENSE.XileHUD.txt" },
+      { "from": "data/poe2/LICENSE-PoB.txt", "to": "LICENSE-PoB.txt" },
       {
         "from": "resources/price",
         "to": "price"

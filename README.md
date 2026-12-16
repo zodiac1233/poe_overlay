@@ -269,11 +269,22 @@ Leveling-Overlay:
 - [PoE2DB campaign quests and rewards](https://poe2db.tw/us/Quest)
 ---
 
+## Windows releases
+
+[Build XileHUD Release](https://github.com/zodiac1233/poe_overlay/actions/workflows/release.yml) runs only when a maintainer starts it on `main`. Ordinary pushes do not build or publish a release.
+
+1. Check that `package.json` and `package-lock.json` have the intended version. For a new version, run `npm version 0.7.8 --no-git-tag-version` with the desired number and commit both files before starting the workflow.
+2. In **Actions**, select **Build XileHUD Release**, then **Run workflow** on `main`. The Windows runner installs locked dependencies, checks types, builds the app, runs the offline tests and packages an unsigned x64 installer.
+3. Open [Releases](https://github.com/zodiac1233/poe_overlay/releases) and review the draft. Check its notes and test the installer before publishing. Keep the installer, its `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` together. The updater uses the metadata and installer from the same build.
+4. When ready, choose **Publish release**. A draft stays unpublished until you do this.
+
+The draft uses the exact commit selected for the run and a tag such as `v0.7.8`. An existing tag or draft with that version stops the upload. Review any existing draft before retrying. Only the draft job has repository write permission, granted by GitHub for the run. No personal GitHub credentials are needed.
+
 ## 🔧 Building From Source
 
 ```bash
 # Install dependencies
-npm install
+npm ci
 
 # Build the application
 npm run build
