@@ -1,6 +1,14 @@
 import type { PickRules, PriceItem, Range, TierChoice, TierGroup } from '../../shared/price';
 import { element } from './filters';
 
+export function showPriceDialog(dialog: HTMLDialogElement) {
+  // Electron 28 can crash on a fast dialog close while the background
+  // marker is animating. Settle it once, without replaying on dismissal.
+  const marker = document.getElementById('item-marker')!;
+  for (const animation of marker.getAnimations({ subtree: true })) animation.finish();
+  dialog.showModal();
+}
+
 function modal(title: string, css: string) {
   const dialog = element('dialog', '', css);
   dialog.setAttribute('aria-label', title);
@@ -73,7 +81,7 @@ export function chooseBound(input: HTMLInputElement, field: keyof Range, groups:
       column.append(button);
     }
   }
-  dialog.showModal();
+  showPriceDialog(dialog);
   dialog.dispatchEvent(new Event('tier-open', { bubbles: true }));
   const box = input.getBoundingClientRect();
   const panel = document.getElementById('panel')!.getBoundingClientRect();
@@ -156,6 +164,6 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
     update();
   };
   update();
-  dialog.showModal();
+  showPriceDialog(dialog);
   query.focus();
 }

@@ -70,6 +70,22 @@ async function main() {
   assert.equal(priceTarget({ x: -2500, y: 0 }, gameRect, view).edge, 'left');
   assert.equal(priceTarget({ x: 1, y: 0 }, gameRect, view), undefined);
   assert.equal(priceTarget({ x: -2500, y: 1400 }, gameRect, view), undefined);
+  // Compare the rendered styles in both built pages, including the animation
+  // names and timing. The anchor itself must never scale or intercept input.
+  const markerStyle = `(() => {
+    const marker = document.getElementById('item-marker');
+    return Array.from(marker.children, ring => {
+      const css = getComputedStyle(ring);
+      return [css.width, css.border, css.boxShadow, css.backgroundImage, css.animationName, css.animationDuration];
+    });
+  })()`;
+  const lookup = new BrowserWindow({ width: 160, height: 160, show: false, frame: false });
+  await lookup.loadFile(join(root, 'dist/renderer/src/renderer/itemMarker.html'));
+  await lookup.webContents.executeJavaScript("document.getElementById('item-marker').hidden = false");
+  const lookupStyle = await lookup.webContents.executeJavaScript(markerStyle);
+  lookup.destroy();
+  assert.equal(lookupStyle.length, 2);
+  assert.equal(lookupStyle[0].at(-1), '0.36s');
   const requests = [];
   let loggedIn = false;
   let rejectLogin = false;
@@ -125,6 +141,7 @@ async function main() {
     const win = active()[0].getContentBounds();
     assert.equal(interactive, 'none');
     assert.equal(marker.width, 34);
+    assert.deepEqual(await js(markerStyle), lookupStyle, 'Trade and item lookup must use the same pulse and marker');
     assert.ok(Math.abs(win.x + marker.x + marker.width / 2 - point.x) < 1);
     assert.ok(Math.abs(win.y + marker.y + marker.height / 2 - point.y) < 1);
     assert.ok(frame.width > 0 && frame.left >= 0 && frame.right <= win.width + 1, selector);
@@ -192,6 +209,11 @@ async function main() {
   const rowHeight = () => js("document.querySelector('#signInRow').offsetHeight");
   assert.ok(await rowHeight() > 0);
   await assertPlacement(stash);
+  await until(() => js(`(() => {
+    const anchor = document.getElementById('item-marker');
+    return !anchor.getAnimations({subtree:true}).length && getComputedStyle(anchor.firstElementChild).opacity === '0' &&
+      getComputedStyle(anchor.lastElementChild).opacity === '0.92';
+  })()`), 'pulse fades and the selected item stays marked');
   await click('#preferences');
   await assertPlacement(stash, '#settings');
   const info = await js("document.querySelector('#viewportInfo').innerText");

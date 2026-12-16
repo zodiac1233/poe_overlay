@@ -1,0 +1,38 @@
+/* Keep the anchor still while the two rings animate around the copied item. */
+#item-marker {
+  position: fixed;
+  top: 50%; left: 50%;
+  width: 34px; height: 34px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#item-marker > span {
+  position: absolute;
+  top: 50%; left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+.item-pulse {
+  opacity: 0;
+  width: 120px; height: 120px;
+  border: 3px solid rgba(255,255,255,0.82);
+  box-shadow: 0 0 18px rgba(255,255,255,0.45);
+  background: radial-gradient(circle, rgba(255,255,255,0.32) 0%, rgba(255,255,255,0.12) 55%, transparent 72%);
+  animation: item-ping 360ms ease-out;
+}
+.item-ring {
+  opacity: 0.92;
+  width: 34px; height: 34px;
+  border: 2px solid rgba(255,255,255,0.9);
+  box-shadow: 0 0 14px rgba(255,255,255,0.44);
+  background: radial-gradient(circle, rgba(255,255,255,0.42) 10%, rgba(255,255,255,0.08) 70%, transparent 92%);
+  animation: item-fade 180ms ease-out, item-settle 200ms ease-out;
+}
+@keyframes item-ping {
+  0% { opacity: 0.88; transform: scale(0.6); }
+  55% { opacity: 0.35; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+@keyframes item-fade { from { opacity: 0; } to { opacity: 0.92; } }
+@keyframes item-settle { from { transform: scale(0.45); } to { transform: scale(1); } }

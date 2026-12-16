@@ -1,5 +1,6 @@
 import { editDelays, type GearEdit, type PriceContext, type PriceGear, type PriceSettings } from '../../shared/price';
 import { element } from './filters';
+import { showPriceDialog } from './pickers';
 import { runeIcons } from './runeArt';
 
 const get = (id: string) => document.getElementById(id)!;
@@ -35,7 +36,7 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
     input('detailedMods').checked = !!ctx.detailedMods;
     delay.value = String(ctx.editDelay || 0);
     for (const kind of kinds) runeDefaults[kind].value = ctx.defaults?.[kind] ?? '';
-    dialog.showModal();
+    showPriceDialog(dialog);
   };
   get('cancelPrefs').onclick = () => dialog.close();
   get('pricePrefs').onsubmit = e => {

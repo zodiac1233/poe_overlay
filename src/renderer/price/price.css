@@ -21,12 +21,6 @@ body {
 }
 body[data-source=left] { --left: var(--reserved); --right: 0px; }
 body[data-source=right] { --right: var(--reserved); }
-#item-marker {
-  position: fixed; pointer-events: none; transform: translate(-50%, -50%);
-  width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fffc;
-  background: radial-gradient(circle, #fffe 2px, #111a 2.5px, #fff2 4px, transparent 90%);
-  box-shadow: 0 0 0 1px #000b, inset 0 0 0 1px #000a, 0 0 14px #fff7;
-}
 #panel {
   position: absolute;
   container-type: inline-size;

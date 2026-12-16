@@ -1960,47 +1960,11 @@ class OverlayApp {
             try { win.setIgnoreMouseEvents(true, { forward: true }); } catch {}
             win.on('closed', () => { this.targetIndicatorWindow = null; });
 
-            const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>
-                html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;}
-                #ring{position:absolute;top:50%;left:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
-                    border:3px solid rgba(255,255,255,0.82);box-shadow:0 0 18px rgba(255,255,255,0.45);
-                    background:radial-gradient(circle,rgba(255,255,255,0.32)0%,rgba(255,255,255,0.12)55%,rgba(255,255,255,0)72%);
-                    opacity:0;transform:scale(0.6);}
-                #ring.anim{animation:ping 360ms ease-out forwards;}
-                #marker{position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
-                    border:2px solid rgba(255,255,255,0.9);box-shadow:0 0 14px rgba(255,255,255,0.44);
-                    background:radial-gradient(circle,rgba(255,255,255,0.42)10%,rgba(255,255,255,0.08)70%,rgba(255,255,255,0)92%);
-                    opacity:0;transform:scale(0.45);transition:opacity 180ms ease-out,transform 200ms ease-out;}
-                #marker.visible{opacity:0.92;transform:scale(1);}
-                @keyframes ping{0%{opacity:0.88;transform:scale(0.6);}55%{opacity:0.35;transform:scale(1);}100%{opacity:0;transform:scale(1.15);}}
-            </style></head><body>
-            <div id="ring"></div>
-            <div id="marker"></div>
-            <script>
-                (function(){
-                    const ring=document.getElementById('ring');
-                    const marker=document.getElementById('marker');
-                    function triggerPulse(){
-                        if(!ring||!marker) return;
-                        marker.classList.add('visible');
-                        ring.classList.remove('anim');
-                        void ring.offsetWidth;
-                        ring.classList.add('anim');
-                    }
-                    function hideMarker(){
-                        if(marker){ marker.classList.remove('visible'); }
-                        if(ring){ ring.classList.remove('anim'); }
-                    }
-                    window.triggerPulse=triggerPulse;
-                    window.hideMarker=hideMarker;
-                    window.addEventListener('DOMContentLoaded',()=>{
-                        triggerPulse();
-                        setTimeout(()=>{ if(marker) marker.classList.add('visible'); }, 120);
-                    });
-                })();
-            </script></body></html>`;
-
-            win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+            if (process.env.NODE_ENV === 'development') {
+                win.loadURL('http://localhost:5173/src/renderer/itemMarker.html');
+            } else {
+                win.loadFile(path.join(__dirname, '../renderer/src/renderer/itemMarker.html'));
+            }
             this.targetIndicatorWindow = win;
             return win;
         } catch (error) {
@@ -2012,7 +1976,6 @@ class OverlayApp {
 
     private hideTargetIndicator() {
         if (!this.targetIndicatorWindow || this.targetIndicatorWindow.isDestroyed()) return;
-        try { this.targetIndicatorWindow.webContents.executeJavaScript('window.hideMarker && window.hideMarker();', true).catch(() => {}); } catch {}
         try { this.targetIndicatorWindow.hide(); } catch {}
     }
 
@@ -2039,7 +2002,16 @@ class OverlayApp {
             win.setAlwaysOnTop(true, 'screen-saver');
         } catch {}
 
-        win.webContents.executeJavaScript('window.triggerPulse && window.triggerPulse();', true).catch(() => {});
+        // Replay the same CSS animation when the lookup reuses this window.
+        // Keep the marker on the cursor even when its window is clamped at an edge.
+        win.webContents.executeJavaScript(`(() => {
+            const marker = document.getElementById('item-marker');
+            marker.style.left = '${point.x - targetX}px';
+            marker.style.top = '${point.y - targetY}px';
+            marker.hidden = true;
+            void marker.offsetWidth;
+            marker.hidden = false;
+        })()`).catch(() => {});
     }
 
     private restoreLastOverlayView(opts: { focus?: boolean } = {}): boolean {
