@@ -331,3 +331,47 @@ test('replacing a compound rune retains the other contribution to the shared lin
   const unknown=await check({...body,runes:body.runes.replace('+26%','+21%')},{defaults});
   assert.deepEqual(gear(unknown).locked,[true,true]);
 });
+
+test('local defence rolls fold into totals and keep distinct affix tiers in both games', async () => {
+  for (const game of ['poe1','poe2']) {
+    const fields = {cls:'Boots', base:'Rawhide Boots', sockets:'',
+      properties:'Evasion Rating: 372 (augmented)\nArmour: 110 (augmented)',
+      mods:['{ Prefix Modifier "Agile" (Tier: 9) }','+56 to Evasion Rating',
+        '{ Prefix Modifier "Sturdy" (Tier: 4) }','+36 to Evasion Rating','+20 to Armour',
+        '{ Prefix Modifier "Light" (Tier: 4) }','24% increased Evasion Rating',
+        '{ Suffix Modifier "of Safety" (Tier: 2) }','30% increased Evasion Rating while moving'].join('\n')};
+    const p = await check(fields, {}, undefined, game);
+    const ev = filter(p,'ev');
+    assert.equal(ev.value,372);
+    assert.deepEqual(ev.propertyTiers.map(x=>[x.tier,x.label]), [
+      [9,'+56 to Evasion Rating'],[4,'+36 to Evasion Rating'],[4,'24% increased Evasion Rating']]);
+    assert.deepEqual(filter(p,'ar').propertyTiers.map(x=>x.tier),[4]);
+    const rolls = p.card.filters.filter(f=>f.source==='explicit');
+    assert.deepEqual(rolls.filter(f=>f.secondary).map(f=>f.value),[92,20,24]);
+    assert.ok(!rolls.at(-1).secondary);
+    const body = buildRequest(p, { revision:1, league:'Standard', status:'securable', includeCorrupted:true,
+      filters:[{key:ev.key,min:340}] }).body;
+    assert.equal(body.query.filters[game==='poe2'?'equipment_filters':'armour_filters'].filters.ev.min,340);
+    assert.ok(!body.query.stats.some(g=>g.filters.length));
+    const hybrid = await check({...fields, mods:'{ Prefix Modifier "Test" (Tier: 3) }\n30% increased Armour and Evasion'}, {}, undefined, game);
+    for (const k of ['ar','ev']) assert.equal(filter(hybrid,k).propertyTiers[0].tier,3);
+    assert.ok(hybrid.card.filters.at(-1).secondary);
+    const missing = await check({...fields,properties:'Armour: 110',mods:'30% increased Armour and Evasion'}, {}, undefined, game);
+    assert.ok(!missing.card.filters.at(-1).secondary);
+    const ring = await check({cls:'Rings', base:'Iron Ring', properties:'', sockets:'',mods:'+56 to Evasion Rating'}, {}, undefined, game);
+    assert.ok(!ring.card.filters.at(-1).secondary);
+  }
+});
+
+test('weapon tiers follow the local damage type, never socket effects or added spell damage', async () => {
+  const p = await check({properties:'Physical Damage: 100-150\nElemental Damage: 2-40\nAttacks per Second: 1.5',
+    mods:['{ Prefix Modifier "Flaming" (Tier: 3) }','Adds 1 to 12 Fire Damage',
+      '{ Prefix Modifier "Cold" (Tier: 1) }','Adds 1 to 16 Cold Damage',
+      '{ Prefix Modifier "Magic" (Tier: 2) }','Adds 1 to 12 Lightning Damage to Spells',
+      '{ Suffix Modifier "Quick" (Tier: 1) }','15% increased Attack Speed'].join('\n'),
+    runes:'Adds 1 to 12 Lightning Damage (rune)'});
+  assert.deepEqual(filter(p,'edps').propertyTiers.map(t=>t.tier),[3,1]);
+  assert.equal(filter(p,'pdps').propertyTiers,undefined);
+  assert.equal(filter(p,'aps').propertyTiers[0].side,'Suffix');
+  assert.ok(!p.card.filters.find(f=>f.label.includes('to Spells')).secondary);
+});

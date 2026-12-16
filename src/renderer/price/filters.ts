@@ -22,15 +22,26 @@ function annotate(filter: PriceFilter, text: HTMLElement) {
   const details = element('div', '', 'mod-detail');
   const hints: string[] = [filter.label];
   if (source === 'implicit') details.append(implicitBadge());
-  for (const part of filter.contributors ?? [filter]) {
+  for (const part of filter.propertyTiers ?? filter.contributors ?? [filter]) {
     if (part.tier || part.side) {
       const code = part.side === 'Prefix' ? 'P' : part.side === 'Suffix' ? 'S' : 'T';
       const badge = element('span', (part.inferred ? '~' : '') + code + (part.tier ?? ''), 'tier');
       if (part.tier) badge.dataset.tier = String(part.tier);
+      // Keep tier numbers readable for mixed damage. Only colour an
+      // unambiguous element, and never interpret "fire a projectile" as Fire.
+      const label = 'label' in part ? String(part.label) : filter.label;
+      const elements = new Set(label.toLowerCase().match(/\b(?:fire|cold|lightning)\b/g));
+      if (elements.size === 1 && /\b(?:fire|cold|lightning) (?:damage|resistances?)\b/i.test(label)) {
+        badge.dataset.element = [...elements][0];
+      }
+      if (filter.propertyTiers) {
+        badge.title = [label, part.affix, part.inferred ? 'Inferred tier' : ''].filter(Boolean).join(' · ');
+        hints.push(badge.title);
+      }
       details.append(badge);
       if (part.inferred) hints.push('Tier inferred from the named affix in the local catalog.');
     }
-    if (part.affix || part.side) hints.push([part.affix, part.side].filter(Boolean).join(' · '));
+    if (!filter.propertyTiers && (part.affix || part.side)) hints.push([part.affix, part.side].filter(Boolean).join(' · '));
   }
   if (filter.rank) details.append(element('span', 'Rank ' + filter.rank, 'tier'));
   if (filter.contributors) {
@@ -45,6 +56,10 @@ function annotate(filter: PriceFilter, text: HTMLElement) {
   if (bounds) hints.push('Roll range ' + bounds.min + ' to ' + bounds.max);
   if (unavailable) hints.push(unavailable);
   if (details.childElementCount) text.append(details);
+  if (filter.propertyTiers) {
+    text.classList.add('with-tiers');
+    text.title = hints.join('\n');
+  }
   if (source !== 'property' && source !== 'total') {
     text.dataset.source = source;
     text.title = hints.join('\n');
@@ -235,16 +250,18 @@ export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange:
     const title = element('span', group);
     const extra = groupFilters.filter(f => f.secondary);
     if (extra.length) {
+      const expansion = group === 'Modifiers' ? 'more-modifiers' : 'more-properties';
       const toggle = element('button', '', 'more-toggle');
+      toggle.dataset.group = group;
       toggle.type = 'button';
       toggle.title = extra.map(f => f.label).join(', ');
       const update = () => {
-        const expanded = root.classList.contains('more-properties');
+        const expanded = root.classList.contains(expansion);
         toggle.textContent = expanded ? 'Less ▴' : 'More ▾';
         toggle.setAttribute('aria-expanded', String(expanded));
       };
       toggle.onclick = () => {
-        root.classList.toggle('more-properties');
+        root.classList.toggle(expansion);
         update();
       };
       update();
@@ -258,9 +275,16 @@ export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange:
     const { lines, firstSuffix } = groupAffixes(groupFilters.filter(f => f.source !== 'implicit'), filterSide);
     for (const filter of [...implicits, ...lines]) {
       if ((implicits.length && filter === lines[0]) || filter === firstSuffix) {
-        root.append(element('hr', '', 'affix-divider'));
+        const line = element('hr', '', 'affix-divider');
+        if (filter === firstSuffix) line.classList.add('suffix-divider');
+        else line.classList.add('implicit-divider');
+        root.append(line);
       }
       const row = new FilterRow(filter, onChange);
+      if (group === 'Modifiers') {
+        row.el.classList.add('modifier');
+        if (filter.source !== 'implicit') row.el.dataset.side = filterSide(filter) ?? 'other';
+      }
       root.append(row.el);
       rows.push(row);
     }

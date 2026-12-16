@@ -4,9 +4,33 @@ type Damage = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos' | 'Elemental'
 type Defence = 'ar' | 'es' | 'ev' | 'ward';
 type LocalStat = Defence | 'speed' | 'phys' | 'spirit' | 'block';
 type Pair = [number, number];
-const defences = new Map<string, Defence>([['armour', 'ar'], ['evasion', 'ev'], ['energy shield', 'es'], ['runic ward', 'ward']]);
+const defences = new Map<string, Defence>([['armour', 'ar'], ['evasion', 'ev'], ['energy shield', 'es'], ['runic ward', 'ward'], ['ward', 'ward']]);
 const round = (n: number) => Math.round(n + 1e-8);
 const percent = (n: number) => 1 + n / 100;
+
+// Use the same exact patterns for previews and for grouping rolls under
+// their final properties. A conditional or global modifier must stay separate.
+const increased = /^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$/i;
+const added = /^([+-]?\d+) to (?:maximum )?(armour|evasion rating|energy shield|(?:runic )?ward|spirit)$/i;
+const damage = /^Adds (\d+) to (\d+) (Physical|Fire|Cold|Lightning|Chaos) damage$/i;
+
+function defenceKeys(stat: string): Defence[] {
+  const keys = stat.replace('evasion rating', 'evasion').split(/, (?:and )?| and /);
+  return keys.every(k => defences.has(k)) ? keys.map(k => defences.get(k)!) : [];
+}
+
+export function localProperties(label: string): string[] {
+  const flat = added.exec(label);
+  if (flat) return defenceKeys(flat[2].toLowerCase());
+  const element = damage.exec(label)?.[3].toLowerCase();
+  if (element) return [element === 'physical' ? 'pdps' : element === 'chaos' ? 'dps' : 'edps'];
+  const stat = increased.exec(label)?.[3].toLowerCase();
+  if (!stat) return [];
+  if (stat === 'physical damage') return ['pdps'];
+  if (stat === 'attack speed') return ['aps'];
+  if (stat === 'critical hit chance' || stat === 'critical strike chance') return ['crit'];
+  return defenceKeys(stat);
+}
 
 function localBonuses(lines: string[]) {
   const inc: Record<LocalStat, number> = { ar: 0, ev: 0, es: 0, ward: 0, phys: 0, speed: 0, spirit: 0, block: 0 };
@@ -17,7 +41,7 @@ function localBonuses(lines: string[]) {
   for (const l of lines) {
     // Local item effects only. Exclude global, conditional, bonded, thorns,
     // damage to attacks and "with this weapon" bonuses from the item header.
-    const incr = /^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$/i.exec(l);
+    const incr = increased.exec(l);
     if (incr) {
       const n = Number(incr[1]) * (incr[2].toLowerCase() === 'reduced' ? -1 : 1);
       const stat = incr[3].toLowerCase();
@@ -25,17 +49,14 @@ function localBonuses(lines: string[]) {
       else if (stat === 'attack speed') inc.speed += n;
       else if (stat === 'spirit') inc.spirit += n;
       else if (stat === 'block chance' || stat === 'chance to block') inc.block += n;
-      else {
-        const keys = stat.replace('evasion rating', 'evasion').split(/, (?:and )?| and /);
-        if (keys.every(k => defences.has(k))) for (const key of keys) inc[defences.get(key)!] += n;
-      }
+      else for (const key of defenceKeys(stat)) inc[key] += n;
     }
-    const addition = /^([+-]?\d+) to (?:maximum )?(armour|evasion rating|energy shield|runic ward|spirit)$/i.exec(l);
+    const addition = added.exec(l);
     if (addition) {
       const key = addition[2].toLowerCase().replace(' rating', '');
       flat[key === 'spirit' ? 'spirit' : defences.get(key)!] += Number(addition[1]);
     }
-    const dmg = /^Adds (\d+) to (\d+) (Physical|Fire|Cold|Lightning|Chaos) damage$/i.exec(l);
+    const dmg = damage.exec(l);
     if (dmg) {
       const kind = (dmg[3][0].toUpperCase() + dmg[3].slice(1).toLowerCase()) as Damage;
       ranges[kind][0] += Number(dmg[1]);

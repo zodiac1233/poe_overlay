@@ -72,6 +72,8 @@ export type PriceFilter = {
   hiddenSocketCount?: boolean;
   tier?: number;
   rank?: number;
+  // Display only. These tiers describe the affixes behind a calculated property.
+  propertyTiers?: Array<{ tier: number; side?: string; inferred?: boolean; label: string; affix?: string }>;
   contributors?: Array<{ tier?: number; inferred?: boolean; affix?: string; side?: string }>;
   side?: 'Prefix' | 'Suffix';
   affix?: string;

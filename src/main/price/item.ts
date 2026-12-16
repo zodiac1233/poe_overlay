@@ -7,7 +7,7 @@ import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
 import { copiedRange, mergeTiers, tierIndex } from './tiers.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
-import { damageRolls } from './stats.js';
+import { damageRolls, localProperties } from './stats.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
 export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'inverted' | 'option' | 'template' | 'pair'>;
@@ -315,6 +315,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   }
   addOpenAffixes(plan, mods);
   const matches = new Map<string, PriceFilter>();
+  const properties = new Map(card.filters.map(row => [row.key, row]));
+  const resistance: PriceFilter = { key: 'total-res', label: 'Total elemental resistance %', source: 'total' };
+  const lastBlock = new Map<string, number>();
   let totalRes = 0, resLines = 0;
   const scope = { category: category ?? (damage ? 'weapon.unknown' : undefined), itemClass, name, base, unique };
   let index: ReturnType<typeof tierIndex> | undefined;
@@ -349,6 +352,22 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     }
     const key = 'm-' + card.filters.length;
     const row: PriceFilter = { ...mod, label: roll.label, key };
+    // Collect before merging Trade IDs so each actual affix retains its roll
+    // and tier. A hybrid can affect several totals, but only once per total.
+    if (mod.source !== 'rune') {
+      const keys = localProperties(roll.label);
+      const totals = keys.map(k => properties.get('p-' + k));
+      if (res !== undefined) totals.push(resistance);
+      if (mod.tier) for (const total of totals) {
+        if (!total || lastBlock.get(total.key) === block) continue;
+        lastBlock.set(total.key, block);
+        (total.propertyTiers ??= []).push({ tier: mod.tier, side: mod.side, affix: mod.affix,
+          inferred: mod.inferred, label: roll.label });
+      }
+      if (match && keys.length && totals.every(Boolean) && mod.source !== 'implicit' && mod.source !== 'enchant') {
+        row.secondary = true;
+      }
+    }
     if (poe2 && mod.affix?.toLowerCase() === 'of blood') row.bloodforged = true;
     if (poe2 && mod.source === 'rune') row.runeArt = card.gear ? runeArtForLine(roll.label, card.gear) : [];
     if (!match) {
@@ -367,6 +386,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         const existing = matches.get(id);
         if (existing && existing.value !== undefined) {
           existing.label += ' + ' + roll.label;
+          if (!row.secondary) existing.secondary = false;
           const prior = targets.get(existing.key);
           const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
           mergeTiers(existing, row, sign);
@@ -397,10 +417,10 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     }
   }
   if (totalRes > 0 && resLines > 1) {
-    const key = 'total-res';
+    resistance.value = totalRes;
     const first = card.filters.findIndex(r => r.source !== 'property');
-    card.filters.splice(first, 0, { key, label: 'Total elemental resistance %', source: 'total', value: totalRes });
-    targets.set(key, { id: 'pseudo.pseudo_total_elemental_resistance', inverted: false, template: '#% Total elemental resistance' });
+    card.filters.splice(first, 0, resistance);
+    targets.set(resistance.key, { id: 'pseudo.pseudo_total_elemental_resistance', inverted: false, template: '#% Total elemental resistance' });
   }
   // Keep all values for projections, comparisons and manual searches.
   // Decide visibility after projection, including newly added properties.

@@ -238,7 +238,7 @@ async function main() {
   };
   async function checkGroups(root, expected) {
     const sequence = await js('Array.from(document.querySelector(' + JSON.stringify(root) +
-      ').querySelectorAll(".tier, .affix-divider"), el => el.tagName === "HR" ? el.offsetHeight : el.textContent)');
+      ').querySelectorAll(".tier:not(.with-tiers .tier), .affix-divider"), el => el.tagName === "HR" ? el.offsetHeight : el.textContent)');
     assert.deepEqual(sequence, expected, root + ' should have a single 1px line between affix groups');
   }
   async function checkArt(root, names) {
@@ -254,15 +254,48 @@ async function main() {
   const bounds = screen.getPrimaryDisplay().bounds;
   const itemPoint = { x: bounds.x + bounds.width - 80, y: bounds.y + 150 };
   const twoLines = () => js(`(() => {
-    const text = document.querySelector('#rows .text[data-source]');
+    const text = Array.from(document.querySelectorAll('#rows .text[data-source]')).find(t=>t.offsetHeight && t.querySelector('.tier'));
     const label = text.querySelector('.mod-label').getBoundingClientRect();
     const badge = text.querySelector('.tier').getBoundingClientRect();
     return badge.top >= label.bottom;
   })()`);
+  const elemental = bow.split('{ Prefix Modifier')[0].replace('Physical Damage: 150-330 (augmented)',
+    'Physical Damage: 56-84\nElemental Damage: 16-23, 40-50, 1-80 (augmented)') + [
+      '{ Fractured Prefix Modifier "Smoking" (Tier: 8) }','Adds 16 to 23 Fire Damage (fractured)',
+      '{ Prefix Modifier "Frozen" (Tier: 5) }','Adds 40 to 50 Cold Damage',
+      '{ Prefix Modifier "Sparking" (Tier: 4) }','Adds 1 to 80 Lightning Damage',
+      '{ Suffix Modifier "of Skill" (Tier: 2) }','17% increased Attack Speed'].join('\n');
+  await show('poe2',elemental,itemPoint);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=p-edps] .tier'),t=>[t.textContent,t.dataset.element,t.title.split(' · ')[0]])"),
+    [['P8','fire','Adds 16 to 23 Fire Damage'],['P5','cold','Adds 40 to 50 Cold Damage'],['P4','lightning','Adds 1 to 80 Lightning Damage']]);
+  assert.equal(await js("new Set(Array.from(document.querySelectorAll('[data-key=p-edps] .tier'),t=>getComputedStyle(t).color)).size"),3);
+  await shot('price-elements',1536,960);
+  await click('#baseItem');
+  assert.ok(await js("document.querySelector('.modifier.secondary.on [data-source=fractured]').offsetHeight"));
+  await close();
+  const evasion = cuirass.replace('Saintly Chainmail','Waxed Jacket').replace('Armour: 550','Evasion Rating: 550')
+    .replace('B-B-R-R-B-R','S S').replace('{ Prefix Modifier "Vigorous" (Tier: 2) }\n+122(120-129) to maximum Life',[
+      '{ Prefix Modifier "Agile" (Tier: 9) }','+56 to Evasion Rating',
+      '{ Prefix Modifier "Sturdy" (Tier: 4) }','+36 to Evasion Rating','+20 to maximum Energy Shield',
+      '{ Prefix Modifier "Light" (Tier: 4) }','24% increased Evasion Rating'].join('\n'));
+  await show('poe2',evasion,itemPoint);
+  const contributors = "[data-key=p-ev] .tier";
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('"+contributors+"'),t=>t.textContent)"),['P9','P4','P4']);
+  assert.equal(await js("document.querySelectorAll('.modifier.secondary').length"),3);
+  assert.equal(await js("document.querySelector('.modifier.secondary').offsetHeight"),0);
+  await shot('price-evasion',1536,960);
+  await click('.more-toggle[data-group=Modifiers]');
+  await click('.modifier.secondary input');
+  await click('.more-toggle[data-group=Modifiers]');
+  assert.ok(await js("document.querySelector('.modifier.secondary.on').offsetHeight"));
+  assert.equal(await js("document.querySelector('.modifier.secondary:not(.on)').offsetHeight"),0);
+  await close();
   await show('poe2', bow.split('{ Prefix Modifier')[0] + `{ Fractured Prefix Modifier "Smoking" (Tier: 8) }
 Adds 16 to 23 Fire Damage (fractured)
 { Crafted Suffix Modifier "of Speed" (Tier: 2) }
 15% increased Attack Speed (crafted)`, itemPoint);
+  const modToggle = '.more-toggle[data-group=Modifiers]';
+  await click(modToggle);
   await checkGroups('#rows', ['P8',1,'S2']);
   assert.equal(await twoLines(), false);
   assert.doesNotMatch(await js("document.querySelector('#rows').textContent"), /Smoking|of Speed|Prefix|Suffix/);
@@ -337,7 +370,11 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('#pick');
   assert.equal(await twoLines(), false);
   assert.match(await js("document.querySelector('#rows .text[data-source]').title"), /Vicious/);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=p-pdps] .tier'), t=>t.textContent)"),['P5','P1']);
+  assert.equal(await js("document.querySelector('#rows .affix-divider').offsetHeight"),0);
+  await click(modToggle);
   await checkGroups('#rows', ['P5','P1',1,'S1','S2','S2']);
+  await click(modToggle);
   assert.match(await js("document.querySelector('#rows .affix-divider + .row .text').title"), /of the Sniper/);
   const marker = () => js("document.getElementById('item-marker').getBoundingClientRect().toJSON()");
   const initialMarker = await marker();
@@ -501,6 +538,8 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(calls.length,8);
 
   await show('poe1',cuirass);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=total-res] .tier'), t=>[t.textContent,t.dataset.element])"),
+    [['S2','fire'],['S3','cold'],['S1','lightning']]);
   await fillLevel('.mod-label');
   assert.deepEqual(await levels(), ['85', '']);
   await click('#levelFilter input[type=checkbox]');

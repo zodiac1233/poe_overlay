@@ -117,7 +117,12 @@ section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .section-label, .row { display: grid; grid-template-columns: var(--layout); gap: 5px; align-items: center; padding: 6px 8px 6px 13px; }
 .section-label { color: #b2b6c2; background: #22252b; border-bottom: 1px solid #383b45; }
 .more-toggle { display: inline-flex; margin-left: 8px; padding: 0 4px; height: auto; min-height: 0; font-size: 11px; color: var(--gold); background: transparent; border: 0; }
-#rows:not(.more-properties) .secondary:not(.on) { display: none; }
+#rows:not(.more-properties) .secondary:not(.modifier, .on),
+#rows:not(.more-modifiers) .secondary.modifier:not(.on) { display: none; }
+/* Don't leave a divider against the group header when one side is folded. */
+#rows:not(.more-modifiers):not(:has([data-side=Prefix]:is(:not(.secondary), .on))) .suffix-divider,
+#rows:not(.more-modifiers):not(:has([data-side=Suffix]:is(:not(.secondary), .on))) .suffix-divider,
+#rows:not(.more-modifiers):not(:has(.modifier[data-side]:is(:not(.secondary), .on))) .implicit-divider { display: none; }
 .section-label span:not(:first-child) { text-align: center; font-size: 10px; }
 .section-label span em { color: var(--gold); font-style: normal; padding-left: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .row { min-height: 38px; border-left: 2px solid transparent; padding-left: 11px; border-bottom: 1px solid #30333b; }
@@ -134,6 +139,11 @@ section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .tier[data-tier="1"] { color: #ffdc8b; background: #5c4321; }
 .tier[data-tier="2"] { color: #95eee5; background: #19433f; }
 .tier[data-tier="3"] { color: #abceff; background: #283e5a; }
+.tier[data-element=fire] { color: #ffafa1; background: #552d29; }
+.tier[data-element=cold] { color: #a1ddff; background: #1d405a; }
+.tier[data-element=lightning] { color: #ffea84; background: #50451b; }
+.text.with-tiers { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.text.with-tiers .mod-detail { margin: 0; gap: 4px; }
 .source { color: #b8c9f5; background: #28334b; letter-spacing: .5px; font-size: 9.5px; }
 .source.fractured { color: #e1c89c; background: #4b3d29; }
 .source.desecrated { color: #b8dbae; background: #2d4131; }
@@ -144,7 +154,7 @@ section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .text[data-source="mutated"] .mod-label { color: #f4b2c8; }
 #rows:not(.detailed-mods) .text[data-source] { display: flex; align-items: center; white-space: nowrap; }
 #rows:not(.detailed-mods) .text[data-source] .mod-label { overflow: hidden; text-overflow: ellipsis; }
-#rows:not(.detailed-mods) .mod-detail { order: -1; flex-wrap: nowrap; margin: 0 6px 0 0; gap: 4px; overflow: hidden; }
+#rows:not(.detailed-mods) .text[data-source] .mod-detail { order: -1; flex-wrap: nowrap; margin: 0 6px 0 0; gap: 4px; overflow: hidden; }
 #rows:not(.detailed-mods) .combined-roll { display: none; }
 .rune-art, .rune-icon { display: inline-flex; align-items: center; vertical-align: middle; gap: 2px; }
 .rune-icon { color: #a7d8d2; font-size: 11px; font-weight: 600; line-height: 1; }

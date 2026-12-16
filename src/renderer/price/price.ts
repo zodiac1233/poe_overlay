@@ -245,7 +245,7 @@ function loadingItem(state: boolean) {
 function draw(newItem: boolean, previousRows = rows) {
   const old = new Map(previousRows.map(row => [row.identity, row]));
   const root = get('rows');
-  if (newItem) root.classList.remove('more-properties');
+  if (newItem) root.classList.remove('more-properties', 'more-modifiers');
   const position = root.scrollTop;
   gearPanel(context.item?.gear, context.game, edit => void project(edit), newItem);
   rows = drawFilters(root, context.item!.filters, () => { manualFilters = true; refresh(); });
