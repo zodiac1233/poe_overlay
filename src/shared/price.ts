@@ -124,7 +124,22 @@ export interface PriceViewport {
   target?: { x: number; y: number; edge: 'left' | 'right'; panelWidth: number };
 }
 
-export type TradeLimit = { rule: string; seconds: number; used: number; limit: number };
+export type TradeLimit = {
+  rule: string; seconds: number; used: number; limit: number;
+  // Display only. Omitted when all usage expires one window after observedAt.
+  expiries?: [at: number, count: number][];
+};
+
+export function estimatedTradeUsage(rule: TradeLimit, observedAt: number, now: number) {
+  if (now >= observedAt + rule.seconds * 1000) return 0;
+  let used = rule.used;
+  for (const [at, count] of rule.expiries ?? []) {
+    if (at > now) break;
+    used -= count;
+  }
+  return used;
+}
+
 export type TradeLimits = {
   pending?: { endpoint: 'search' | 'fetch'; startedAt: number };
   windows: Array<{ endpoint: 'search' | 'fetch'; observedAt: number; rules: TradeLimit[] }>;

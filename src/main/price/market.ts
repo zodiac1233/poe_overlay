@@ -245,6 +245,30 @@ const searchIdPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_+/-]{0,8191}={0,2}$/;
 const listingIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 const maxAge = 60_000;
 
+// Trade reports totals, not individual request times. Keep the newest known
+// requests that still fit the reported total, reserving one for a success.
+// First-seen usage (including other clients) gets a full window from receipt.
+function estimateExpiries(rule: TradeLimit, previous: TradeLimits['windows'][number], now: number, success: boolean) {
+  const old = previous.rules.find(r => r.rule === rule.rule && r.seconds === rule.seconds && r.limit === rule.limit);
+  if (!old?.used || !rule.used || previous.observedAt > now) return;
+  const duration = rule.seconds * 1000;
+  const prior = old.expiries ?? [[previous.observedAt + duration, old.used]];
+  const expiries: NonNullable<TradeLimit['expiries']> = [];
+  let remaining = rule.used;
+  const reserve = success ? 1 : 0;
+  for (let i = prior.length - 1; i >= 0 && remaining > reserve; i--) {
+    const [at, count] = prior[i];
+    if (at <= now) break;
+    const kept = Math.min(count, remaining - reserve);
+    expiries.push([at, kept]);
+    remaining -= kept;
+  }
+  if (!expiries.length) return;
+  expiries.reverse();
+  if (remaining) expiries.push([now + duration, remaining]);
+  rule.expiries = expiries;
+}
+
 // One request from the visible panel fetches at most one page of offers.
 // Budgets survive window changes and are shared by manual and auto-search.
 export class PriceMarket {
@@ -358,6 +382,10 @@ export class PriceMarket {
         this.paceAt[endpoint] = autoDelay ? now + autoDelay : 0;
       }
       const { game, signedInMode } = request;
+      const previous = this.observations.get(endpoint);
+      if (previous?.game === game && previous.signedInMode === signedInMode) {
+        for (const rule of rules) estimateExpiries(rule, previous, now, status >= 200 && status < 300);
+      }
       this.observations.set(endpoint, { endpoint, game, signedInMode, observedAt: now, rules });
     }
     this.onLimitsChanged?.();

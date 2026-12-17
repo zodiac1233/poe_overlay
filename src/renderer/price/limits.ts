@@ -1,4 +1,4 @@
-import type { TradeLimits } from '../../shared/price';
+import { estimatedTradeUsage, type TradeLimits } from '../../shared/price';
 import { element } from './filters';
 
 function age(ms: number) {
@@ -17,35 +17,45 @@ export function searchLimits(search: HTMLButtonElement, state: () => { busy: boo
   let limits: TradeLimits;
   let hovered = false;
   let timer: number | undefined;
-  const ages = new Map<HTMLElement, number>();
+  const ticks: Array<(now: number) => void> = [];
 
   function render(data: TradeLimits) {
     limits = data;
     const body = table.tBodies[0];
     body.replaceChildren();
-    ages.clear();
+    ticks.length = 0;
     table.hidden = !data.windows.length;
     empty.hidden = !table.hidden;
     for (const { endpoint, observedAt, rules } of data.windows) {
-      for (const [index, { rule, seconds, used, limit }] of rules.entries()) {
+      for (const [index, budget] of rules.entries()) {
+        const { rule, seconds, limit } = budget;
         const row = body.insertRow();
         if (!index) {
           row.className = 'limit-group';
           const name = row.insertCell();
           name.rowSpan = rules.length;
           const time = element('small');
-          ages.set(time, observedAt);
+          ticks.push(now => { time.textContent = age(now - observedAt); });
           name.append(endpoint === 'search' ? 'Search' : 'Fetch', time);
         }
         row.insertCell().textContent = rule === 'ip' ? 'IP' : rule;
         row.insertCell().textContent = seconds + 's';
         const usage = row.insertCell();
         const meter = element('div', '', 'limit-meter');
-        const fraction = Math.min(1, used / limit);
-        meter.style.setProperty('--usage', fraction * 100 + '%');
-        row.dataset.level = fraction === 1 ? 'full' : fraction >= 0.75 ? 'high' : 'normal';
-        usage.append(used + ' / ' + limit, meter);
-        row.insertCell().textContent = String(Math.max(0, limit - used));
+        const count = document.createTextNode('');
+        usage.append(count, meter);
+        const left = row.insertCell();
+        let displayed: number | undefined;
+        ticks.push(now => {
+          const used = estimatedTradeUsage(budget, observedAt, now);
+          if (used === displayed) return;
+          displayed = used;
+          const fraction = Math.min(1, used / limit);
+          meter.style.setProperty('--usage', fraction * 100 + '%');
+          row.dataset.level = fraction === 1 ? 'full' : fraction >= 0.75 ? 'high' : 'normal';
+          count.data = used + ' / ' + limit;
+          left.textContent = String(Math.max(0, limit - used));
+        });
       }
     }
     update();
@@ -68,7 +78,7 @@ export function searchLimits(search: HTMLButtonElement, state: () => { busy: boo
       : limits.autoAt > now ? 'Auto delay · ' + remaining(limits.autoAt)
       : 'Ready';
     status.classList.toggle('waiting', wait > now || due > now || limits.autoAt > now);
-    for (const [node, observed] of ages) node.textContent = age(now - observed);
+    for (const tick of ticks) tick(now);
     timer = window.setTimeout(show, 500);
   }
 

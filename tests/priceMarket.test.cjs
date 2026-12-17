@@ -655,3 +655,26 @@ test('long soft pacing stays bounded and a rejected query can confirm a fresh bu
   assert.ok(failed.message);
   assert.ok(market.nextSearchAt(true)<=now);
 });
+
+test('display estimates expire separately for staggered requests and different windows', async () => {
+  const { estimatedTradeUsage } = require('../src/shared/price.ts');
+  let now = 100000;
+  let count = 1;
+  const market = new PriceMarket(async () => Response.json({total:0,result:[]},{headers:{
+    'X-Rate-Limit-Rules':'account,ip',
+    'X-Rate-Limit-Account':'3:5:30', 'X-Rate-Limit-Account-State':(++count)+':5:0',
+    'X-Rate-Limit-IP':'8:10:30,15:60:60', 'X-Rate-Limit-IP-State':count+':10:0,'+(count+2)+':60:0'
+  }}),()=>now);
+  await market.search(request());
+  now += 2000;
+  await market.search(request({league:'Hardcore'}));
+  const [{observedAt,rules}] = market.tradeLimits('poe2',false).windows;
+  const usage = at => [5,10,60].map(s => estimatedTradeUsage(rules.find(r=>r.seconds===s),observedAt,at));
+  assert.deepEqual(usage(104999),[3,3,5]);
+  assert.deepEqual(usage(105000),[1,3,5]);
+  assert.deepEqual(usage(107000),[0,3,5]);
+  assert.deepEqual(usage(110000),[0,1,5]);
+  assert.deepEqual(usage(116000),[0,0,5]);
+  assert.deepEqual(usage(162000),[0,0,0]);
+  assert.equal(market.nextSearchAt(),107000);
+});
