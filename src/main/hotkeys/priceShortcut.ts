@@ -28,6 +28,7 @@ export class PriceShortcut {
   private registered = '';
   private stop?: () => void;
   private lastTrigger = 0;
+  onGameActive?: (active: boolean) => void;
   constructor(
     private shortcuts: Pick<GlobalShortcut, 'register' | 'unregister'>,
     private panelFocused: () => boolean,
@@ -46,11 +47,16 @@ export class PriceShortcut {
     this.toggle();
   };
 
+  get enabledInGame() { return !!this.registered && this.gameActive(); }
+
   // Called on both foreground notifications and Electron focus events. The
   // native event can arrive before Electron knows the panel has focus.
   sync = () => {
     const wanted = this.key && (this.panelFocused() || this.gameActive()) ? this.key : '';
-    if (this.registered === wanted) return;
+    if (this.registered === wanted) {
+      this.onGameActive?.(this.enabledInGame);
+      return;
+    }
     if (this.registered) this.shortcuts.unregister(this.registered);
     this.registered = '';
     if (wanted) {
@@ -59,6 +65,7 @@ export class PriceShortcut {
         else console.warn('[Price] Shortcut in use. Choose another key under Controls.');
       } catch { console.warn('[Price] Cannot register shortcut.'); }
     }
+    this.onGameActive?.(this.enabledInGame);
   };
 
   set(key: string): boolean {

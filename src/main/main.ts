@@ -167,7 +167,6 @@ class OverlayApp {
     private hotkeyConfigurator: HotkeyConfigurator | null = null;
     private currentRegisteredHotkey: string | null = null; // Track currently registered hotkey to avoid re-registration
     private clickOutsideCheckInterval: NodeJS.Timeout | null = null; // Polling interval for click-outside detection
-    private lastMousePosition: { x: number; y: number } | null = null; // Track mouse position for click detection
     private updateDownloaded?: string;
     private readonly updates = new UpdateChecks(getOverlayAppVersion(), app.isPackaged ? autoUpdater : null,
         () => this.updateDownloaded);
@@ -471,6 +470,8 @@ class OverlayApp {
             console.log(`[Main] Leveling window will be created on-demand for ${this.overlayVersion.toUpperCase()}`);
 
             this.updateSplash('Creating tray');
+            this.priceShortcut.onGameActive = active => this.prepareItemWindows(active);
+            app.once('before-quit', () => this.priceShortcut.dispose());
             this.priceReady = !bindingError(this.getPriceHotkey(), this.getHotkeyKey())
                 && this.priceShortcut.set(this.getPriceHotkey());
             this.createAppTray();
@@ -644,7 +645,6 @@ class OverlayApp {
             app.on('will-quit', () => {
                 this.activeCapture?.abort();
                 this.priceWindow?.close();
-                this.priceShortcut.dispose();
                 try { globalShortcut.unregisterAll(); } catch {}
                 try { this.removeUiohookMouseDown?.(); } catch {}
                 this.removeUiohookMouseDown = null;
@@ -1688,80 +1688,88 @@ class OverlayApp {
     private persistImageCacheMap() { this.imageCache.persist(); }
     private async downloadImageToCache(url: string): Promise<string | null> { return this.imageCache.download(url); }
 
-    // Take one fresh item snapshot for either hotkey. Only the destination
-    // and Craft's saved-view fallback depend on which binding was pressed.
+    // Prepare only empty UI while the game owns the shortcut. Item data,
+    // sign-in checks and Trade stay behind an explicit lookup.
+    private prepareItemWindows(active: boolean) {
+        if (!active) {
+            this.priceWindow?.discardPrepared();
+            return;
+        }
+        if (this.priceWindow?.open) return;
+        this.ensureTargetIndicatorWindow();
+        void import('./price/priceWindow.js').then(({ PriceWindow }) => {
+            if (!this.priceShortcut.enabledInGame || this.priceWindow?.open) return;
+            (this.priceWindow ??= new PriceWindow()).prepare();
+        }).catch(() => console.warn('[Price] Will load the price panel on demand'));
+    }
+
     private async handleItemHotkey(action: 'craft' | 'price') {
         if (this.priceWindow?.open && !this.priceWindow.stayOpen) {
-            // A repeated key while the first render is pending must not close an unseen panel.
+            // A repeated key during first paint must not close an unseen panel.
             if (action !== 'price' || this.priceWindow.visible) this.priceWindow.close(true);
             return;
         }
-        const craft = action === 'craft';
         const game = foregroundGame();
-        if (!craft && !game) return;
+        if (action === 'price' && !game) return;
         const capture = ItemCapture.start(this.activeCapture);
         if (!capture) return;
-        if (!craft || this.activeCapture) this.hideTargetIndicator();
-        if (this.activeCapture && !this.isOverlayVisible) {
-            // A new press superseded a pending clipboard wait.
-            this.finishGameReturn(false);
-        }
-        let keepMarker = false;
         this.activeCapture = capture;
+        let keepMarker = false;
         try {
-            let text: string | undefined;
-            let cursor: Electron.Point | undefined;
-            // A confirmed non-game window opens Craft's saved view directly.
+            // Outside the game, Craft can still open the last saved view.
             if (game !== null) {
-                console.debug('[Hotkey] Starting item capture', action);
-                try { cursor = screen.getCursorScreenPoint(); } catch {}
-                if (craft) {
-                    if (game && !this.isOverlayVisible && this.overlayWindow) {
-                        this.endGameReturn = trackGameReturn(this.overlayWindow, game);
-                    }
-                    if (cursor) {
-                        this.lastMousePosition = cursor;
-                        void this.showTargetIndicator(cursor).catch(() => {});
-                    }
-                }
-                const focused = () => !capture.signal.aborted && (!game || foregroundGame()?.hwnd === game.hwnd);
-                text = await capture.read({
-                    clipboard, sequence: clipboardSequence,
-                    sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown),
-                    focused,
-                    extraDelay: this.settingsService?.get('clipboardDelay')
-                });
-                if (capture.signal.aborted) return;
-                console.debug('[Hotkey] Item capture', action, text ? 'received' : 'missed');
-            }
-
-            if (craft && text) {
-                const opened = await this.openCapturedCraft(text, capture.signal);
-                if (opened === 'disabled') return;
-                if (opened) {
-                    keepMarker = true;
+                const { text, cursor, dismissMarker } = await this.captureItem(capture, game);
+                if (capture.signal.aborted || (game && foregroundGame()?.hwnd !== game.hwnd)) return;
+                if (action === 'price') {
+                    if (text && game) keepMarker = await this.openPrice({ game, cursor, text, capture, dismissMarker });
                     return;
                 }
+                if (game && !this.isOverlayVisible && this.overlayWindow) {
+                    this.endGameReturn = trackGameReturn(this.overlayWindow, game);
+                }
+                if (text) {
+                    const opened = await this.openCapturedCraft(text, capture.signal);
+                    if (opened === 'disabled') return;
+                    if (opened) {
+                        keepMarker = true;
+                        return;
+                    }
+                }
             }
-            // Do not move focus while the simulated keys are still down.
             await capture.released;
             if (capture.signal.aborted || (game && foregroundGame()?.hwnd !== game.hwnd)) return;
-            if (!craft) {
-                if (text && game) await this.openPrice({ game, cursor, text, signal: capture.signal });
-            } else {
-                this.hideTargetIndicator();
-                if (!this.isOverlayVisible && !this.restoreLastOverlayView({ focus: true })) {
-                    this.showDefaultOverlay({ focus: true });
-                }
+            if (!this.isOverlayVisible && !this.restoreLastOverlayView({ focus: true })) {
+                this.showDefaultOverlay({ focus: true });
             }
         } finally {
             await capture.released;
             if (this.activeCapture === capture) {
-                if (craft && !keepMarker) this.hideTargetIndicator();
-                if (craft && !this.isOverlayVisible) this.finishGameReturn(false);
+                if (!keepMarker || capture.signal.aborted) this.hideTargetIndicator();
+                if (!this.isOverlayVisible) this.finishGameReturn(false);
                 this.activeCapture = undefined;
             }
         }
+    }
+
+    // Deliberately has no destination argument. Both shortcuts mark the same
+    // point and deliver the first fresh item as soon as Ctrl+C produces it.
+    private async captureItem(capture: ItemCapture, game?: GameWindow) {
+        let cursor: Electron.Point | undefined;
+        try { cursor = screen.getCursorScreenPoint(); } catch {}
+        if (cursor) void this.showTargetIndicator(cursor).catch(() => {});
+        else this.hideTargetIndicator();
+        const revision = this.indicatorRevision;
+        const dismissMarker = () => {
+            if (revision === this.indicatorRevision) this.hideTargetIndicator();
+        };
+        const focused = () => !capture.signal.aborted && (!game || foregroundGame()?.hwnd === game.hwnd);
+        const text = await capture.read({
+            clipboard, sequence: clipboardSequence,
+            sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown),
+            focused,
+            extraDelay: this.settingsService?.get('clipboardDelay')
+        });
+        return { text, cursor, dismissMarker };
     }
 
     private async openCapturedCraft(rawText: string, signal: AbortSignal): Promise<boolean | 'disabled'> {
@@ -1773,10 +1781,8 @@ class OverlayApp {
                 if (!this.restoreLastOverlayView({ focus: false })) {
                     this.showDefaultOverlay({ focus: false });
                 }
-            } else {
-                this.hideTargetIndicator();
             }
-            // If overlay is already visible (pinned), do nothing - don't steal focus
+            // A repeat over the same item still plays the shared marker.
             return true;
         }
 
@@ -1974,7 +1980,7 @@ class OverlayApp {
     private hideTargetIndicator() {
         this.indicatorRevision++;
         if (!this.targetIndicatorWindow || this.targetIndicatorWindow.isDestroyed()) return;
-        try { this.targetIndicatorWindow.hide(); } catch {}
+        try { if (this.targetIndicatorWindow.isVisible()) this.targetIndicatorWindow.hide(); } catch {}
     }
 
     private async showTargetIndicator(point: { x: number; y: number }) {
@@ -2206,21 +2212,22 @@ class OverlayApp {
     }
 
     // Only the tray opens an empty panel for an intentional paste.
-    private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; signal: AbortSignal }) {
+    private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; capture: ItemCapture; dismissMarker: () => void }): Promise<boolean> {
         if (this.priceWindow?.open) {
-            if (!this.priceWindow.stayOpen) return this.priceWindow.close(!!item);
-            if (!item || (!item.signal.aborted && foregroundGame()?.hwnd === item.game.hwnd)) {
-                this.priceWindow.revisit(item?.text);
+            if (!this.priceWindow.stayOpen) { this.priceWindow.close(!!item); return false; }
+            if (!item || (!item.capture.signal.aborted && foregroundGame()?.hwnd === item.game.hwnd)) {
+                return this.priceWindow.revisit(item?.text, item?.dismissMarker);
             }
-            return;
+            return false;
         }
-        if (!this.settingsService) return;
+        if (!this.settingsService) return false;
         try {
             const { PriceWindow } = await import('./price/priceWindow.js');
-            if (item && (item.signal.aborted || foregroundGame()?.hwnd !== item.game.hwnd)) return;
+            if (item && (item.capture.signal.aborted || foregroundGame()?.hwnd !== item.game.hwnd)) return false;
             this.startupWindowChosen = true;
             this.priceWindow ??= new PriceWindow();
             this.priceWindow.show({
+                capture: item?.capture, dismissMarker: item?.dismissMarker,
                 game: this.overlayVersion, source: item?.game, cursor: item?.cursor, text: item?.text,
                 settings: this.settingsService, league: this.merchantHistoryLeague,
                 prices: this.historyPrices, historyFile: league => this.historyFile(league),
@@ -2230,10 +2237,12 @@ class OverlayApp {
                 hasSession: () => this.hasPoeSession(),
                 login: () => this.openPoeLoginWindow()
             });
+            return this.priceWindow.open;
         } catch {
-            if (item?.signal.aborted) return;
+            if (item?.capture.signal.aborted) return false;
             this.priceWindow?.close();
             console.warn('[Price] Could not open the price check');
+            return false;
         }
     }
 

@@ -19,6 +19,8 @@ export { priceTarget } from './viewport.js';
 interface OpenOptions {
   game: OverlayVersion;
   source?: GameWindow;
+  capture?: { released: Promise<boolean>; signal: AbortSignal };
+  dismissMarker?: () => void;
   cursor?: Electron.Point;
   text?: string;
   league: string;
@@ -90,10 +92,66 @@ export class PriceWindow {
   get focused() { return this.open && !!this.win?.isFocused(); }
   close(restore = false) { this.dispose?.(restore); }
 
-  revisit(text?: string) {
-    if (!this.visible || !this.pinned) return;
-    if (text) this.win?.webContents.send('price-capture', text);
-    else this.win?.focus();
+  private prepared?: ReturnType<PriceWindow['createPage']>;
+  private dismissMarker?: () => void;
+
+  // Only the static page is prepared. Its first IPC waits for a real
+  // lookup, and each page handles one opening before being destroyed.
+  private createPage(bounds: Electron.Rectangle) {
+    const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '../../../resources');
+    const win = new BrowserWindow({
+      ...bounds, useContentSize: true, show: false, transparent: true, backgroundColor: '#00000000', frame: false,
+      resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, hasShadow: false, alwaysOnTop: true, focusable: true, enableLargerThanScreen: true,
+      title: 'XileHUD Price Check',
+      webPreferences: {
+        nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
+        preload: join(resources, 'price', 'preload.cjs')
+      }
+    });
+    const destroy = () => { if (!win.isDestroyed()) win.destroy(); };
+    win.webContents.once('render-process-gone', destroy);
+    win.webContents.once('did-fail-load', destroy);
+    win.webContents.once('preload-error', destroy);
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', event => event.preventDefault());
+    disableWindowTransitions(win);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setMenu(null);
+
+    let start!: (context?: Promise<PriceContext | void>) => void;
+    const context = new Promise<PriceContext | void>(resolve => { start = resolve; });
+    win.webContents.ipc.handleOnce('price-start', () => context);
+    win.once('closed', () => start());
+    const page = process.env.NODE_ENV === 'development' && !app.isPackaged
+      ? win.loadURL('http://localhost:5173/src/renderer/price.html')
+      : win.loadFile(join(__dirname, '../../renderer/src/renderer/price.html'));
+    void page.catch(destroy);
+    return { win, start };
+  }
+
+  prepare() {
+    if (this.open || this.prepared) return;
+    const page = this.prepared = this.createPage(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+    page.win.once('closed', () => {
+      if (this.prepared === page) this.prepared = undefined;
+    });
+  }
+
+  discardPrepared() {
+    const page = this.prepared;
+    this.prepared = undefined;
+    if (page && !page.win.isDestroyed()) page.win.destroy();
+  }
+
+  revisit(text?: string, dismissMarker?: () => void) {
+    if (!this.visible || !this.pinned) return false;
+    if (text) {
+      this.dismissMarker?.();
+      this.dismissMarker = dismissMarker;
+      this.win?.webContents.send('price-capture', text);
+    } else this.win?.focus();
+    return true;
   }
 
   show(options: OpenOptions) {
@@ -106,17 +164,10 @@ export class PriceWindow {
     const anchor = options.cursor ?? screen.getCursorScreenPoint();
     const measure = () => priceArea(screen, anchor, source && gameClientRect(source));
     const area = measure();
-    const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '../../../resources');
-    const win = this.win = new BrowserWindow({
-      ...area.bounds, useContentSize: true, show: false, transparent: true, backgroundColor: '#00000000', frame: false,
-      resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, hasShadow: false, alwaysOnTop: true, focusable: true, enableLargerThanScreen: true,
-      title: 'XileHUD Price Check',
-      webPreferences: {
-        nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
-        preload: join(resources, 'price', 'preload.cjs')
-      }
-    });
+    const page = this.prepared ?? this.createPage(area.bounds);
+    this.prepared = undefined;
+    const win = this.win = page.win;
+    this.dismissMarker = options.dismissMarker;
     const ipc = win.webContents.ipc;
     const release = source && trackGameReturn(win, source);
     let plan: PricePlan | undefined;
@@ -152,6 +203,8 @@ export class PriceWindow {
     const close = this.dispose = (restore: boolean) => {
       if (disposed) return;
       disposed = true;
+      this.dismissMarker?.();
+      this.dismissMarker = undefined;
       this.win = undefined;
       this.dispose = undefined;
       clearTimeout(deadline);
@@ -171,18 +224,13 @@ export class PriceWindow {
     win.once('closed', () => close(false));
     win.on('blur', () => {
       if (!this.pinned) close(false);
-      else options.onFocusChange?.();
+      else {
+        this.dismissMarker?.();
+        this.dismissMarker = undefined;
+        options.onFocusChange?.();
+      }
     });
     win.on('close', () => close(true));
-    win.webContents.once('render-process-gone', fail);
-    win.webContents.once('did-fail-load', fail);
-    win.webContents.once('preload-error', fail);
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.webContents.on('will-navigate', event => event.preventDefault());
-    disableWindowTransitions(win);
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setMenu(null);
-
     let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
     this.pinned = !!prefs.stayOpen;
     const readSales = options.historyFile && saleReader(options.historyFile);
@@ -231,7 +279,7 @@ export class PriceWindow {
         return { message: 'Could not read that item. Copy one English item with Ctrl+C, then paste it here.' };
       }
     }
-    ipc.handleOnce('price-start', async (): Promise<PriceContext> => {
+    const initialContext = async (): Promise<PriceContext> => {
       const result = options.text ? await parse(options.text) : { item: undefined };
       options.text = undefined;
       const loggedIn = await sessionReady;
@@ -240,21 +288,30 @@ export class PriceWindow {
       lastLayout = JSON.stringify(viewport);
       return { ...prefs, ...result, loggedIn, viewport, game, tradeLimits: tradeLimits(), leagues: leagueChoices(game),
         defaultChoices: game === 'poe2' ? defaultRuneChoices() : undefined };
-    });
-    ipc.once('price-ready', () => {
+    };
+    ipc.once('price-ready', async () => {
       if (disposed) return;
       clearTimeout(deadline);
       // A fresh clipboard write may still be incomplete or unreadable.
       // Never reveal the paste screen or take game focus on a missed hotkey.
-      if (source && (!plan || foregroundGame()?.hwnd !== source.hwnd)) return close(false);
-      win.show();
+      const lostSource = () => options.capture?.signal.aborted || (source && foregroundGame()?.hwnd !== source.hwnd);
+      if ((source && !plan) || lostSource()) return close(false);
+      // Paint passively just like Craft. Only keyboard focus must wait for
+      // the synthetic key-up so no part of Ctrl+C lands in the panel.
+      if (options.capture) {
+        win.showInactive();
+        await options.capture.released;
+        if (disposed) return;
+        if (lostSource() && !win.isFocused()) return close(false);
+      } else win.show();
       if (disposed) return;
       refreshViewport();
       screen.on('display-metrics-changed', refreshViewport);
       screen.on('display-removed', refreshViewport);
       win.focus();
     });
-    ipc.handle('price-paste', (_, text?: string) => {
+    ipc.handle('price-paste', (_, text?: string, fromHotkey?: boolean) => {
+      if (!fromHotkey) this.dismissMarker?.();
       marker = undefined;
       return parse(text ?? clipboard.readText());
     });
@@ -321,9 +378,6 @@ export class PriceWindow {
     });
     ipc.on('price-cancel', () => market.cancel());
     ipc.once('price-close', () => close(true));
-    const page = process.env.NODE_ENV === 'development' && !app.isPackaged
-      ? win.loadURL('http://localhost:5173/src/renderer/price.html')
-      : win.loadFile(join(__dirname, '../../renderer/src/renderer/price.html'));
-    void page.catch(fail);
+    page.start(initialContext().catch(fail));
   }
 }

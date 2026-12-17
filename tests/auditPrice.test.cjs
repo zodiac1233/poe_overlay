@@ -135,3 +135,50 @@ test('unrestricted stack searches request rates for currencies discovered on lis
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(ctx.result.rates.regal?.value,0.01);
 });
+
+test('both hotkeys mark once, copy once and route the same snapshot before key-up', async () => {
+  const body = fragment(read('main/main.ts'),'private async handleItemHotkey(', 'private async openCapturedCraft(');
+  const { ItemCapture } = require('../src/main/hotkeys/itemCapture.ts');
+  const item = 'Item Class: Bows\nRarity: Rare\nDusk Flight\nGemini Bow';
+  const point = { x: 88, y: 100 };
+  for (const action of ['price','craft']) {
+    let release, rev = 17, delivered, current = { hwnd: 43n };
+    const trace = [];
+    const App = vm.runInNewContext(compiled('class App { '+body+' }')+';App', {
+      ItemCapture, foregroundGame: () => current, screen: { getCursorScreenPoint: () => point },
+      clipboardSequence: () => rev, clipboard: { readText() { trace.push('read'); return item; } }
+    });
+    const app = Object.assign(new App(), {
+      indicatorRevision: 0,
+      async showTargetIndicator(cursor) {
+        this.indicatorRevision++;
+        assert.equal(cursor,point);
+        trace.push('mark');
+      },
+      hideTargetIndicator() { trace.push('hide'); },
+      finishGameReturn() {},
+      trySimulateCopyShortcut(sent, focused, before) {
+        assert.ok(focused());
+        trace.push('copy');
+        before(); rev++; sent();
+        return new Promise(resolve => { release = resolve; });
+      },
+      openCapturedCraft(text) { trace.push('craft'); delivered = text; return true; },
+      openPrice({text, cursor}) { assert.equal(cursor,point); trace.push('price'); delivered = text; return true; }
+    });
+    const pending = app.handleItemHotkey(action);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(trace,['mark','copy','read',action]);
+    assert.equal(delivered,item);
+    release(true);
+    await pending;
+    assert.equal(app.activeCapture,undefined);
+    assert.equal(trace.includes('hide'),false);
+    trace.length = 0;
+    const lost = app.handleItemHotkey(action);
+    current = null;
+    release(true);
+    await lost;
+    assert.deepEqual(trace,['mark','copy','hide']);
+  }
+});

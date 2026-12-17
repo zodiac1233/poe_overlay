@@ -1,5 +1,5 @@
 XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
-Unofficial XileHUD 0.7.27 Windows x64 build, modified 2026-12-17
+Unofficial XileHUD 0.7.28 Windows x64 build, modified 2026-12-17
 
 The Price Check preview adds an on-demand trade search for both games.
 See resources/price/NOTICE.txt for the MIT-licensed catalog sources.
@@ -41,7 +41,7 @@ Merchant History uses the original website sign-in. The item database
 and leveling guide work without signing in.
 
 XileHUD is licensed under GPL-3.0-only. See LICENSE.XileHUD.txt and the
-corresponding XileHUD-0.7.27-source.zip distributed with this build.
+corresponding XileHUD-0.7.28-source.zip distributed with this build.
 The game and its artwork belong to Grinding Gear Games. Item references
 come from PoE2DB, PoEDB, RePoE and the public Path of Exile trade index.
 The new tree and modifier data uses GGG's official exports and Path of

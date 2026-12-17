@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('priceCheck', {
   ready: () => ipcRenderer.send('price-ready'),
   onTradeLimits: callback => { ipcRenderer.on('price-limits', (_, limits) => callback(limits)); },
   onViewport: callback => { ipcRenderer.on('price-viewport', (_, view) => callback(view)); },
-  paste: text => ipcRenderer.invoke('price-paste', text),
+  paste: (text, fromHotkey) => ipcRenderer.invoke('price-paste', text, fromHotkey),
   project: (revision, edit) => ipcRenderer.invoke('price-project', revision, edit),
   sales: selection => ipcRenderer.invoke('price-sales', selection),
   regions: rects => ipcRenderer.send('price-regions', rects),

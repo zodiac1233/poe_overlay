@@ -70,8 +70,7 @@ async function main() {
   assert.equal(priceTarget({ x: -2500, y: 0 }, gameRect, view).edge, 'left');
   assert.equal(priceTarget({ x: 1, y: 0 }, gameRect, view), undefined);
   assert.equal(priceTarget({ x: -2500, y: 1400 }, gameRect, view), undefined);
-  // Compare the rendered styles in both built pages, including the animation
-  // names and timing. The anchor itself must never scale or intercept input.
+  // Both hotkeys use this one click-through marker, independent of the panel.
   const markerStyle = `(() => {
     const marker = document.getElementById('item-marker');
     return Array.from(marker.children, ring => {
@@ -83,6 +82,17 @@ async function main() {
   await lookup.loadFile(join(root, 'dist/renderer/src/renderer/itemMarker.html'));
   await lookup.webContents.executeJavaScript("document.getElementById('item-marker').hidden = false");
   const lookupStyle = await lookup.webContents.executeJavaScript(markerStyle);
+  await lookup.webContents.executeJavaScript("document.querySelector('#item-marker').style.cssText='left:63px;top:88px'");
+  assert.deepEqual(await lookup.webContents.executeJavaScript(`(() => {
+    const m = document.querySelector('#item-marker'), r = m.getBoundingClientRect();
+    return [r.width,r.x + r.width/2,r.y + r.height/2,getComputedStyle(m).pointerEvents];
+  })()`), [34,63,88,'none']);
+  lookup.showInactive();
+  await until(() => lookup.webContents.executeJavaScript(`(() => {
+    const anchor = document.getElementById('item-marker');
+    return !anchor.getAnimations({subtree:true}).length && getComputedStyle(anchor.firstElementChild).opacity === '0' &&
+      getComputedStyle(anchor.lastElementChild).opacity === '0.92';
+  })()`), 'pulse fades and the selected item stays marked');
   lookup.destroy();
   assert.equal(lookupStyle.length, 2);
   assert.equal(lookupStyle[0].at(-1), '0.36s');
@@ -133,17 +143,9 @@ async function main() {
       return frame.width === bounds.width && frame.height === bounds.height &&
         await js('innerHeight === ' + frame.height + ' && innerWidth === ' + frame.width);
     }, 'viewport resize');
-    const { frame, marker, interactive } = await js(`(() => {
-      const ring = document.querySelector('#item-marker');
-      return { frame: document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON(),
-        marker: ring.getBoundingClientRect().toJSON(), interactive: getComputedStyle(ring).pointerEvents };
-    })()`);
+    const frame = await js(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
     const win = active()[0].getContentBounds();
-    assert.equal(interactive, 'none');
-    assert.equal(marker.width, 34);
-    assert.deepEqual(await js(markerStyle), lookupStyle, 'Trade and item lookup must use the same pulse and marker');
-    assert.ok(Math.abs(win.x + marker.x + marker.width / 2 - point.x) < 1);
-    assert.ok(Math.abs(win.y + marker.y + marker.height / 2 - point.y) < 1);
+    assert.equal(await js("document.querySelectorAll('#item-marker').length"), 0, 'no duplicate pulse in Price Check');
     assert.ok(frame.width > 0 && frame.left >= 0 && frame.right <= win.width + 1, selector);
     if (win.height >= 680 && selector === '#panel') {
       assert.equal(frame.height, win.height);
@@ -172,9 +174,11 @@ async function main() {
   async function show(game, text, cursor, source) {
     assert.equal(active().length, 0);
     panel.show({ game, text, cursor, source, league: 'Standard', settings, prices,
+      capture: source && {signal:new AbortController().signal, released:Promise.resolve(true)},
       historyFile: league => join(temp,game+'-'+league), readTiers: async () => [],
       hasSession: async () => loggedIn, login: async () => {} });
     await until(() => panel.open && active()[0].isVisible(), 'visible panel');
+    if (source) await until(() => panel.focused, 'price shortcuts enabled after key release');
     assert.equal(active().length, 1);
     assert.equal(await js('typeof window.require'), 'undefined');
   }
@@ -204,17 +208,40 @@ async function main() {
     await closed();
     assert.deepEqual([shown,focused,requests.length], [0,0,0]);
   }
+  // Prepare a blank page and discard it on a foreground change. Nothing
+  // should be shown or requested until the common hotkey delivers an item.
+  panel.prepare();
+  panel.prepare();
+  assert.equal(active().length, 1);
+  await until(() => !active()[0].webContents.isLoading(), 'idle renderer');
+  assert.equal(panel.open, false);
+  panel.discardPrepared();
+  await closed();
+  panel.prepare();
+  const prepared = active()[0];
+  await until(() => !prepared.webContents.isLoading(), 'preloaded price page');
+  assert.deepEqual([shown,focused,requests.length], [0,0,0]);
+  let release, dismissed = 0;
+  const capture = new AbortController();
+  capture.released = new Promise(resolve => { release = resolve; });
+  panel.show({game:'poe2',source,text:bow,cursor:stash,settings,league:'Standard',capture,
+    dismissMarker:()=>dismissed++,readTiers:async()=>[],hasSession:async()=>false,login:async()=>{}});
+  await until(() => panel.visible, 'passive first paint before key release');
+  assert.equal(active()[0], prepared);
+  assert.equal(await js("document.querySelector('#name').textContent"),'Dusk Flight');
+  assert.equal(focused,0);
+  windows.foregroundGame = () => null;
+  release(true);
+  await closed();
+  assert.equal(dismissed,1);
+  assert.equal(focused,0, 'no focus theft on Alt+Tab');
+  windows.foregroundGame = () => source;
   app.removeListener('browser-window-created', watch);
   await show('poe2', bow, stash, source);
   windows.foregroundGame = foreground;
   const rowHeight = () => js("document.querySelector('#signInRow').offsetHeight");
   assert.ok(await rowHeight() > 0);
   await assertPlacement(stash);
-  await until(() => js(`(() => {
-    const anchor = document.getElementById('item-marker');
-    return !anchor.getAnimations({subtree:true}).length && getComputedStyle(anchor.firstElementChild).opacity === '0' &&
-      getComputedStyle(anchor.lastElementChild).opacity === '0.92';
-  })()`), 'pulse fades and the selected item stays marked');
   await click('#preferences');
   await assertPlacement(stash, '#settings');
   const info = await js("document.querySelector('#viewportInfo').innerText");
@@ -291,7 +318,7 @@ async function main() {
   assert.ok(await rowHeight() > 0, 'checking the preference does not mean login succeeded');
   await closeWith("document.querySelector('#close').click()");
   await show('poe1');
-  assert.ok(await js("document.querySelector('#item-marker').hidden"));
+  assert.ok(await js("!document.body.dataset.source"));
   assert.equal(settings.get('priceCheck').poe1.target, undefined);
   assert.equal(settings.get('priceCheck').poe1.viewport, undefined);
   assert.ok(await js("document.querySelector('#signed').checked"));
@@ -309,12 +336,12 @@ async function main() {
   await until(() => js("document.querySelector('#name').textContent === 'Flame Knot'"), 'replacement item');
   screen.emit('display-metrics-changed', {}, screen.getPrimaryDisplay(), ['workArea']);
   await wait(125);
-  assert.ok(await js("document.querySelector('#item-marker').hidden && !document.body.dataset.source"));
+  assert.ok(await js("!document.body.dataset.source"));
   active()[0].emit('blur');
   await closed();
   await show('poe2', 'invalid item', stash);
   assert.ok(await js("document.querySelector('#workbench').hidden"));
-  assert.ok(await js("document.querySelector('#item-marker').hidden"));
+  assert.ok(await js("!document.body.dataset.source"));
   await closeWith("document.body.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}))");
   assert.equal(requests.length, 2);
   loggedIn = true;

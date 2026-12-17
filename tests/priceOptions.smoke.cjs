@@ -408,9 +408,11 @@ Adds 16 to 23 Fire Damage (fractured)
   await checkGroups('#rows', ['P5','P1',1,'S1','S2','S2']);
   await click(modToggle);
   assert.match(await js("document.querySelector('#rows .affix-divider + .row .text').title"), /of the Sniper/);
-  const marker = () => js("document.getElementById('item-marker').getBoundingClientRect().toJSON()");
-  const initialMarker = await marker();
-  assert.ok(initialMarker.width > 0);
+  const placement = () => js("[document.body.dataset.source, document.body.style.getPropertyValue('--reserved')]");
+  // Let the one-time 100ms window manager bounds correction finish first.
+  await wait(130);
+  const initialPlacement = await placement();
+  assert.ok(initialPlacement.every(Boolean));
   assert.equal(await limitHover(),false, 'idle search waits before showing the tooltip');
   await see("!document.querySelector('#tradeLimits').hidden");
   assert.equal(await js("document.querySelector('#tradeLimits table').hidden"),true);
@@ -428,7 +430,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await twoLines(), true);
   assert.doesNotMatch(await js("document.querySelector('#rows').textContent"), /of the Sniper|Prefix|Suffix/);
   assert.equal(await visible('quality'), false);
-  assert.deepEqual(await marker(), initialMarker, 'saving rune defaults moved the marker');
+  assert.deepEqual(await placement(), initialPlacement, 'saving rune defaults moved the panel anchor');
   assert.equal(calls.length,0);
   await click('#runes');
   await see("document.querySelectorAll('.socket').length===2");
@@ -443,7 +445,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelectorAll('#rows .rune-art').length"), 0);
   await checkArt('#runes', ['Greater Iron Rune', 'Greater Desert Rune']);
   assert.equal(await js("document.querySelectorAll('#rows .source.rune').length"),0);
-  assert.deepEqual(await marker(), initialMarker, 'changing a rune moved the marker');
+  assert.deepEqual(await placement(), initialPlacement, 'changing a rune moved the panel anchor');
   await js(`document.querySelector('${pdps}').dispatchEvent(new WheelEvent('wheel',{deltaY:-1}))`);
   const tuned = await number();
   await change('[data-slot="1"]','Perfect Iron Rune');

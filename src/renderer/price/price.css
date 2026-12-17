@@ -663,4 +663,3 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 #sales > div { padding-top: 7px; }
 #sales > div > button { width: 100%; justify-content: center; }
 body.stay-open { background: transparent; }
-body.stay-open #item-marker { display: none; }

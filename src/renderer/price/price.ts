@@ -379,17 +379,13 @@ function updateViewport(view: PriceViewport) {
 }
 
 function placePanel(target?: PriceViewport['target']) {
-  const marker = get('item-marker');
   const panel = get('panel');
-  marker.hidden = !target;
   if (!target) {
     delete document.body.dataset.source;
     panel.dataset.side = context.side;
     return;
   }
-  const { edge, x, y, panelWidth } = target;
-  marker.style.left = x + 'px';
-  marker.style.top = y + 'px';
+  const { edge, x, panelWidth } = target;
   // Reserve the entire game panel, plus room around the point if the
   // player uses a centred UI or checked an item outside the normal grid.
   const distance = edge === 'left' ? x : window.innerWidth - x;
@@ -402,7 +398,7 @@ async function paste(text?: string, fromHotkey = false) {
   if (modalOpen()) return;
   loadingItem(true);
   const order = generation;
-  const response = await api.paste(text).catch(() => ({ message: 'Could not paste this item. Copy it in the game and try again.' }));
+  const response = await api.paste(text, fromHotkey).catch(() => ({ message: 'Could not paste this item. Copy it in the game and try again.' }));
   if (order !== generation) return;
   loadingItem(false);
   // A repeated lookup in Stay open mode keeps the panel where the user put it.

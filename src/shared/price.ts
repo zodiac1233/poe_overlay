@@ -206,7 +206,7 @@ export interface PriceBridge {
   start(): Promise<PriceContext>;
   onTradeLimits(callback: (limits: TradeLimits) => void): void;
   onViewport(callback: (view: PriceViewport) => void): void;
-  paste(text?: string): Promise<Pick<PriceContext, 'item' | 'message'>>;
+  paste(text?: string, fromHotkey?: boolean): Promise<Pick<PriceContext, 'item' | 'message'>>;
   project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;
   sales(selection: PriceSelection): Promise<PriceSale[]>;
   regions(rects: Array<{ x: number; y: number; width: number; height: number }>): void;

@@ -2,10 +2,6 @@ import type { PickRules, PriceItem, Range, TierChoice, TierGroup } from '../../s
 import { element } from './filters';
 
 export function showPriceDialog(dialog: HTMLDialogElement) {
-  // Electron 28 can crash on a fast dialog close while the background
-  // marker is animating. Settle it once, without replaying on dismissal.
-  const marker = document.getElementById('item-marker')!;
-  for (const animation of marker.getAnimations({ subtree: true })) animation.finish();
   dialog.showModal();
 }
 
