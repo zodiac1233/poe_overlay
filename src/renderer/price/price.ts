@@ -164,6 +164,13 @@ function exchange() {
 function refresh(trigger: Intent | 'manual' = 'edit') {
   const item = context.item;
   if (!item || loading) return;
+  // Stacks have an exchange quote only. Leave current unset so Enter and
+  // scheduled edits cannot start a Trade search behind the compact panel.
+  if (item.stackSize) {
+    currency = '';
+    exchange();
+    return;
+  }
   const filters: PriceSelection['filters'] = [];
   let invalid = '';
   for (const row of rows) {
@@ -207,9 +214,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
     showMessage('Check the highlighted filter', invalid);
     return;
   }
-  // A currency already requested its exchange quote above. Reserve listing
-  // requests for an explicit Search, Enter or price currency selection.
-  const auto = !item.stackSize && (trigger === 'item' ? !!context.searchOnOpen : trigger === 'edit' && !!context.editDelay);
+  const auto = trigger === 'item' ? !!context.searchOnOpen : trigger === 'edit' && !!context.editDelay;
   preview(item, current, conditions(item, current, changeFilter), trigger === 'currency' || auto);
   if (auto && trigger === 'item') schedule(0, trigger);
   if (auto && trigger === 'edit') schedule(context.editDelay ?? 0, trigger);
@@ -257,7 +262,6 @@ function draw(newItem: boolean, previousRows = rows) {
   const item = context.item!;
   button('pickSettings').disabled = !!beforeBase || !item.pickOptions?.length;
   baseItem.setAttribute('aria-pressed', String(!!beforeBase));
-  get('columns').classList.toggle('currency-item', !!item.stackSize);
   for (const row of rows) {
     row.suggest(Number(range.value), true, picked(row));
     if (!newItem) {
@@ -301,11 +305,18 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   result = undefined;
   manualFilters = false;
   rows = [];
+  get('panel').classList.toggle('currency-item', !!item?.stackSize);
   get('workbench').hidden = !item;
   get('welcome').hidden = !!item;
   get('name').textContent = item ? item.name || item.base || item.itemClass : 'Price check';
   get('name').dataset.rarity = item?.rarity || '';
   get('itemLine').hidden = !item;
+  if (item?.stackSize) {
+    get('results').replaceChildren();
+    get('resultInfo').textContent = '';
+    retryAt = nextAuto = 0;
+    updateButtons();
+  }
   if (!item) {
     get('pasteHint').textContent = message || 'Hover an item in the game and press Ctrl+Alt+C for tiers, or Ctrl+C for a basic copy.';
     get('rows').replaceChildren();
@@ -386,8 +397,7 @@ function results() {
     const page = result;
     pricingPage = page;
     const { revision, league, currency } = current;
-    // An unrestricted listing can use units absent from the copied stack's
-    // exchange quote. Load its actual units after the search populated them.
+    // An unrestricted listing can use units absent from the selected currencies.
     const rates = batchRates ?? (current.currencies?.length ? snapshot?.rates : undefined) ?? api.rates(revision, league, currency);
     rates.catch(() => ({})).then(rates => {
       if (page !== result) return;

@@ -615,7 +615,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(calls.length,beforeStack);
   await close();
 
-  // An explicit currency selection works even when both auto-search settings are off.
+  // Stacks end at the exchange rate and never trigger seller searches.
   settings.clear();
   for (const g of ['poe1', 'poe2']) {
     const start = calls.length;
@@ -630,8 +630,13 @@ Adds 16 to 23 Fire Damage (fractured)
     assert.equal(reads.length,count);
     assert.equal(calls.length,start);
     await shot('price-currency-' + g);
-    assert.ok(await js(`innerHeight < 680 || document.querySelector('.exchange table').getBoundingClientRect().bottom
-      <= document.querySelector('#rows').getBoundingClientRect().bottom + 1`), 'all three conversions fit above listings');
+    assert.ok(await js(`(() => {
+      const panel = document.querySelector('#panel').getBoundingClientRect();
+      const note = document.querySelector('.exchange p').getBoundingClientRect();
+      return panel.bottom < innerHeight && panel.bottom >= note.bottom && panel.bottom - note.bottom < 20 &&
+        ['.offers','#status','footer','#search','#open','#currency'].every(sel=>!document.querySelector(sel).getClientRects().length);
+    })()`), 'the panel ends at the rate with no seller controls or empty lower area');
+    await js("document.querySelector('#quantity').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
     // A league switch must clear the old prices even if the new quote is
     // slow. A late reply must never overwrite the current price or quantity.
     await js("document.querySelector('#quantity').dispatchEvent(new WheelEvent('wheel',{deltaY:-1}))");
@@ -653,6 +658,13 @@ Adds 16 to 23 Fire Damage (fractured)
     await click('#preferences'); await change('#league','Standard'); await click('#savePrefs');
     await see("document.querySelectorAll('.exchange td').length === 6");
     assert.equal(calls.length, start, 'league and quantity edits never initiate an unsolicited search');
+    // Pasting equipment restores the whole workbench and manual currency buttons.
+    await js(`(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', ${JSON.stringify('Item Class: Rings\nRarity: Rare\nMind Eye\nIron Ring\n--------\nItem Level: 80\n--------\n+76 to maximum Life')});
+      document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data}));
+    })()`);
+    await see("document.querySelector('#search').offsetHeight && !document.querySelector('.exchange') && document.querySelector('.offers').offsetHeight");
     await js("for(const unit of ['divine','chaos']) document.querySelector('[data-currency='+unit+']').click()");
     await see("document.querySelector('#unitQuote').textContent.includes('2.5 C')");
     assert.match(await js("document.querySelector('#unitQuote').textContent"),/1 Ex.*0\.0313 Div/);
@@ -674,7 +686,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('#clear');
   await js("Array.from(document.querySelectorAll('.row')).find(e => e.textContent.includes('Lightning damage')).querySelector('input').click()");
   await click('#search');
-  // The currency check above may still be consuming the local request budget.
+  // The previous ring search may still be consuming the local request budget.
   await see("!!document.querySelector('.offer') || document.querySelector('#results').textContent.includes('cooling down')");
   if (!await n()) {
     await see("!document.querySelector('#search').disabled");

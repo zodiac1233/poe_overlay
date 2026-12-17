@@ -227,7 +227,13 @@ summary:hover { background: #282b31; }
 .equivalent.missing { color: var(--dim); }
 #unitQuote { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; padding: 5px 12px 6px; background: #1d2428; border-block: 1px solid #354345; font-size: 12px; color: #b7e2d7; font-variant-numeric: tabular-nums; }
 #unitQuote b { color: #f1dcbb; }
-.currency-item .filterbar, .currency-item .tips { display: none; }
+/* Keep the normal docking position and end the card just below the rate. */
+#panel.currency-item { height: auto; max-height: 100vh; }
+#panel.currency-item #workbench { flex: 0 1 auto; overflow-y: auto; }
+#panel.currency-item #columns { display: block; }
+#panel.currency-item .filters { height: auto; border: 0; }
+#panel.currency-item #rows { flex: none; scrollbar-gutter: auto; }
+#panel.currency-item :is(.filterbar, #equipment, .tips, .offers, footer) { display: none; }
 .exchange { font-variant-numeric: tabular-nums; }
 .exchange-head, .quantity { display: flex; gap: 8px; padding: 12px 14px; align-items: center; flex-wrap: wrap; }
 .exchange-head { background: #1c1f25; justify-content: space-between; border-bottom: 1px solid var(--edge); }
@@ -481,7 +487,7 @@ dialog::backdrop { background: #0c0d10ad; }
     grid-template-rows: minmax(0, 1fr) var(--preview-cap);
   }
   /* Let short summaries return space to the editor. Long ones scroll. */
-  #columns:not(.currency-item):has(#results > .search-preview) {
+  #columns:has(#results > .search-preview) {
     grid-template-rows: minmax(0, 1fr) fit-content(var(--preview-cap, 48%));
   }
   #results:has(> .search-preview) { padding-bottom: 10px; }
