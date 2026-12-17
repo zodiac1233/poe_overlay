@@ -1,5 +1,5 @@
 import type { BrowserWindow, Point, Rectangle, Screen } from 'electron';
-import type { PriceViewport } from '../../shared/price.js';
+import type { PricePanel, PriceViewport } from '../../shared/price.js';
 import { fitOverlayPixels, monitorPixels } from '../ui/windowsOverlay.js';
 
 // Never infer a monitor's height from its width or use workArea as its size.
@@ -44,16 +44,32 @@ export function relocatePick(point: Point, original: Rectangle, current: Rectang
   return { x: current.x + (left ? offset : current.width - offset), y: current.y + y * scale };
 }
 
+// Mirror the ordinary panel's docking and responsive widths in game DIPs.
+// Never let a short currency quote change the reference height for the next item.
+function panelBounds(bounds: Rectangle, panel: PricePanel, target?: PriceViewport['target']): Rectangle {
+  const { width: w, height: h } = bounds;
+  const inventory = w <= 940 ? Math.max(0, w - 670) : w <= 1160 ? w * 0.3 : Math.min(w / 2, h * 0.61625);
+  const reserved = Math.min(w - 1, Math.ceil(target ? Math.max(target.panelWidth,
+    (target.edge === 'left' ? target.x : w - target.x) + 20) : inventory));
+  const preferred = panel.welcome ? 470 : h < 680 ? 828 : Math.min(560, Math.max(524, Math.round(h * 0.52)));
+  const width = Math.max(1, Math.min(preferred, w - reserved));
+  const height = panel.currencyHeight ? Math.min(h, panel.currencyHeight) : h;
+  const offset = panel.side === (target?.edge ?? 'right') ? reserved : 0;
+  return { x: bounds.x + (panel.side === 'left' ? offset : w - width - offset), y: bounds.y, width, height };
+}
+
 // The constructor bounds are a request. Correct the actual content area
 // before placing the marker, then check again when the OS shows the window.
-export function fitPriceWindow(win: BrowserWindow, area: ReturnType<typeof priceArea>, point?: Point): PriceViewport {
-  const { bounds, monitor, scaleFactor, game } = area;
+export function fitPriceWindow(win: BrowserWindow, area: ReturnType<typeof priceArea>, point?: Point, panel?: PricePanel): PriceViewport {
+  const { monitor, scaleFactor, game } = area;
+  const target = point && priceTarget(point, area.bounds, area.bounds);
+  const bounds = panel ? panelBounds(area.bounds, panel, target) : area.bounds;
   const before = win.getContentBounds();
   if (before.x !== bounds.x || before.y !== bounds.y ||
       before.width !== bounds.width || before.height !== bounds.height) {
     win.setContentBounds(bounds, false);
   }
-  const actual = fitOverlayPixels(win, game ?? monitor);
+  const actual = panel ? undefined : fitOverlayPixels(win, game ?? monitor);
   const view = win.getContentBounds();
   const size = ({ width, height }: Rectangle) => ({ width, height });
   return {
@@ -61,6 +77,6 @@ export function fitPriceWindow(win: BrowserWindow, area: ReturnType<typeof price
     overlay: actual ? size(actual) : {
       width: Math.round(view.width * scaleFactor), height: Math.round(view.height * scaleFactor)
     },
-    target: point && priceTarget(point, bounds, view)
+    target: panel ? target : point && priceTarget(point, bounds, view)
   };
 }

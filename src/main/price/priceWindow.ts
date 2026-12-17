@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, screen, session, shell } from 'electron';
 import { join } from 'node:path';
-import { comparisonUnits, editDelays, priceCurrencies, type GearEdit, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
+import { comparisonUnits, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
 import type { HistoryPrices } from '../services/historyPrices.js';
 import { defaultRuneChoices, validDefaults } from './equipment.js';
 import { readLocalRates } from './localRates.js';
@@ -13,7 +13,7 @@ import { matchingSales, saleReader } from './sales.js';
 import { compareListings } from './compare.js';
 import { planPriceCheck, type PricePlan } from './item.js';
 import { buildRequest, leagueChoices, SelectionError, statuses } from './query.js';
-import { fitPriceWindow, priceArea, relocatePick } from './viewport.js';
+import { fitPriceWindow, priceArea, priceTarget, relocatePick } from './viewport.js';
 export { priceTarget } from './viewport.js';
 
 interface OpenOptions {
@@ -178,11 +178,12 @@ export class PriceWindow {
     let marker: Electron.Point | undefined;
     let settle: NodeJS.Timeout | undefined;
     let lastLayout: string | undefined;
+    let panel: PricePanel | undefined;
     const syncViewport = () => {
       if (disposed || win.isDestroyed() || !win.isVisible()) return;
       const next = measure();
       const point = marker && relocatePick(marker, area.bounds, next.bounds);
-      const view = fitPriceWindow(win, next, point);
+      const view = fitPriceWindow(win, next, point, panel);
       const layout = JSON.stringify(view);
       if (layout !== lastLayout) win.webContents.send('price-viewport', view);
       lastLayout = layout;
@@ -234,13 +235,13 @@ export class PriceWindow {
     let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
     this.pinned = !!prefs.stayOpen;
     const readSales = options.historyFile && saleReader(options.historyFile);
-    // The transparent window spans the game. Keep the area outside the
-    // panel available to the game, including the original inventory slot.
-    ipc.on('price-regions', (_, rects: Electron.Rectangle[]) => {
-      if (disposed || !this.pinned || !Array.isArray(rects) || rects.length > 4) return;
-      if (!rects.every(r => r && [r.x,r.y,r.width,r.height].every(n => Number.isInteger(n) && Math.abs(n) <= 65536)
-          && r.width > 0 && r.height > 0)) return;
-      if (process.platform !== 'darwin') win.setShape(rects);
+    ipc.on('price-panel-layout', (_, layout: PricePanel) => {
+      if (disposed || !this.pinned || !layout || !['left', 'right'].includes(layout.side) ||
+          typeof layout.welcome !== 'boolean') return;
+      const { side, welcome, currencyHeight } = layout;
+      if (currencyHeight !== undefined && (!Number.isInteger(currencyHeight) || currencyHeight <= 0 || currencyHeight > 65536)) return;
+      panel = { side, welcome, currencyHeight };
+      syncViewport();
     });
     const tradeLimits = () => market.tradeLimits(game, prefs.signedInMode);
     market.onLimitsChanged = () => {
@@ -252,8 +253,12 @@ export class PriceWindow {
       if (prefs.signedInMode !== next.signedInMode) market.clearSession();
       if (JSON.stringify(next) !== JSON.stringify(prefs)) {
         prefs = next;
-        if (this.pinned && !prefs.stayOpen && process.platform !== 'darwin') win.setShape([]);
+        const wasPinned = this.pinned;
         this.pinned = !!prefs.stayOpen;
+        if (wasPinned && !this.pinned) {
+          panel = undefined;
+          refreshViewport();
+        }
         settings.set('priceCheck', { ...settings.get('priceCheck'), [game]: prefs });
       }
     };
@@ -284,7 +289,8 @@ export class PriceWindow {
       options.text = undefined;
       const loggedIn = await sessionReady;
       marker = result.item ? options.cursor : undefined;
-      const viewport = disposed ? undefined : fitPriceWindow(win, area, marker);
+      if (this.pinned) panel = { side: marker ? priceTarget(marker, area.bounds, area.bounds)?.edge ?? prefs.side : prefs.side, welcome: !result.item };
+      const viewport = disposed ? undefined : fitPriceWindow(win, area, marker, panel);
       lastLayout = JSON.stringify(viewport);
       return { ...prefs, ...result, loggedIn, viewport, game, tradeLimits: tradeLimits(), leagues: leagueChoices(game),
         defaultChoices: game === 'poe2' ? defaultRuneChoices() : undefined };
@@ -298,6 +304,7 @@ export class PriceWindow {
       if ((source && !plan) || lostSource()) return close(false);
       // Paint passively just like Craft. Only keyboard focus must wait for
       // the synthetic key-up so no part of Ctrl+C lands in the panel.
+      if (panel) fitPriceWindow(win, area, marker, panel);
       if (options.capture) {
         win.showInactive();
         await options.capture.released;
@@ -308,11 +315,14 @@ export class PriceWindow {
       refreshViewport();
       screen.on('display-metrics-changed', refreshViewport);
       screen.on('display-removed', refreshViewport);
-      win.focus();
+      if (!this.pinned || !options.capture) win.focus();
     });
     ipc.handle('price-paste', (_, text?: string, fromHotkey?: boolean) => {
-      if (!fromHotkey) this.dismissMarker?.();
-      marker = undefined;
+      if (!fromHotkey) {
+        this.dismissMarker?.();
+        marker = undefined;
+        if (panel) syncViewport();
+      }
       return parse(text ?? clipboard.readText());
     });
     ipc.handle('price-project', (_, sourceRevision: number, edit: GearEdit) => {

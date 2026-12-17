@@ -391,10 +391,13 @@ function updateViewport(view: PriceViewport) {
   const expected = gameArea ?? display;
   get('displaySize').textContent = 'Display ' + size(display) + ' px · ' + Math.round(scaleFactor * 100) + '% scale';
   get('overlaySize').textContent = (gameArea ? 'Game ' + size(gameArea) + ' · ' : '') + 'Overlay ' + size(overlay) + ' px';
-  get('overlaySize').classList.toggle('mismatch', Math.abs(overlay.width - expected.width) > 1 ||
-    Math.abs(overlay.height - expected.height) > 1);
+  get('overlaySize').classList.toggle('mismatch', !context.stayOpen && (Math.abs(overlay.width - expected.width) > 1 ||
+    Math.abs(overlay.height - expected.height) > 1));
   get('viewportInfo').hidden = false;
-  placePanel(target);
+  document.body.style.setProperty('--game-height', Math.round(expected.height / scaleFactor) + 'px');
+  if (!context.stayOpen || document.body.dataset.source !== target?.edge || !document.body.classList.contains('stay-open')) {
+    placePanel(target);
+  }
 }
 
 function placePanel(target?: PriceViewport['target']) {

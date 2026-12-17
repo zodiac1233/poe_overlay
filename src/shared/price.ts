@@ -115,12 +115,13 @@ export interface PriceItem {
 }
 
 type PixelSize = { width: number; height: number };
+export type PricePanel = { side: 'left' | 'right'; welcome: boolean; currencyHeight?: number };
 export interface PriceViewport {
   display: PixelSize;
   scaleFactor: number;
   gameArea?: PixelSize;
   overlay: PixelSize;
-  /** One hotkey capture, in DIPs relative to the price window. Never saved. */
+  /** Capture in DIPs relative to the overlay (game area when pinned). Never saved. */
   target?: { x: number; y: number; edge: 'left' | 'right'; panelWidth: number };
 }
 
@@ -226,7 +227,7 @@ export interface PriceBridge {
   paste(text?: string, fromHotkey?: boolean): Promise<Pick<PriceContext, 'item' | 'message'>>;
   project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;
   sales(selection: PriceSelection): Promise<PriceSale[]>;
-  regions(rects: Array<{ x: number; y: number; width: number; height: number }>): void;
+  panelLayout(layout: PricePanel): void;
   onCapture(callback: (text: string) => void): void;
   search(selection: PriceSelection, automatic?: boolean): Promise<PriceResponse>;
   rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;

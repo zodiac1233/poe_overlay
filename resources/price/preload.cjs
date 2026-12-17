@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('priceCheck', {
   paste: (text, fromHotkey) => ipcRenderer.invoke('price-paste', text, fromHotkey),
   project: (revision, edit) => ipcRenderer.invoke('price-project', revision, edit),
   sales: selection => ipcRenderer.invoke('price-sales', selection),
-  regions: rects => ipcRenderer.send('price-regions', rects),
+  panelLayout: layout => ipcRenderer.send('price-panel-layout', layout),
   onCapture: callback => { ipcRenderer.on('price-capture', (_, text) => callback(text)); },
   search: (selection, automatic) => ipcRenderer.invoke('price-search', selection, automatic),
   rates: (revision, league, currency) => ipcRenderer.invoke('price-rates', revision, league, currency),

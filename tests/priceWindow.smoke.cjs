@@ -178,7 +178,7 @@ async function main() {
       historyFile: league => join(temp,game+'-'+league), readTiers: async () => [],
       hasSession: async () => loggedIn, login: async () => {} });
     await until(() => panel.open && active()[0].isVisible(), 'visible panel');
-    if (source) await until(() => panel.focused, 'price shortcuts enabled after key release');
+    if (source && !panel.stayOpen) await until(() => panel.focused, 'price shortcuts enabled after key release');
     assert.equal(active().length, 1);
     assert.equal(await js('typeof window.require'), 'undefined');
   }
@@ -387,20 +387,23 @@ async function main() {
       explicitMods:['+4 to Level of all Projectile Skills','12% increased Attack Speed']}
   }]}));
   await show('poe2',bow,inventory);
-  const shapes = [];
   const priceWin = active()[0];
-  const setShape = priceWin.setShape.bind(priceWin);
-  priceWin.setShape = rects => { shapes.push(rects); setShape(rects); };
+  const panelFits = async () => {
+    const win = priceWin.getContentBounds();
+    const box = await js("document.querySelector('#panel').getBoundingClientRect().toJSON()");
+    return win.width < bounds.width && box.x === 0 && box.y === 0 &&
+      Math.abs(win.width - box.width) <= 1 && Math.abs(win.height - box.height) <= 1;
+  };
   await click('#preferences');
   await click('#stayOpen');
   await click('#savePrefs');
   await click('#signed');
   await until(()=>panel.stayOpen,'saved Stay open');
-  await until(()=>shapes.at(-1)?.[0]?.width < bounds.width,'click-through outside the panel');
+  await until(panelFits,'native window fits visible panel');
   await click('#preferences');
-  await until(()=>shapes.at(-1)?.length===0,'settings backdrop');
+  assert.ok(await panelFits(), 'settings do not block the rest of the game');
   await click('#cancelPrefs');
-  await until(()=>shapes.at(-1)?.length>0,'click-through restored');
+  assert.ok(await panelFits());
   await click('#search');
   await until(()=>js("!document.querySelector('#sales').hidden"),'matching sale');
   assert.equal(await js("document.querySelector('#sales').open"),false);
@@ -428,9 +431,17 @@ async function main() {
   panel.revisit(ring);
   await until(()=>js("document.querySelector('#name').textContent === 'Flame Knot'"),'next hotkey in same window');
   assert.ok(await js("document.querySelector('#sales').hidden"));
+  panel.revisit('Item Class: Stackable Currency\nRarity: Currency\nOrb of Chance\n--------\nStack Size: 1/20');
+  await until(async () => priceWin.getContentBounds().height < bounds.height && await panelFits(), 'compact currency window');
+  panel.revisit(bow);
+  await until(async () => priceWin.getContentBounds().height === bounds.height && await panelFits(), 'restore panel after currency');
   await closeWith("document.querySelector('#close').click()");
-  await show('poe2',bow,inventory);
+  windows.foregroundGame = () => source;
+  await show('poe2',bow,inventory,source);
+  await wait(150);
   assert.ok(panel.stayOpen);
+  assert.equal(panel.focused,false,'pinned hotkey keeps focus with the game');
+  windows.foregroundGame = foreground;
   await click('#search');
   await until(()=>js("!document.querySelector('#sales').hidden && document.querySelector('#sales').open"),'restored expansion');
   await click('#sales > summary');
@@ -438,7 +449,7 @@ async function main() {
   await click('#preferences');
   await click('#stayOpen');
   await click('#savePrefs');
-  await until(()=>!panel.stayOpen,'disabled Stay open');
+  await until(()=>!panel.stayOpen && active()[0].getContentBounds().width === bounds.width,'disabled Stay open');
   active()[0].emit('blur');
   await closed();
   for (const [event, count] of listeners) assert.equal(screen.listenerCount(event), count, event);

@@ -664,7 +664,11 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 #sales > summary small { margin-left: auto; color: var(--dim); font-weight: normal; }
 #sales > div { padding-top: 7px; }
 #sales > div > button { width: 100%; justify-content: center; }
-body.stay-open { background: transparent; }
+body.stay-open, body.stay-open[data-source] {
+  background: transparent; --left: 0px; --right: 0px;
+}
+body.stay-open #panel, body.stay-open #panel:has(#workbench) { width: 100%; }
+body.stay-open #panel.currency-item { max-height: var(--game-height); }
 
 .tier-picker .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tier-picker .dialog-head h2 { font-size: 15px; margin: 0; }
