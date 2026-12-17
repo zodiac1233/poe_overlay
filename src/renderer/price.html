@@ -113,7 +113,10 @@
             <button data-currency="divine" title="Search for prices in Divine Orbs">Div</button>
           </div>
           <div id="unitQuote" hidden aria-live="polite"></div>
-          <div id="results" class="scroll" aria-live="polite"></div>
+          <div id="results" class="scroll" aria-live="polite">
+            <details id="sales" hidden><summary></summary><div></div></details>
+            <div id="marketResults"></div>
+          </div>
           <div class="account" id="signInRow" hidden>
             <label title="Use your existing XileHUD login for more complex trade searches"><input type="checkbox" id="signed">Use XileHUD login</label>
             <button id="login" title="Close this panel and open the official sign-in window">Sign in</button>
@@ -153,6 +156,8 @@
       <div class="dialog-body">
         <h3>General</h3>
         <label class="setting-field">Trade league<select id="league" aria-label="Trade league"></select></label>
+        <label><input type="checkbox" id="stayOpen">Stay open</label>
+        <p>Keep Price Check open while you play. Use the X to close it.</p>
         <h3>Automatic search</h3>
         <label><input type="checkbox" id="onOpen">Search on open and paste</label>
         <p>Send prefilled filters to Trade as soon as an item is ready.</p>

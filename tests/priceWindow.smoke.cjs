@@ -1,7 +1,7 @@
 // Run in Electron with a display. No game, clipboard access, account or network required.
 const { app, BrowserWindow, screen, session, shell } = require('electron');
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -171,7 +171,8 @@ async function main() {
   } };
   async function show(game, text, cursor, source) {
     assert.equal(active().length, 0);
-    panel.show({ game, text, cursor, source, league: 'Standard', settings, prices, readTiers: async () => [],
+    panel.show({ game, text, cursor, source, league: 'Standard', settings, prices,
+      historyFile: league => join(temp,game+'-'+league), readTiers: async () => [],
       hasSession: async () => loggedIn, login: async () => {} });
     await until(() => panel.open && active()[0].isVisible(), 'visible panel');
     assert.equal(active().length, 1);
@@ -349,8 +350,72 @@ async function main() {
   assert.ok(await rowHeight() > 0, 'sign-out restores prompt despite saved login preference');
   await closeWith("document.querySelector('#login').click()");
   assert.equal(attempts, 0);
+  // Repeat the public search, with local sales available this time.
+  rejectLogin = false;
+  await wait(Math.max(0, requests.at(-1).at + 1550 - Date.now()));
+  writeFileSync(join(temp,'poe2-Standard'), JSON.stringify({league:'Standard',entries:[{
+    time: Date.now() - 86400000, price:{amount:3,currency:'divine'},
+    item:{name:'Tempest Reach',baseType:'Gemini Bow',ilvl:84,frameType:2,sockets:[{},{},{}],
+      properties:[{name:'Physical Damage',values:[['150-280',0]]},{name:'Attacks per Second',values:[['1.45',0]]}],
+      explicitMods:['+4 to Level of all Projectile Skills','12% increased Attack Speed']}
+  }]}));
+  await show('poe2',bow,inventory);
+  const shapes = [];
+  const priceWin = active()[0];
+  const setShape = priceWin.setShape.bind(priceWin);
+  priceWin.setShape = rects => { shapes.push(rects); setShape(rects); };
+  await click('#preferences');
+  await click('#stayOpen');
+  await click('#savePrefs');
+  await click('#signed');
+  await until(()=>panel.stayOpen,'saved Stay open');
+  await until(()=>shapes.at(-1)?.[0]?.width < bounds.width,'click-through outside the panel');
+  await click('#preferences');
+  await until(()=>shapes.at(-1)?.length===0,'settings backdrop');
+  await click('#cancelPrefs');
+  await until(()=>shapes.at(-1)?.length>0,'click-through restored');
+  await click('#search');
+  await until(()=>js("!document.querySelector('#sales').hidden"),'matching sale');
+  assert.equal(await js("document.querySelector('#sales').open"),false);
+  await click('#sales > summary');
+  await until(()=>js("!!document.querySelector('#sales .offer.sale')"),'sale card');
+  await until(()=>settings.get('priceCheck').poe2.salesExpanded,'saved expansion');
+  assert.match(await js("getComputedStyle(document.querySelector('.sale .listing-title'),'::after').content"), /[+]/);
+  await js("document.querySelector('.sale summary').dispatchEvent(new MouseEvent('mouseenter'))");
+  assert.match(await js("document.querySelector('#tooltip').textContent"),/Sold for 3 Divine/);
+  await click('.sale summary');
+  assert.match(await js("document.querySelector('.sale .stat-table').textContent"),/Sold/);
+  await until(()=>js("!!document.querySelector('#marketResults .listing')"),'separate public listing');
+  assert.match(await js("document.querySelector('#resultInfo').textContent"), /1 of 1/);
+  if (process.env.PRICE_CAPTURE) {
+    await click('.sale summary');
+    await wait(180);
+    const rect = await js("document.querySelector('#panel').getBoundingClientRect().toJSON()");
+    const image = await active()[0].webContents.capturePage(Object.fromEntries(['x','y','width','height'].map(k=>[k,Math.round(rect[k])])));
+    writeFileSync(join(process.env.PRICE_CAPTURE,'personal-sales.png'),image.toPNG());
+  }
+  await js("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));document.body.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}))");
+  active()[0].emit('blur');
+  await wait(70);
+  assert.ok(panel.visible);
+  panel.revisit(ring);
+  await until(()=>js("document.querySelector('#name').textContent === 'Flame Knot'"),'next hotkey in same window');
+  assert.ok(await js("document.querySelector('#sales').hidden"));
+  await closeWith("document.querySelector('#close').click()");
+  await show('poe2',bow,inventory);
+  assert.ok(panel.stayOpen);
+  await click('#search');
+  await until(()=>js("!document.querySelector('#sales').hidden && document.querySelector('#sales').open"),'restored expansion');
+  await click('#sales > summary');
+  await until(()=>settings.get('priceCheck').poe2.salesExpanded===false,'remember collapse');
+  await click('#preferences');
+  await click('#stayOpen');
+  await click('#savePrefs');
+  await until(()=>!panel.stayOpen,'disabled Stay open');
+  active()[0].emit('blur');
+  await closed();
   for (const [event, count] of listeners) assert.equal(screen.listenerCount(event), count, event);
-  console.log('PASS: silent hotkey misses, retry, tray paste, login and teardown, 3 mocked requests, no network traffic.');
+  console.log('PASS: silent hotkey misses, retry, tray paste, login and teardown, saved sales, Stay open, no network traffic.');
 }
 
 app.whenReady().then(main).then(() => app.exit(0), error => {

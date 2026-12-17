@@ -86,7 +86,7 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
         }
       }
       if (listed !== undefined) listed = Number(listed.toFixed(3));
-      comparisons.push({ key, label, yours: yours !== undefined ? yours + unit : 'Yes',
+      comparisons.push({ key, label, amount: listed, yours: yours !== undefined ? yours + unit : 'Yes',
         listed: theirs ?? (listed !== undefined ? listed + unit : undefined),
         difference: listed !== undefined && value !== undefined ? (listed - value) * direction : undefined });
     }

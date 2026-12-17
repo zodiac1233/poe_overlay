@@ -1,5 +1,5 @@
 import type { OverlayVersion } from '../../types/overlayVersion';
-import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSelection } from '../../shared/price';
+import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSale, PriceSelection } from '../../shared/price';
 import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
 import { element, implicitBadge } from './filters';
@@ -8,7 +8,8 @@ import { comparable, money, orderedPage, rateHint, units, values, type Estimate 
 import { currencyId } from '../../shared/historyPrices';
 
 const info = document.getElementById('resultInfo')!;
-const root = document.getElementById('results')!;
+const scroll = document.getElementById('results')!;
+const root = document.getElementById('marketResults')!;
 const cards = new WeakMap<PriceRow, ReturnType<typeof comparisonCard>>();
 
 export function showMessage(title: string, message: string) {
@@ -18,7 +19,7 @@ export function showMessage(title: string, message: string) {
   const block = element('div', '', 'no-results');
   block.append(element('strong', title), element('p', message));
   root.replaceChildren(block);
-  root.scrollTop = 0;
+  scroll.scrollTop = 0;
   return block;
 }
 
@@ -76,7 +77,7 @@ export function hideTooltip() {
   anchor?.removeAttribute('aria-describedby');
   anchor = undefined;
 }
-root.addEventListener('scroll', hideTooltip);
+scroll.addEventListener('scroll', hideTooltip);
 window.addEventListener('resize', hideTooltip);
 
 const asking = (row: PriceRow) => row.price.amount.toLocaleString(undefined, { maximumFractionDigits: 5 }) + ' ' + formatCurrencyLabel(row.price.currency);
@@ -137,7 +138,7 @@ function stats(row: PriceRow, item: PriceItem) {
   const grid = element('div', '', 'stat-table');
   const preview = item.filters.some(f => f.original !== undefined);
   function add(label: string, ours: string, theirs?: string, diff?: number, selected = false) {
-    if (!grid.childElementCount) grid.append(element('span', 'Item stats'), element('span', preview ? 'Preview' : 'Yours'), element('span', 'Listed'));
+    if (!grid.childElementCount) grid.append(element('span', 'Item stats'), element('span', preview ? 'Preview' : 'Yours'), element('span', row.kind === 'sale' ? 'Sold' : 'Listed'));
     const name = element('span', label, selected ? 'checked-stat' : '');
     if (selected) name.title = 'Selected search filter';
     const result = element('b', theirs ?? '—', diff && diff > 0 ? 'higher' : diff ? 'lower' : '');
@@ -166,7 +167,7 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   head.dataset.rarity = row.rarity?.toLowerCase() ?? '';
   const meta = [row.base !== row.title ? row.base : '', row.rarity, row.details.find(d => typeof d === 'string' && d.startsWith('Item level '))];
   head.append(element('strong', row.title), element('div', meta.filter(Boolean).join(' · ')));
-  const ask = element('div', asking(row), 'tip-ask');
+  const ask = element('div', (row.kind === 'sale' ? 'Sold for ' : '') + asking(row), 'tip-ask');
   if (prices.length) ask.append(equivalents(prices));
   tooltip.replaceChildren(head, ask);
   const summary = element('div', row.sockets, 'tip-info');
@@ -183,7 +184,8 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   const mods = element('div', '', 'details');
   addDetails(mods, row, item, game, true);
   if (mods.childElementCount) tooltip.append(mods);
-  const hint = element('div', 'Click listing to keep details open', 'tip-foot');
+  const label = row.kind === 'sale' ? 'sale' : 'listing';
+  const hint = element('div', 'Click ' + label + ' to keep details open', 'tip-foot');
   tooltip.append(hint);
   tooltip.hidden = false;
   const rect = target.getBoundingClientRect();
@@ -197,7 +199,7 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   tooltip.classList.toggle('compact', compact);
   tooltip.style.width = Math.min(compact ? 458 : 405, stacked ? frame.width - 16 : width) + 'px';
   tooltip.style.maxHeight = stacked && rect.top > 310 ? Math.floor(rect.top - 16) + 'px' : '';
-  if (mods.scrollHeight > mods.clientHeight + 1) hint.textContent = 'Click listing to see all modifiers';
+  if (mods.scrollHeight > mods.clientHeight + 1) hint.textContent = 'Click ' + label + ' to see all modifiers';
   tooltip.style.left = (stacked ? frame.left + (frame.width - tooltip.offsetWidth) / 2 : edge - tooltip.offsetWidth - 8) + 'px';
   const top = stacked ? rect.top - tooltip.offsetHeight - 8 : rect.top + (rect.height - tooltip.offsetHeight) / 2;
   tooltip.style.top = Math.max(8, Math.min(innerHeight - tooltip.offsetHeight - 8, top)) + 'px';
@@ -259,7 +261,6 @@ function listingTitle(card: HTMLElement, row: PriceRow, itemClass: string, game:
   return title;
 }
 
-// Local comparable sales can use this same card later, with distinct wording.
 // Only actual listings count towards the search total.
 function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
   const card = element('details', '', 'offer ' + row.kind);
@@ -269,7 +270,7 @@ function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
   let prices: Estimate[] = [];
   const ts = row.kind === 'listing' ? row.listedAt : row.soldAt;
   if (ts) {
-    const age = element('time', timeAgo(ts));
+    const age = element('time', row.kind === 'sale' ? new Date(ts).toLocaleDateString() : timeAgo(ts));
     age.title = new Date(ts).toLocaleString();
     age.dateTime = new Date(ts).toISOString();
     priceLine.append(age);
@@ -306,6 +307,44 @@ function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
   return { card, updateRates };
 }
 
+const sales = document.getElementById('sales') as HTMLDetailsElement;
+const soldCards = sales.querySelector('div')!;
+export function clearSales() {
+  sales.hidden = true;
+  sales.ontoggle = null;
+  sales.querySelector('summary')!.replaceChildren();
+  soldCards.replaceChildren();
+}
+
+export function showSales(rows: PriceSale[], item: PriceItem, game: OverlayVersion,
+    expanded: boolean, remember: (open: boolean) => void) {
+  clearSales();
+  if (!rows.length) return;
+  sales.querySelector('summary')!.append('Your sales (' + rows.length.toLocaleString() + ')',
+    element('small', 'Merchant History'));
+  let count = 0;
+  const more = element('button', 'Show more sales');
+  function append() {
+    more.remove();
+    for (const row of rows.slice(count, count + 20)) {
+      soldCards.append(comparisonCard(row, item, game).card);
+      count++;
+    }
+    if (count < rows.length) soldCards.append(more);
+  }
+  more.onclick = append;
+  sales.open = expanded;
+  if (expanded) append();
+  sales.ontoggle = () => {
+    if (sales.open && !count) append();
+    if (expanded !== sales.open) {
+      expanded = sales.open;
+      remember(expanded);
+    }
+  };
+  sales.hidden = false;
+}
+
 export function showResponse(result: PriceResponse, item: PriceItem, game: OverlayVersion, unit: ComparisonUnit | undefined, filters: () => HTMLElement) {
   if (result.message) {
     showMessage('Search unavailable', result.message);
@@ -340,9 +379,9 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
       root.firstElementChild!.textContent = note;
     } else {
       hideTooltip();
-      const previous = root.scrollTop;
+      const previous = scroll.scrollTop;
       root.replaceChildren(element('p', note, 'trade-note'), ...offers.map(({ card }) => card));
-      root.scrollTop = previous;
+      scroll.scrollTop = previous;
     }
     for (const offer of offers) offer.updateRates(result.rates);
   }

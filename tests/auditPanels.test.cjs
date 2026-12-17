@@ -14,7 +14,7 @@ test('saving a changed league plus an ineffective gear default rebuilds the sear
   const gear={kind:'armour',quality20:false,runes:['Iron Rune']};
   const context={item:{gear},league:'Standard',quality20:false};
   let refreshed=[];
-  vm.runInNewContext(project+setup,{context,loading:false,league:{value:'Hardcore'},save(){},showMode(){},
+  vm.runInNewContext(project+setup,{context,loading:false,league:{value:'Hardcore'},save(){},showMode(){},syncStayOpen(){},
     setupSettings(ctx,fn){fn({quality20:true});}, applyDefaults:()=>gear,refresh(){refreshed.push(context.league);}});
   assert.deepEqual(refreshed,['Hardcore']);
 });

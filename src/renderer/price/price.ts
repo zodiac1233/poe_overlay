@@ -1,3 +1,4 @@
+import { setupStayOpen } from './stayOpen';
 import { searchLimits } from './limits';
 import { configurePick } from './pickers';
 import { baseItemPick, groupedCurrencies, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
@@ -6,7 +7,7 @@ import { HOUR_MS } from '../../shared/historyPrices';
 import { drawFilters, type FilterRow } from './filters';
 import { exchangePanel, unitQuote } from './exchange';
 import { applyDefaults, gearPanel, setupSettings, showMode } from './options';
-import { conditions, hideTooltip, preview, showMessage, showResponse } from './results';
+import { clearSales, showSales, conditions, hideTooltip, preview, showMessage, showResponse } from './results';
 
 const api = (window as Window & typeof globalThis & { priceCheck: PriceBridge }).priceCheck;
 const get = (id: string) => document.getElementById(id)!;
@@ -55,6 +56,7 @@ function save() {
   const prefs: PricePreferences = {
     signedInMode: signed.checked, tolerance: Number(beforeBase?.tolerance ?? range.value), searchOnOpen: context.searchOnOpen,
     editDelay: context.editDelay, quality20: context.quality20, defaults: context.defaults,
+    stayOpen: context.stayOpen, salesExpanded: context.salesExpanded,
     detailedMods: context.detailedMods, pickRules: context.pickRules,
     currencies: context.currencies, tradeOrder: !compare.value,
     compare: comparisonUnits.find(unit => unit === compare.value),
@@ -208,6 +210,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   cancel();
   retryAt = 0;
   nextAuto = 0;
+  clearSales();
   current = next;
   result = undefined;
   updateButtons();
@@ -319,6 +322,7 @@ function setBaseScope(exact: boolean) {
 function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (beforeBase) range.value = beforeBase.tolerance;
   beforeBase = undefined;
+  clearSales();
   context.item = item;
   showMode(context);
   current = undefined;
@@ -332,7 +336,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   get('name').dataset.rarity = item?.rarity || '';
   get('itemLine').hidden = !item;
   if (item?.stackSize) {
-    get('results').replaceChildren();
+    get('marketResults').replaceChildren();
     get('resultInfo').textContent = '';
     retryAt = nextAuto = 0;
     updateButtons();
@@ -340,7 +344,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (!item) {
     get('pasteHint').textContent = message || 'Hover an item in the game and press Ctrl+C to copy its advanced description.';
     get('rows').replaceChildren();
-    get('results').replaceChildren();
+    get('marketResults').replaceChildren();
     return;
   }
   const description = [
@@ -394,15 +398,15 @@ function placePanel(target?: PriceViewport['target']) {
   panel.dataset.side = edge;
 }
 
-async function paste(text?: string) {
+async function paste(text?: string, fromHotkey = false) {
   if (modalOpen()) return;
   loadingItem(true);
   const order = generation;
   const response = await api.paste(text).catch(() => ({ message: 'Could not paste this item. Copy it in the game and try again.' }));
   if (order !== generation) return;
   loadingItem(false);
-  // A manual paste has no associated point, even if the same item was copied.
-  placePanel();
+  // A repeated lookup in Stay open mode keeps the panel where the user put it.
+  if (!fromHotkey) placePanel();
   display(response);
 }
 
@@ -431,6 +435,18 @@ function waitForBudget(until: number) {
   });
 }
 
+function lookupSales(selection: PriceSelection, order: number) {
+  clearSales();
+  const item = context.item!;
+  void api.sales(selection).then(rows => {
+    if (generation !== order || current !== selection || context.item !== item) return;
+    showSales(rows, item, context.game, !!context.salesExpanded, expanded => {
+      context.salesExpanded = expanded;
+      save();
+    });
+  }).catch(() => { /* A missing history file never blocks Trade. */ });
+}
+
 async function run(inBrowser = false, reason?: Intent) {
   if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
   if (!inBrowser && busy) return;
@@ -450,6 +466,7 @@ async function run(inBrowser = false, reason?: Intent) {
       if (order === generation && message) showMessage('Could not open Trade', message);
     } else {
       const selection = current;
+      lookupSales(selection, order);
       const queue = groupedCurrencies(context.game, selection.currencies);
       const automatic = reason === 'item' || reason === 'edit';
       const seen = new Set<string>();
@@ -548,6 +565,8 @@ async function start() {
   range.value = String(context.tolerance);
   if (context.viewport) updateViewport(context.viewport);
   api.onViewport(updateViewport);
+  api.onCapture(text => { if (context.stayOpen) void paste(text, true); });
+  const syncStayOpen = setupStayOpen(api, context);
   setupSettings(context, prefs => {
     const leagueChanged = context.league !== league.value;
     context.league = league.value;
@@ -559,6 +578,7 @@ async function start() {
     Object.assign(context, prefs);
     save();
     showMode(context);
+    syncStayOpen();
     if (gear && change) void project(applyDefaults(gear, context), loginChanged || leagueChanged);
     else if (loginChanged || leagueChanged) refresh();
   });
@@ -668,7 +688,7 @@ async function start() {
   open.onclick = () => void run(true);
   document.addEventListener('keydown', e => {
     if (modalOpen()) return;
-    if (e.key === 'Escape') api.close();
+    if (e.key === 'Escape' && !context.stayOpen) api.close();
     if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('select, button, summary'))) {
       e.preventDefault();
       if (!e.repeat) void run();
@@ -681,13 +701,14 @@ async function start() {
     void paste(text);
   });
   document.addEventListener('mousedown', e => {
-    if (!modalOpen() && e.button === 0 && e.target instanceof Element && !get('panel').contains(e.target)) api.close();
+    if (!context.stayOpen && !modalOpen() && e.button === 0 && e.target instanceof Element && !get('panel').contains(e.target)) api.close();
   });
   window.addEventListener('pagehide', cancel);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && due) schedule(Math.max(0, due - Date.now()), intent);
   });
   display(context);
+  syncStayOpen();
   api.ready();
 }
 

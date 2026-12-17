@@ -46,6 +46,17 @@ function metrics(item: RecordValue, properties: Map<string, string>) {
   push('block', number('Chance to Block', 'Block Chance'));
   push('spirit', number('Spirit'), 'Spirit');
   push('quality', number('Quality'));
+  push('gem_level', number('Level'));
+  push('area_level', number('Area Level'));
+  push('map_tier', number('Waystone Tier', 'Map Tier'));
+  push('map_packsize', number('Monster Pack Size', 'Pack Size'));
+  push('map_iir', number('Item Rarity'));
+  push('map_iiq', number('Item Quantity'));
+  push('map_bonus', number('Waystone Drop Chance'));
+  push('map_gold', number('Gold Found'));
+  push('map_magic_monsters', number('Monster Effectiveness', 'Magic Monsters'));
+  push('map_rare_monsters', number('Monster Rarity', 'Rare Monsters'));
+  if (properties.has('Revives Available')) values['p-map_revives'] = number('Revives Available');
   return { summary: summary.slice(0, 3), values };
 }
 

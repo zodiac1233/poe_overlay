@@ -46,6 +46,8 @@ export interface PriceSettings {
   currencies?: PriceCurrency[];
   tradeOrder?: boolean;
   searchOnOpen?: boolean;
+  stayOpen?: boolean;
+  salesExpanded?: boolean;
   editDelay?: number;
   defaults?: RuneDefaults;
   quality20?: boolean;
@@ -158,8 +160,8 @@ export interface PriceSelection {
 }
 
 // A sale is evidence of a completed trade. It must never enter a summary of
-// asking prices. A future adapter can read the active Merchant History store.
-export type ComparedStat = { key: string; label: string; yours: string; listed?: string; difference?: number };
+// asking prices.
+export type ComparedStat = { key: string; label: string; yours: string; amount?: number; listed?: string; difference?: number };
 type Comparable = {
   title: string;
   base: string;
@@ -180,7 +182,8 @@ export type PriceListing = Comparable & {
   seller?: string;
   stock?: number;
 };
-export type PriceRow = PriceListing | (Comparable & { kind: 'sale'; soldAt: number });
+export type PriceSale = Comparable & { kind: 'sale'; soldAt: number };
+export type PriceRow = PriceListing | PriceSale;
 
 export type PriceResponse = {
   rows: PriceListing[];
@@ -205,6 +208,9 @@ export interface PriceBridge {
   onViewport(callback: (view: PriceViewport) => void): void;
   paste(text?: string): Promise<Pick<PriceContext, 'item' | 'message'>>;
   project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;
+  sales(selection: PriceSelection): Promise<PriceSale[]>;
+  regions(rects: Array<{ x: number; y: number; width: number; height: number }>): void;
+  onCapture(callback: (text: string) => void): void;
   search(selection: PriceSelection, automatic?: boolean): Promise<PriceResponse>;
   rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;
   openTrade(selection: PriceSelection): Promise<string | undefined>;

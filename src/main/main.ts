@@ -1319,6 +1319,11 @@ class OverlayApp {
     }
     
     // Return directory used for persisting lightweight JSON configs
+    private historyFile(league: string) {
+        return path.join(this.getUserConfigDir(),
+            `merchant-history-${this.overlayVersion}-${league.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
+    }
+
     private getUserConfigDir(): string {
         try {
             const dir = path.join(app.getPath('userData'), 'config');
@@ -1686,7 +1691,7 @@ class OverlayApp {
     // Take one fresh item snapshot for either hotkey. Only the destination
     // and Craft's saved-view fallback depend on which binding was pressed.
     private async handleItemHotkey(action: 'craft' | 'price') {
-        if (this.priceWindow?.open) {
+        if (this.priceWindow?.open && !this.priceWindow.stayOpen) {
             // A repeated key while the first render is pending must not close an unseen panel.
             if (action !== 'price' || this.priceWindow.visible) this.priceWindow.close(true);
             return;
@@ -2202,7 +2207,13 @@ class OverlayApp {
 
     // Only the tray opens an empty panel for an intentional paste.
     private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; signal: AbortSignal }) {
-        if (this.priceWindow?.open) return this.priceWindow.close(!!item);
+        if (this.priceWindow?.open) {
+            if (!this.priceWindow.stayOpen) return this.priceWindow.close(!!item);
+            if (!item || (!item.signal.aborted && foregroundGame()?.hwnd === item.game.hwnd)) {
+                this.priceWindow.revisit(item?.text);
+            }
+            return;
+        }
         if (!this.settingsService) return;
         try {
             const { PriceWindow } = await import('./price/priceWindow.js');
@@ -2212,7 +2223,7 @@ class OverlayApp {
             this.priceWindow.show({
                 game: this.overlayVersion, source: item?.game, cursor: item?.cursor, text: item?.text,
                 settings: this.settingsService, league: this.merchantHistoryLeague,
-                prices: this.historyPrices,
+                prices: this.historyPrices, historyFile: league => this.historyFile(league),
                 onFocusChange: this.priceShortcut.sync,
                 readTiers: priceTierReader(this.overlayVersion, () => this.getModifiersDir(),
                     this.levelingOnlyMode ? null : this.modifierDatabase),
@@ -2343,7 +2354,7 @@ class OverlayApp {
         // Define handlers
         const captureHandler = async () => {
             if (captureSettingsShortcut(accelerator)) return;
-            if (this.priceWindow?.open) return this.priceWindow.close(true);
+            if (this.priceWindow?.open && !this.priceWindow.stayOpen) return this.priceWindow.close(true);
             if (this.shouldRouteHotkeyToLeveling()) {
                 this.handleLevelingOnlyHotkey();
                 return;
@@ -2757,15 +2768,13 @@ class OverlayApp {
         try { ipcMain.removeHandler('history-load'); } catch {}
         try { ipcMain.removeHandler('history-save'); } catch {}
         const histories = new MerchantHistoryStore();
-        const historyFile = (league: string) => path.join(this.getUserConfigDir(),
-            `merchant-history-${this.overlayVersion}-${league.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
         ipcMain.handle('history-load', (_e, league?: string) => {
             const target = league || this.merchantHistoryLeague || this.getDefaultLeague();
-            return histories.load(historyFile(target), target);
+            return histories.load(this.historyFile(target), target);
         });
         ipcMain.handle('history-save', (_e, store: any, league?: string) => {
             const target = league || this.merchantHistoryLeague || this.getDefaultLeague();
-            return histories.save(historyFile(target), target, store);
+            return histories.save(this.historyFile(target), target, store);
         });
 
         // Settings get/set for auto-cleanup flag

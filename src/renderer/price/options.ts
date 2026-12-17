@@ -31,6 +31,7 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
     for (const name of ctx.defaultChoices?.[kind] ?? []) box.add(new Option(name, name));
   }
   get('mode').onclick = get('preferences').onclick = () => {
+    input('stayOpen').checked = !!ctx.stayOpen;
     input('onOpen').checked = !!ctx.searchOnOpen;
     input('defaultQuality').checked = !!ctx.quality20;
     input('detailedMods').checked = !!ctx.detailedMods;
@@ -44,7 +45,7 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
     const defaults: PriceSettings['defaults'] = {};
     for (const kind of kinds) if (runeDefaults[kind].value) defaults[kind] = runeDefaults[kind].value;
     dialog.close();
-    apply({ searchOnOpen: input('onOpen').checked, editDelay: Number(delay.value),
+    apply({ stayOpen: input('stayOpen').checked, searchOnOpen: input('onOpen').checked, editDelay: Number(delay.value),
       quality20: input('defaultQuality').checked, detailedMods: input('detailedMods').checked, defaults });
   };
   showMode(ctx);

@@ -9,6 +9,7 @@ import type { SettingsService } from '../services/settingsService.js';
 import type { ModifierData } from '../modifier-database.js';
 import { disableWindowTransitions, foregroundGame, gameClientRect, trackGameReturn, type GameWindow } from '../ui/windowsOverlay.js';
 import { PriceMarket } from './market.js';
+import { matchingSales, saleReader } from './sales.js';
 import { compareListings } from './compare.js';
 import { planPriceCheck, type PricePlan } from './item.js';
 import { buildRequest, leagueChoices, SelectionError, statuses } from './query.js';
@@ -25,6 +26,7 @@ interface OpenOptions {
   hasSession: () => Promise<boolean>;
   login: () => Promise<unknown>;
   onFocusChange?: () => void;
+  historyFile?: (league: string) => string;
   readTiers: (category: string) => Promise<ModifierData[]>;
   prices?: Pick<HistoryPrices, 'read'>;
 }
@@ -49,6 +51,8 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
     status: statuses.find(s => s === prefs?.status) ?? 'securable',
     tolerance: [0, 2, 5, 10, 15, 20, 25].find(t => t === prefs?.tolerance) ?? 10,
     signedInMode: prefs?.signedInMode === true,
+    stayOpen: prefs?.stayOpen === true,
+    salesExpanded: prefs?.salesExpanded === true,
     searchOnOpen: prefs?.searchOnOpen === true,
     editDelay: editDelays.find(t => t === prefs?.editDelay) ?? 0,
     quality20: prefs?.quality20 === true,
@@ -79,10 +83,18 @@ export class PriceWindow {
   private win?: BrowserWindow;
   private dispose?: (restore: boolean) => void;
 
+  private pinned = false;
+  get stayOpen() { return this.open && this.pinned; }
   get open() { return !!this.win && !this.win.isDestroyed(); }
   get visible() { return this.open && !!this.win?.isVisible(); }
   get focused() { return this.open && !!this.win?.isFocused(); }
   close(restore = false) { this.dispose?.(restore); }
+
+  revisit(text?: string) {
+    if (!this.visible || !this.pinned) return;
+    if (text) this.win?.webContents.send('price-capture', text);
+    else this.win?.focus();
+  }
 
   show(options: OpenOptions) {
     if (options.source && !options.text?.trim()) return;
@@ -157,7 +169,10 @@ export class PriceWindow {
     };
     win.on('focus', () => options.onFocusChange?.());
     win.once('closed', () => close(false));
-    win.once('blur', () => close(false));
+    win.on('blur', () => {
+      if (!this.pinned) close(false);
+      else options.onFocusChange?.();
+    });
     win.on('close', () => close(true));
     win.webContents.once('render-process-gone', fail);
     win.webContents.once('did-fail-load', fail);
@@ -169,6 +184,16 @@ export class PriceWindow {
     win.setMenu(null);
 
     let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
+    this.pinned = !!prefs.stayOpen;
+    const readSales = options.historyFile && saleReader(options.historyFile);
+    // The transparent window spans the game. Keep the area outside the
+    // panel available to the game, including the original inventory slot.
+    ipc.on('price-regions', (_, rects: Electron.Rectangle[]) => {
+      if (disposed || !this.pinned || !Array.isArray(rects) || rects.length > 4) return;
+      if (!rects.every(r => r && [r.x,r.y,r.width,r.height].every(n => Number.isInteger(n) && Math.abs(n) <= 65536)
+          && r.width > 0 && r.height > 0)) return;
+      if (process.platform !== 'darwin') win.setShape(rects);
+    });
     const tradeLimits = () => market.tradeLimits(game, prefs.signedInMode);
     market.onLimitsChanged = () => {
       if (!disposed && !win.isDestroyed()) win.webContents.send('price-limits', tradeLimits());
@@ -179,6 +204,8 @@ export class PriceWindow {
       if (prefs.signedInMode !== next.signedInMode) market.clearSession();
       if (JSON.stringify(next) !== JSON.stringify(prefs)) {
         prefs = next;
+        if (this.pinned && !prefs.stayOpen && process.platform !== 'darwin') win.setShape([]);
+        this.pinned = !!prefs.stayOpen;
         settings.set('priceCheck', { ...settings.get('priceCheck'), [game]: prefs });
       }
     };
@@ -251,6 +278,16 @@ export class PriceWindow {
       if (!currencies.length) return {};
       return readLocalRates(options.prices, game, selectedLeague, currencies, Date.now(), true);
     });
+    ipc.handle('price-sales', async (_, selection: PriceSelection) => {
+      if (!readSales || !plan || disposed || plan.card.stackSize) return [];
+      const item = plan;
+      try {
+        // Validate the same revision, league, filter keys and bounds as Trade.
+        const request = buildRequest(item, selection);
+        const entries = await readSales(request.league);
+        return !disposed && item === plan ? matchingSales(item, selection, entries) : [];
+      } catch { return []; }
+    });
     ipc.handle('price-search', async (_, selection: PriceSelection, automatic?: boolean) => {
       try {
         if (!plan || disposed) throw new SelectionError('Please copy an item first.');
@@ -272,14 +309,14 @@ export class PriceWindow {
       try {
         const url = market.browserUrl(buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode }));
         await shell.openExternal(url);
-        close(false);
+        if (!this.pinned) close(false);
         return;
       } catch (error) { return selectionMessage(error); }
     });
-    ipc.once('price-login', () => {
+    ipc.on('price-login', () => {
       save({ ...prefs, signedInMode: true });
       market.clearSession();
-      close(false);
+      if (!this.pinned) close(false);
       void options.login().catch(() => console.warn('[Price] Sign-in window unavailable'));
     });
     ipc.on('price-cancel', () => market.cancel());

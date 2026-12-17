@@ -20,7 +20,7 @@ export interface PricePlan {
   targets: Map<string, Target>;
 }
 
-const categories: Record<string, string> = {
+export const categories: Record<string, string> = {
   Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Wands: 'weapon.wand',
   Sceptres: 'weapon.sceptre', Daggers: 'weapon.dagger', 'Rune Daggers': 'weapon.runedagger',
   Staves: 'weapon.staff', Warstaves: 'weapon.warstaff', Quarterstaves: 'weapon.warstaff', Claws: 'weapon.claw',
