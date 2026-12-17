@@ -954,6 +954,9 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.match(await js("document.querySelector('#skippedReason').textContent"),/0.1 Div/);
   assert.equal(calls.length,begin+2);
   await shot('price-continue',1280,720);
+  // At 1080p the full listing fits. Cap the comparison at the space it
+  // would have on a 720p screen so this exercises wheel scrolling too.
+  await js("document.querySelector('#tooltip').style.maxHeight = 'min(704px, 100vh - 16px)'");
   await hover();
   assert.ok(await js(`(() => {
     const tip = document.querySelector('#tooltip');
@@ -961,6 +964,7 @@ Adds 16 to 23 Fire Damage (fractured)
     const last = tip.querySelector('.details > div:last-child');
     return tip.scrollTop > 0 && last.textContent.includes('Extra modifier 23') && last.getBoundingClientRect().bottom <= tip.getBoundingClientRect().bottom;
   })()`), 'all modifiers reachable from hover, including on unusually long items');
+  await js("document.querySelector('#tooltip').style.removeProperty('max-height')");
   await click('#continueSearch');
   await see("document.querySelectorAll('.offer').length===11");
   assert.equal(calls.length,begin+4);
