@@ -52,45 +52,55 @@ test('price key repeat during first paint keeps the pending window, then toggles
 });
 const renderer=read('renderer/price/price.ts');
 const run=compiled(fragment(renderer,'async function run(inBrowser','async function start()'));
-async function replay(reason, used, manual = false) {
+async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers=true} = {}) {
   const start=100000;
   let now=start;
   const calls=[];
+  const painted=[];
   const market=new PriceMarket(async (_,init)=>{
     calls.push(now-start);
-    return Response.json({result:[],total:0},{headers:{
-      'X-Rate-Limit-IP':'15:60:60','X-Rate-Limit-IP-State':used+':60:0'
-    }});
+    const post=init.method==='POST';
+    const data=post && fetchUsed!==undefined ? {id:'sale',result:['item'],total:1} : {result:[],total:0};
+    return Response.json(data,{status, headers:headers ? {
+      'X-Rate-Limit-IP':'15:60:60','X-Rate-Limit-IP-State':(post ? used : fetchUsed)+':60:0'
+    } : {}});
   },()=>now);
   const errors=[];
   const ctx={
     current:{currencies:['exalted','divine','chaos'],league:'Standard'},loading:false,busy:false,
-    deferredUntil:0,resumeManual:undefined,retryAt:0,nextAuto:0,limits:{update(){}},generation:0,context:{game:'poe2',item:{}},
+    queueMicrotask,deferredUntil:0,retryAt:0,nextAuto:0,limits:{update(){}},generation:0,context:{game,item:{}},
     document:{hidden:false},modalOpen:()=>false,Date:{now:()=>now},cancel(){},updateButtons(){},
     showMessage(m){if(m==='Search unavailable') errors.push(m);},get:()=>({scrollIntoView(){}}),
-    groupedCurrencies,waitForBudget:async until=>{
-      if (manual && ctx.resumeManual) await go(false);
-      else now=until;
-    },wake(){},batchRates:undefined,snapshot:undefined,
-    help:{},result:null,results(){},api:{rates:async()=>({}),search:(r,automatic)=>market.search({
-      game:'poe2',league:r.league,signedInMode:false,
-      body:{query:{filters:{trade_filters:{filters:{price:{option:r.currencies.join('_')}}}}},sort:{price:'asc'}}
+    groupedCurrencies,waitForBudget:async until=>{now=until;},batchRates:undefined,snapshot:undefined,
+    result:null,results(){painted.push(calls.length);},api:{rates:async()=>({}),search:(r,automatic)=>market.search({
+      game,league:r.league,signedInMode:false,
+      body:{query:{stats:[],filters:{trade_filters:{filters:{price:{option:r.currencies.join('_')}}}}},sort:{price:'asc'}}
     },!!automatic)}
   };
   const go=vm.runInNewContext(run+';run',ctx);
   await go(false,reason);
   assert.deepEqual(errors,[]);
+  if (calls.length>1 && used<15 && headers && (fetchUsed===undefined || fetchUsed<15)) {
+    assert.equal(painted[0],fetchUsed===undefined ? 2 : 3,'start the next search before rendering partial results');
+  }
   return calls;
 }
-test('manual pairs can use reserved slots while automatic pairs still pace',async()=>{
-  assert.deepEqual(await replay(undefined,13),[0,0]);
-  assert.deepEqual(await replay('edit',13),[0,20000]);
-  assert.deepEqual(await replay('currency',13),[0,0]);
-  assert.deepEqual(await replay(undefined,15),[0,60000]);
-  assert.deepEqual(await replay('edit',15),[0,60000]);
-  assert.deepEqual(await replay('edit',1),[0,0]);
-  assert.deepEqual(await replay('edit',13,true),[0,0], 'manual continuation uses one remaining slot without repeating the first currency');
-  assert.deepEqual(await replay('edit',15,true),[0,60000], 'hard limits still win');
+test('combined searches use remaining search and fetch capacity without an inter-currency timer',async()=>{
+  for (const game of ['poe1','poe2']) {
+    for (const reason of [undefined,'currency','edit','item']) {
+      assert.deepEqual(await replay(reason,13,{game}),[0,0]);
+      assert.deepEqual(await replay(reason,14,{game,fetchUsed:14}),[0,0,0,0]);
+      assert.deepEqual(await replay(reason,1,{game,fetchUsed:13}),[0,0,0,0]);
+    }
+  }
+});
+test('combined searches respect hard limits, missing headers and HTTP 429',async()=>{
+  for (const reason of [undefined,'edit']) {
+    assert.deepEqual(await replay(reason,15),[0,60000]);
+    assert.deepEqual(await replay(reason,1,{fetchUsed:15}),[0,0,60000,60000]);
+    assert.deepEqual(await replay(reason,1,{headers:false}),[0,1500]);
+    assert.deepEqual(await replay(reason,1,{status:429}),[0]);
+  }
 });
 test('deferral reports hard and automatic deadlines independently',async()=>{
   let used=13;

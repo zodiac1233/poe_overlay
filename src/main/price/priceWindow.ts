@@ -251,13 +251,13 @@ export class PriceWindow {
       if (!currencies.length) return {};
       return readLocalRates(options.prices, game, selectedLeague, currencies, Date.now(), true);
     });
-    ipc.handle('price-search', async (_, selection: PriceSelection, automatic?: boolean | 'followup') => {
+    ipc.handle('price-search', async (_, selection: PriceSelection, automatic?: boolean) => {
       try {
         if (!plan || disposed) throw new SelectionError('Please copy an item first.');
         if (automatic === true && !prefs.searchOnOpen && !prefs.editDelay) throw new SelectionError('Auto-search is off.');
         const item = plan;
         const request = buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode });
-        const result = await market.search(request, automatic === true || automatic === 'followup');
+        const result = await market.search(request, automatic === true);
         if (!disposed && plan === item && !result.message) {
           rateSource = { league: request.league, currencies: result.rows.map(r => r.price.currency) };
           return { ...result, rows: compareListings(item, selection.filters, result.rows) };

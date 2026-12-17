@@ -201,7 +201,7 @@ export interface PriceBridge {
   onViewport(callback: (view: PriceViewport) => void): void;
   paste(text?: string): Promise<Pick<PriceContext, 'item' | 'message'>>;
   project(revision: number, edit: GearEdit): Promise<Pick<PriceContext, 'item' | 'message'>>;
-  search(selection: PriceSelection, automatic?: boolean | 'followup'): Promise<PriceResponse>;
+  search(selection: PriceSelection, automatic?: boolean): Promise<PriceResponse>;
   rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;
   openTrade(selection: PriceSelection): Promise<string | undefined>;
   cancel(): void;

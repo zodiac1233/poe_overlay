@@ -330,7 +330,7 @@ export class PriceMarket {
           const delay = penalty > 0 ? penalty : window;
           this.readyAt[endpoint] = Math.max(this.readyAt[endpoint], now + delay * 1000);
         } else if (used >= count * 0.75 && count - used <= 2) {
-          // Reserve the last couple of slots in a busy window for manual use.
+          // Leave room for manual searches and the rest of an active batch.
           // A long window with hundreds of requests left is not a per-call delay.
           // This is a local estimate, never a server cooldown. Bound long
           // windows by two average request intervals without issuing probes.

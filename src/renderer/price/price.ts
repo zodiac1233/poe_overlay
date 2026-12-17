@@ -41,8 +41,7 @@ let countdown: number | undefined;
 let scheduled: number | undefined;
 let due = 0;
 let deferredUntil = 0;
-let resumeManual: (() => void) | undefined;
-const limits = searchLimits(search, () => ({ busy, due, retryAt, deferredUntil }));
+const limits = searchLimits(search, () => ({ busy, due, retryAt }));
 type Intent = 'item' | 'edit' | 'currency';
 let intent: Intent = 'edit';
 let paused: Intent | undefined;
@@ -74,13 +73,13 @@ function updateButtons() {
   const now = Date.now();
   const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
   open.disabled = !current || loading;
-  search.disabled = !current || (busy && !resumeManual) || wait > 0 || loading;
-  get('searchText').textContent = wait ? 'Wait ' + wait + 's' : resumeManual ? 'Search now' : busy ? 'Searching' : 'Search';
+  search.disabled = !current || busy || wait > 0 || loading;
+  get('searchText').textContent = wait ? 'Wait ' + wait + 's' : busy ? 'Searching' : 'Search';
   help.classList.toggle('pending', !!due);
   if (current && !loading) {
     const later = Math.max(0, (due - now) / 1000);
     help.textContent = deferredUntil > now ?
-      (wait ? 'Trade cooldown' : 'Auto delay') + ' · Next currency in ' + Math.ceil((deferredUntil - now) / 1000) + 's' :
+      'Trade cooldown · Next currency in ' + Math.ceil((deferredUntil - now) / 1000) + 's' :
       busy ? 'Checking Trade…' : due ?
       (wait ? 'Trade cooldown · ' : nextAuto > now ? 'Auto delay · ' : '') + (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's' :
       context.loggedIn ? (signed.checked ? '' : 'Guest search · Change in Settings') :
@@ -101,7 +100,6 @@ function cancel() {
   generation++;
   wake?.();
   deferredUntil = 0;
-  resumeManual = undefined;
   paused = undefined;
   unschedule();
   if (busy) api.cancel();
@@ -405,10 +403,7 @@ function waitForBudget(until: number) {
 
 async function run(inBrowser = false, reason?: Intent) {
   if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
-  if (!inBrowser && busy) {
-    if (!reason) resumeManual?.();
-    return;
-  }
+  if (!inBrowser && busy) return;
   cancel();
   const order = generation;
   busy = true;
@@ -426,7 +421,7 @@ async function run(inBrowser = false, reason?: Intent) {
     } else {
       const selection = current;
       const queue = groupedCurrencies(context.game, selection.currencies);
-      let automatic = reason === 'item' || reason === 'edit';
+      const automatic = reason === 'item' || reason === 'edit';
       const seen = new Set<string>();
       let combined: PriceResponse | undefined;
       batchRates = undefined;
@@ -441,7 +436,9 @@ async function run(inBrowser = false, reason?: Intent) {
             await waitForBudget(Date.now() + 250);
             continue;
           }
-          response = await api.search(request, automatic && i ? 'followup' : automatic);
+          // Pace independent automatic searches only. Once a batch starts,
+          // each remaining currency can use any confirmed capacity.
+          response = await api.search(request, automatic && i === 0);
           if (order !== generation) return;
           const deadline = response.retryAt ?? 0;
           retryAt = response.manualAt ?? deadline;
@@ -455,17 +452,11 @@ async function run(inBrowser = false, reason?: Intent) {
             return;
           }
           if (!i) break;
-          // Keep already fetched offers. A deliberate click can spend a reserved
-          // manual slot on the remaining currency without restarting the batch.
+          // The next currency is blocked by a hard limit or missing headers.
           deferredUntil = deadline;
-          if (automatic && retryAt < deadline) resumeManual = () => {
-            automatic = false;
-            wake?.();
-          };
           updateButtons();
           await waitForBudget(deadline);
           if (order !== generation) return;
-          resumeManual = undefined;
           deferredUntil = 0;
           updateButtons();
         } while (true);
@@ -475,7 +466,6 @@ async function run(inBrowser = false, reason?: Intent) {
           results();
           break;
         }
-        if (queue.length > 1 && !batchRates) batchRates = snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
         const rows = response.rows.filter(row => {
           if (!row.listingId) return true;
           if (seen.has(row.listingId)) return false;
@@ -492,7 +482,16 @@ async function run(inBrowser = false, reason?: Intent) {
           progress: i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined
         };
         result = combined;
-        results();
+        if (combined.progress) {
+          // Dispatch the next search before pricing and painting this page.
+          // Still show it if the next request has to wait or fails.
+          const page = combined;
+          queueMicrotask(() => {
+            if (order !== generation || result !== page) return;
+            batchRates ??= snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
+            results();
+          });
+        } else results();
       }
     }
   } catch {
