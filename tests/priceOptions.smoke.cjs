@@ -735,6 +735,50 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),3);
   assert.equal(await js("document.querySelector('[data-currency=regal]')"),null);
   assert.equal(await js("document.querySelector('#compare').value"),'chaos');
+  const ctrl = down => js(`window.dispatchEvent(new KeyboardEvent('${down ? 'keydown' : 'keyup'}', {key:'Control', ctrlKey:${down}}))`);
+  const picker = '.tier-picker[open]';
+  const applyTier = async () => {
+    await click(picker+' .primary');
+    await see("!document.querySelector('.tier-picker')");
+  };
+  const boundsOf = key => js(`Array.from(document.querySelectorAll('[data-key="${key}"] input[type=number]'), el=>el.value)`);
+  const rightClick = async (key, max, held) => {
+    await js(`document.querySelectorAll('[data-key="${key}"] input[type=number]')[${max ? 1 : 0}].dispatchEvent(new MouseEvent('contextmenu',{ctrlKey:${held}}))`);
+    await see("!!document.querySelector('.tier-picker[open]')");
+  };
+  await rightClick('p-dps',false,false);
+  await see("document.querySelectorAll('.roll-choice select').length >= 7");
+  await js("document.querySelectorAll('.roll-choice.selected select').forEach(s=>{s.value='0';s.dispatchEvent(new Event('change'))})");
+  const preview = () => js("document.querySelector('.tier-picker[open] .primary').textContent");
+  assert.equal(await preview(), 'Apply 397');
+  await ctrl(true);
+  assert.equal(await preview(), 'Apply 397 – 486');
+  if (process.env.TIER_CAPTURE) {
+    await wait(200);
+    const rect = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+    const image = await win().capturePage({x:Math.floor(rect.x),y:Math.floor(rect.y),width:Math.ceil(rect.width),height:Math.ceil(rect.height)});
+    fs.writeFileSync(process.env.TIER_CAPTURE,image.toPNG());
+  }
+  await applyTier();
+  assert.deepEqual(await boundsOf('p-dps'),['397','486']);
+  await ctrl(false);
+  await rightClick('p-dps',true,true);
+  assert.equal(await preview(),'Apply 397 – 486');
+  await ctrl(false);
+  assert.equal(await preview(),'Apply 486');
+  await click(picker+' .dialog-footer button');
+  await see("!document.querySelector('.tier-picker')");
+  assert.deepEqual(await boundsOf('p-dps'),['397','']);
+  await rightClick('p-aps',true,true);
+  await change(picker+' select','0');
+  assert.equal(await preview(),'Apply 1.4 – 1.42');
+  await applyTier();
+  assert.deepEqual(await boundsOf('p-aps'),['1.4','1.42']);
+  await rightClick('p-crit',false,true);
+  await change(picker+' select','0');
+  await applyTier();
+  assert.deepEqual(await boundsOf('p-crit'),['7.85','8.3']);
+  await click('#pick');
   await click('#pickSettings');
   await see("!!document.querySelector('.pick-config[open]')");
   await js("const q=document.querySelector('.pick-config input[type=search]');q.value='increased physical';q.dispatchEvent(new Event('input'))");
@@ -759,6 +803,16 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('.tier-picker[open] .primary');
   await see("!document.querySelector('.tier-picker')");
   assert.equal(await js(cell + ".querySelector('input:last-child').value"), '258');
+  await js(cell + ".querySelector('input:last-child').dispatchEvent(new MouseEvent('contextmenu',{ctrlKey:true}))");
+  await click(picker+' .tier-columns > div:first-child button');
+  await click(picker+' .tier-columns > div:nth-child(2) button');
+  assert.equal(await preview(),'Apply 245 – 258');
+  await ctrl(false);
+  assert.equal(await preview(),'Apply 258');
+  await ctrl(true);
+  await applyTier();
+  assert.deepEqual(await js(cell + ".querySelectorAll('input[type=number]')[0].value"),'245');
+  assert.equal(calls.length,start, 'tier calculations are local');
   await click('#search');
   // The previous fixture has no headers. A manual batch must not silently
   // replay when its first request was blocked by that temporary guard.

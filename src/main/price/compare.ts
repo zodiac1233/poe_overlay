@@ -1,7 +1,7 @@
 import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/price.js';
 import { listingStatId, parseRoll, priceCatalog } from './catalog.js';
 import type { PricePlan } from './item.js';
-import { elementalResistance } from './stats.js';
+import { elementalResistance } from '../../shared/priceStats.js';
 
 function statLabel(template: string) {
   const name = template.replace(/^Adds # (?:to|-) # /i, '').replace(/^#%? (?:to )?/, '')

@@ -1,4 +1,5 @@
-import type { PickRules, PriceItem, Range, TierChoice, TierGroup } from '../../shared/price';
+import { propertyRange, propertyKeys, type PropertyGroup, type PropertyTier } from '../../shared/priceStats';
+import type { PriceFilter, PickRules, PriceItem, Range, TierChoice, TierGroup } from '../../shared/price';
 import { element } from './filters';
 
 export function showPriceDialog(dialog: HTMLDialogElement) {
@@ -19,39 +20,101 @@ function modal(title: string, css: string) {
   // disappear on selection.
   head.tabIndex = -1;
   if (css === 'tier-picker') head.autofocus = true;
+  // Electron 28 can crash restoring focus when a focused dialog closes
+  // and the filter selection changes in the same event.
+  const dismiss = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && dialog.contains(active)) active.blur();
+    dialog.close();
+  };
+  dialog.oncancel = e => { e.preventDefault(); dismiss(); };
   dialog.onmousedown = e => {
     const r = dialog.getBoundingClientRect();
-    if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
+    if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dismiss();
   };
   const cancel = element('button', 'Cancel');
-  cancel.onclick = () => dialog.close();
+  cancel.onclick = dismiss;
   footer.append(cancel);
-  return { dialog, head, content, footer };
+  return { dialog, head, content, footer, dismiss };
 }
 
-export function chooseBound(input: HTMLInputElement, field: keyof Range, groups: TierGroup[], clear: () => void) {
-  const { dialog, content, footer } = modal(field === 'min' ? 'Tier minimum' : 'Tier maximum', 'tier-picker');
+type Bounds = Required<Range>;
+type Mode = keyof Range | 'both';
+type RollSelection = Map<PropertyGroup, PropertyTier | null>;
+
+function valueText(range: Bounds, mode: Mode) {
+  return mode === 'both' ? range.min + ' – ' + range.max : String(range[mode]);
+}
+
+export function chooseBound(input: HTMLInputElement, field: keyof Range, filter: PriceFilter, item: PriceItem,
+    ctrl: boolean, clear: (both: boolean) => void, fill: (range: Range, rolls?: RollSelection) => void,
+    saved?: RollSelection) {
+  const { dialog, head, content, footer, dismiss } = modal('Tier', 'tier-picker');
+  const title = head.querySelector('h2')!;
+  const hint = element('span', '', 'range-mode');
+  head.append(hint);
+  const reset = element('button');
+  footer.prepend(reset);
+  let mode: Mode = ctrl ? 'both' : field;
+  const commit = (range: Bounds, rolls?: RollSelection) => {
+    dismiss();
+    fill(mode === 'both' ? range : { [field]: range[field] }, rolls);
+  };
+  reset.onclick = () => { dismiss(); clear(mode === 'both'); };
+  const groups = item.propertyRolls?.groups.filter(g => g.keys.includes(filter.key));
+  const render = groups?.length
+    ? propertyPicker(content, footer, item, filter, groups, commit, saved)
+    : tierColumns(content, footer, dialog, filter.tierGroups!, commit);
+  const update = (both: boolean) => {
+    mode = both ? 'both' : field;
+    const name = groups?.length ? filter.label : 'Tier';
+    title.textContent = name + (both ? ' range' : field === 'min' ? ' minimum' : ' maximum');
+    dialog.setAttribute('aria-label', title.textContent);
+    hint.textContent = both ? 'Ctrl · Min + Max' : 'Hold Ctrl for both';
+    hint.classList.toggle('active', both);
+    reset.textContent = both ? 'Clear both' : 'Clear bound';
+    render(mode);
+  };
+  update(ctrl);
+  const key = (event: KeyboardEvent) => {
+    if (event.key === 'Control') update(event.type === 'keydown');
+  };
+  const blur = () => update(false);
+  const events = new AbortController();
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, key, { signal: events.signal });
+  window.addEventListener('blur', blur, { signal: events.signal });
+  dialog.addEventListener('close', () => events.abort(), { once: true });
+  showPriceDialog(dialog);
+  dialog.dispatchEvent(new Event('tier-open', { bubbles: true }));
+  const box = input.getBoundingClientRect();
+  const panel = document.getElementById('panel')!.getBoundingClientRect();
+  dialog.style.left = Math.max(panel.left, Math.min(panel.right, box.right) - dialog.offsetWidth) + 'px';
+  dialog.style.top = Math.max(0, Math.min(innerHeight - dialog.offsetHeight, box.top - dialog.offsetHeight)) + 'px';
+}
+
+function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDialogElement, groups: TierGroup[],
+    commit: (range: Bounds) => void) {
   const multi = groups.length > 1;
   dialog.classList.toggle('single', !multi);
   const apply = element('button', 'Apply', 'primary');
   const chosen = new Map<TierGroup, TierChoice>();
-  const total = () => Number([...chosen.values()].reduce((sum, choice) => sum + choice[field], 0).toFixed(3));
-  const fill = (n: number) => {
-    input.value = String(n);
-    input.dispatchEvent(new Event('input'));
-    dialog.close();
+  const total = () => {
+    const sum = (edge: keyof Range) => Number([...chosen.values()].reduce((n,c) => n + c[edge], 0).toFixed(3));
+    return { min: sum('min'), max: sum('max') };
   };
-  const reset = element('button', 'Clear bound');
-  reset.onclick = () => { dialog.close(); clear(); };
-  footer.prepend(reset);
   if (multi) {
-    apply.disabled = true;
-    apply.onclick = () => fill(total());
+    apply.onclick = () => commit(total());
     footer.append(apply);
     content.append(element('p', 'Pick one tier per effect. Checked values add together.'));
   }
   const columns = element('div', '', 'tier-columns');
   content.append(columns);
+  const amounts = new Map<HTMLElement, TierChoice>();
+  let mode: Mode;
+  const update = () => {
+    apply.disabled = !chosen.size;
+    apply.textContent = chosen.size ? 'Apply ' + valueText(total(), mode) : 'Apply';
+  };
   for (const group of groups) {
     const column = element('div');
     column.append(element('h3', group.label));
@@ -62,27 +125,82 @@ export function chooseBound(input: HTMLInputElement, field: keyof Range, groups:
       const badge = element('span', code, 'tier');
       if (choice.tier) badge.dataset.tier = String(choice.tier);
       button.title = [choice.name, choice.min + ' to ' + choice.max].filter(Boolean).join(' · ');
-      button.append(badge, element('span', choice.name || 'Copied'), element('strong', String(choice[field])));
+      const amount = element('strong');
+      amounts.set(amount, choice);
+      button.append(badge, element('span', choice.name || 'Copied'), amount);
       if (multi) button.setAttribute('aria-pressed', 'false');
       button.onclick = () => {
-        if (!multi) return fill(choice[field]);
+        if (!multi) return commit(choice);
         const checked = chosen.get(group) !== choice;
         column.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
         if (checked) chosen.set(group, choice);
         else chosen.delete(group);
         button.setAttribute('aria-pressed', String(checked));
-        apply.disabled = !chosen.size;
-        apply.textContent = chosen.size ? 'Apply ' + total() : 'Apply';
+        update();
       };
       column.append(button);
     }
   }
-  showPriceDialog(dialog);
-  dialog.dispatchEvent(new Event('tier-open', { bubbles: true }));
-  const box = input.getBoundingClientRect();
-  const panel = document.getElementById('panel')!.getBoundingClientRect();
-  dialog.style.left = Math.max(panel.left, Math.min(panel.right, box.right) - dialog.offsetWidth) + 'px';
-  dialog.style.top = Math.max(0, Math.min(innerHeight - dialog.offsetHeight, box.top - dialog.offsetHeight)) + 'px';
+  return (next: Mode) => {
+    mode = next;
+    for (const [amount,choice] of amounts) amount.textContent = valueText(choice, mode);
+    update();
+  };
+}
+
+function propertyPicker(content: HTMLElement, footer: HTMLElement, item: PriceItem, filter: PriceFilter,
+    groups: PropertyGroup[], commit: (range: Bounds, rolls: RollSelection) => void, saved?: RollSelection) {
+  const chosen: RollSelection = new Map(saved);
+  const apply = element('button', '', 'primary');
+  const note = element('p');
+  const quality = item.gear?.quality20 ? 20 : item.gear?.quality ?? item.filters.find(f => f.key === 'p-quality')?.value;
+  const details = [item.base, quality && quality + '% quality', item.gear?.runes.some(Boolean) && 'Preview runes'].filter(Boolean);
+  content.append(element('p', details.join(' · ')));
+  footer.append(apply);
+  let mode: Mode;
+  const update = () => {
+    const range = propertyRange(item, filter.key, chosen);
+    const count = (side: string) => groups.filter(g => g.side === side &&
+      (chosen.has(g) ? chosen.get(g) : g.current.length)).length;
+    const tooMany = count('P') > 3 || count('S') > 3;
+    apply.disabled = tooMany;
+    apply.textContent = 'Apply ' + valueText(range, mode);
+    note.textContent = tooMany ? 'Choose up to three prefixes and three suffixes.' :
+      'Estimated from the copied item. Only the total applies to Trade.';
+    note.classList.toggle('invalid', tooMany);
+    apply.onclick = () => commit(range, chosen);
+  };
+  for (const g of groups) {
+    const row = element('label', '', 'roll-choice');
+    const select = element('select');
+    select.setAttribute('aria-label', g.label);
+    const label = element('span', g.label);
+    const effect = (lines: string[]) => lines.filter(l => propertyKeys(l).includes(filter.key))
+      .map(l => l.match(/[+-]?\d+(?:\.\d+)?%?/g)?.join(' to ')).join(' + ');
+    if (g.current.length) select.add(new Option('Current · ' + effect(g.current), 'keep'));
+    select.add(new Option('None', 'none'));
+    for (const [i,c] of g.choices.entries()) {
+      const code = c.tier ? g.side + c.tier : 'Roll';
+      const low = effect(c.min), high = effect(c.max);
+      const option = new Option(code + ' · ' + (low === high ? low : low + ' – ' + high), String(i));
+      option.title = [c.name, ...c.min, ...c.max].filter(Boolean).join('\n');
+      select.add(option);
+    }
+    if (saved?.has(g)) select.value = saved.get(g) === null ? 'none' : String(g.choices.indexOf(saved.get(g)!));
+    else if (!saved && g.selected !== undefined) select.value = String(g.selected);
+    const sync = () => {
+      if (select.value === 'keep') chosen.delete(g);
+      else chosen.set(g, select.value === 'none' ? null : g.choices[Number(select.value)]);
+      row.classList.toggle('selected', select.value !== 'none');
+      select.title = select.selectedOptions[0].title || select.value;
+    };
+    sync();
+    select.onchange = () => { sync(); update(); };
+    row.append(label, select);
+    content.append(row);
+  }
+  content.append(note);
+  return (next: Mode) => { mode = next; update(); };
 }
 
 export function configurePick(item: PriceItem, saved: PickRules | undefined, commit: (rules?: PickRules) => void) {

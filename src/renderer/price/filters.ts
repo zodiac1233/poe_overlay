@@ -1,5 +1,6 @@
+import type { PropertyGroup, PropertyTier } from '../../shared/priceStats';
 import { chooseBound } from './pickers';
-import { adjustValue, suggestedRange, type PriceFilter, type PriceSelection, type Range } from '../../shared/price';
+import { adjustValue, suggestedRange, type PriceItem, type PriceFilter, type PriceSelection, type Range } from '../../shared/price';
 import { filterSide, groupAffixes } from './affixes';
 
 const fields = ['min', 'max'] as const;
@@ -70,7 +71,8 @@ export class FilterRow {
   readonly checkbox = element('input');
   private values: Partial<Record<keyof Range, HTMLInputElement>> = {};
   private edited = false;
-  constructor(readonly filter: PriceFilter, private onChange: () => void) {
+  private rolls: Partial<Record<keyof Range, Map<PropertyGroup, PropertyTier | null>>> = {};
+  constructor(readonly filter: PriceFilter, private onChange: () => void, item: PriceItem) {
     const { key, label, value, source, unavailable } = filter;
     this.el.dataset.key = key;
     if (filter.secondary) this.el.classList.add('secondary');
@@ -118,6 +120,7 @@ export class FilterRow {
       }
       input.onfocus = () => input.select();
       input.oninput = () => {
+        delete this.rolls[field];
         this.edited = true;
         this.checkbox.checked = !filter.itemLevelRange || !!this.values.min?.value || !!this.values.max?.value || input.validity.badInput;
         onChange();
@@ -141,21 +144,35 @@ export class FilterRow {
           adjust(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
         }
       };
-      const clear = () => {
-        input.value = '';
+      const clear = (both = false) => {
+        for (const side of both ? fields : [field]) {
+          if (this.values[side]) this.values[side]!.value = '';
+          delete this.rolls[side];
+        }
         this.edited = true;
         if (!this.values.min?.value && !this.values.max?.value) this.checkbox.checked = false;
         onChange();
       };
-      if (filter.tierGroups?.length) input.title = 'Right-click to choose a tier or clear this bound.';
+      const tiers = filter.tierGroups?.length || item.propertyRolls?.groups.some(g => g.keys.includes(key));
+      if (tiers) input.title = 'Right-click to choose tiers or clear. Hold Ctrl to fill both bounds.';
       input.oncontextmenu = e => {
         e.preventDefault();
         if (itemLevel && value !== undefined) {
-          if (input.valueAsNumber === value && this.checkbox.checked) return;
+          if (e.ctrlKey && this.values.max) for (const side of fields) this.values[side]!.value = String(value);
+          else if (input.valueAsNumber === value && this.checkbox.checked) return;
           input.value = String(value);
           input.dispatchEvent(new Event('input'));
-        } else if (filter.tierGroups?.length) chooseBound(input, field, filter.tierGroups, clear);
-        else clear();
+        } else if (tiers) {
+          chooseBound(input, field, filter, item, e.ctrlKey, clear, (range, rolls) => {
+            for (const side of fields) {
+              if (range[side] === undefined || !this.values[side]) continue;
+              this.values[side]!.value = String(range[side]);
+              this.rolls[side] = rolls;
+            }
+            this.edited = this.checkbox.checked = true;
+            onChange();
+          }, this.rolls[field]);
+        } else clear();
       };
       if (itemLevel && field === 'min') {
         wrapper.title = input.title;
@@ -191,6 +208,7 @@ export class FilterRow {
 
   suggest(tolerance: number, reset = false, picked = this.filter.picked) {
     if (reset) {
+      this.rolls = {};
       this.checkbox.checked = !!picked && !this.filter.unavailable;
       this.edited = false;
     }
@@ -226,17 +244,17 @@ export class FilterRow {
   }
 }
 
-export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange: () => void): FilterRow[] {
+export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => void): FilterRow[] {
   const rows: FilterRow[] = [];
   const level = document.getElementById('levelFilter')!;
   level.replaceChildren();
   root.replaceChildren();
   root.scrollTop = 0;
   const groups = new Map<string, PriceFilter[]>();
-  for (const filter of filters) {
+  for (const filter of item.filters) {
     if (filter.source === 'rune' || filter.hiddenSocketCount) continue;
     if (filter.key === 'p-ilvl') {
-      const row = new FilterRow(filter, onChange);
+      const row = new FilterRow(filter, onChange, item);
       level.append(row.el);
       rows.push(row);
       continue;
@@ -280,7 +298,7 @@ export function drawFilters(root: HTMLElement, filters: PriceFilter[], onChange:
         else line.classList.add('implicit-divider');
         root.append(line);
       }
-      const row = new FilterRow(filter, onChange);
+      const row = new FilterRow(filter, onChange, item);
       if (group === 'Modifiers') {
         row.el.classList.add('modifier');
         if (filter.source !== 'implicit') row.el.dataset.side = filterSide(filter) ?? 'other';

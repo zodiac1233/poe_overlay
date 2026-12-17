@@ -108,6 +108,7 @@ export interface PriceItem {
   blight?: 'blighted' | 'ravaged';
   canRelaxBase: boolean;
   filters: PriceFilter[];
+  propertyRolls?: import('./priceStats.js').PropertyRolls;
   pickCategory?: string;
   pickOptions?: PickOption[];
   gear?: PriceGear;

@@ -1,7 +1,7 @@
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { GearEdit, GearKind, PriceGear, PriceItem, PriceSettings, RuneArt, RuneChoice, RuneDefaults } from '../../shared/price.js';
 import { parseRoll, priceCatalog } from './catalog.js';
-import { projectStats } from './stats.js';
+import { projectStats } from '../../shared/priceStats.js';
 
 const shields = new Set(['Shields', 'Crest Shields', 'Tower Shields', 'Targes', 'Bucklers']);
 const armour = new Set(['Body Armours', 'Helmets', 'Gloves', 'Boots', 'Foci', ...shields]);
@@ -393,5 +393,5 @@ export function previewEquipment(card: PriceItem, game: OverlayVersion, header: 
     if (count > sockets) notes.push('Assumes ' + (count - sockets) + ' additional socket' + (count - sockets > 1 ? 's' : '') + '.');
     next.rune_sockets = count;
   }
-  return { next, effects: changed || split ? effects : undefined };
+  return { next, before: runeLines, effects: changed || split ? effects : undefined };
 }

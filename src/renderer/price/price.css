@@ -663,3 +663,13 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 #sales > div { padding-top: 7px; }
 #sales > div > button { width: 100%; justify-content: center; }
 body.stay-open { background: transparent; }
+
+.tier-picker .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tier-picker .dialog-head h2 { font-size: 15px; margin: 0; }
+.range-mode { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.range-mode.active, .roll-choice.selected > span { color: var(--gold); }
+.tier-columns strong { flex-shrink: 0; white-space: nowrap; }
+.roll-choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; padding: 5px 0; border-top: 1px solid #353941; }
+.roll-choice > span { color: var(--dim); font-size: 12px; }
+.roll-choice select { width: 100%; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tier-picker p.invalid { color: #ffa09e; }

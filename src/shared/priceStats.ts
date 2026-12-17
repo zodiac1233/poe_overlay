@@ -1,8 +1,8 @@
-import type { PriceItem } from '../../shared/price.js';
+import type { PriceItem } from './price.js';
 
 type Damage = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos' | 'Elemental';
 type Defence = 'ar' | 'es' | 'ev' | 'ward';
-type LocalStat = Defence | 'speed' | 'phys' | 'spirit' | 'block';
+type LocalStat = Defence | 'speed' | 'phys' | 'spirit' | 'block' | 'crit';
 type Pair = [number, number];
 const defences = new Map<string, Defence>([['armour', 'ar'], ['evasion', 'ev'], ['energy shield', 'es'], ['runic ward', 'ward'], ['ward', 'ward']]);
 const round = (n: number) => Math.round(n + 1e-8);
@@ -33,13 +33,14 @@ export function localProperties(label: string): string[] {
   if (!stat) return [];
   if (stat === 'physical damage') return ['pdps'];
   if (stat === 'spirit') return ['spirit'];
+  if (stat === 'block chance' || stat === 'chance to block') return ['block'];
   if (stat === 'attack speed') return ['aps'];
   if (stat === 'critical hit chance' || stat === 'critical strike chance') return ['crit'];
   return defenceKeys(stat);
 }
 
 function localBonuses(lines: string[]) {
-  const inc: Record<LocalStat, number> = { ar: 0, ev: 0, es: 0, ward: 0, phys: 0, speed: 0, spirit: 0, block: 0 };
+  const inc: Record<LocalStat, number> = { ar: 0, ev: 0, es: 0, ward: 0, phys: 0, speed: 0, spirit: 0, block: 0, crit: 0 };
   const flat: Record<LocalStat, number> = { ...inc };
   const ranges: Record<Damage, Pair> = {
     Physical: [0, 0], Fire: [0, 0], Cold: [0, 0], Lightning: [0, 0], Chaos: [0, 0], Elemental: [0, 0]
@@ -52,6 +53,7 @@ function localBonuses(lines: string[]) {
       const n = Number(incr[1]) * (incr[2].toLowerCase() === 'reduced' ? -1 : 1);
       const stat = incr[3].toLowerCase();
       if (stat === 'physical damage') inc.phys += n;
+      else if (stat === 'critical hit chance' || stat === 'critical strike chance') inc.crit += n;
       else if (stat === 'attack speed') inc.speed += n;
       else if (stat === 'spirit') inc.spirit += n;
       else if (stat === 'block chance' || stat === 'chance to block') inc.block += n;
@@ -87,11 +89,16 @@ export function damageRolls(affixes: string[]) {
 // effects, quality and existing augments. Unknown effects remain baked in.
 // Work from the original copy every time to avoid accumulating rounding.
 export function projectStats(card: PriceItem, header: string, affixes: string[], before: string[], after: string[]) {
-  const { kind: slot, quality, quality20 } = card.gear!;
+  const slot = card.gear?.kind ?? 'armour';
+  const quality = card.gear?.quality ?? card.filters.find(f => f.key === 'p-quality')?.value ?? 0;
+  const quality20 = card.gear?.quality20;
   const next: Record<string, number> = {};
   const old = localBonuses([...affixes, ...before]);
   const changed = localBonuses([...affixes, ...after]);
-  const prop = (key: string) => card.filters.find(f => f.key === 'p-' + key)?.value ?? 0;
+  const prop = (key: string) => {
+    const row = card.filters.find(f => f.key === 'p-' + key);
+    return row?.original ?? row?.value ?? 0;
+  };
   function update(kind: LocalStat, total: number, qualityApplies: boolean, diff: number) {
     const start = percent(old.inc[kind]) * (qualityApplies ? percent(quality) : 1);
     const end = percent(changed.inc[kind]) * (qualityApplies ? percent(quality20 ? 20 : quality) : 1);
@@ -113,6 +120,7 @@ export function projectStats(card: PriceItem, header: string, affixes: string[],
   if (!speed) return next;
   const aps = round(update('speed', speed, false, 0) * 100) / 100;
   next.aps = aps;
+  if (prop('crit')) next.crit = round(update('crit', prop('crit'), false, 0) * 100) / 100;
   const reload = prop('reload_time');
   if (reload && card.itemClass === 'Crossbows' && changed.inc.speed > -100 && old.inc.speed > -100) {
     next.reload_time = round(reload * percent(old.inc.speed) / percent(changed.inc.speed) * 100) / 100;
@@ -132,7 +140,7 @@ export function projectStats(card: PriceItem, header: string, affixes: string[],
       else elemental += sum;
     }
   }
-  if (!hasPhysical && !affixes.some(l => /^(?:(?:Deals?|Has) )?no Physical Damage$/i.test(l))) {
+  if (!hasPhysical && ![...affixes, ...before].some(l => /^(?:(?:Deals?|Has) )?no Physical Damage$/i.test(l))) {
     for (const i of [0, 1]) physical += round(update('phys', 0, true, changed.ranges.Physical[i] - old.ranges.Physical[i]));
   }
   elemental = combined || elemental;
@@ -147,4 +155,40 @@ export function projectStats(card: PriceItem, header: string, affixes: string[],
   next.edps = round(elemental * aps / 2);
   next.dps = round((physical + elemental + Math.max(0, chaos)) * aps / 2);
   return next;
+}
+
+// Keep both endpoints of added damage, and all effects of a hybrid, together.
+// Individual Trade filters use a midpoint which is insufficient for DPS.
+export type PropertyTier = { tier?: number; name?: string; min: string[]; max: string[] };
+export type PropertyGroup = {
+  label: string; side: string; keys: string[]; choices: PropertyTier[];
+  current: string[]; selected?: number;
+};
+export type PropertyRolls = {
+  header: string; before: string[]; fixed: string[]; groups: PropertyGroup[];
+};
+
+export function propertyKeys(line: string) {
+  if (elementalResistance(line) !== undefined) return ['total-res'];
+  const keys = localProperties(line);
+  if (keys.includes('aps')) keys.push('pdps', 'edps', 'reload_time');
+  if (keys.includes('pdps') || keys.includes('edps')) keys.push('dps');
+  return keys.map(k => 'p-' + k);
+}
+
+// Undefined keeps the exact copied roll. Null removes that contribution.
+export function propertyRange(card: PriceItem, key: string, selection: Map<PropertyGroup, PropertyTier | null>) {
+  const { header, before, fixed, groups } = card.propertyRolls!;
+  const calculate = (edge: 'min' | 'max') => {
+    const next = [...fixed];
+    for (const group of groups) {
+      const choice = selection.get(group);
+      if (choice !== null) next.push(...(choice ? choice[edge] : group.current));
+    }
+    if (key === 'total-res') return next.reduce((n, line) => n + (elementalResistance(line) ?? 0), 0);
+    return projectStats(card, header, [], before, next)[key.slice(2)] ?? 0;
+  };
+  const low = calculate('min'), high = calculate('max');
+  // Faster attacks shorten crossbow reload time.
+  return { min: Math.min(low, high), max: Math.max(low, high) };
 }

@@ -402,3 +402,73 @@ test('Spiritbone Crown socket count follows the copied variant',async()=>{
     assert.equal(gear(item).capacity,capacity);
   }
 });
+
+const {propertyRange}=require('../src/shared/priceStats.ts');
+function firstTierRange({card}, key) {
+  const groups = card.propertyRolls.groups.filter(g=>g.keys.includes(key));
+  assert.ok(groups.length, key);
+  return propertyRange(card,key,new Map(groups.map(g=>[g,g.choices[0]])));
+}
+
+test('property tiers use endpoint rolls, local multipliers, APS, crit and inverse reload', async () => {
+  const p=await check({cls:'Crossbows',base:'Siege Crossbow',properties:[
+    'Physical Damage: 220-440', 'Elemental Damage: 20-30', 'Fire Damage: 20-30', 'Chaos Damage: 5-15',
+    'Attacks per Second: 1.80','Critical Hit Chance: 7.50%','Reload Time: 1.20'].join('\n'),
+    mods:['100(90-110)% increased Physical Damage','Adds 10(8-12) to 20(18-22) Physical Damage',
+      'Adds 20(10-30) to 30(20-40) Fire Damage','20(10-30)% increased Attack Speed',
+      '50(40-60)% increased Critical Hit Chance','90(80-100)% increased Critical Hit Chance for Spells',
+      'Adds 10(1-20) to 30(25-40) Fire Damage to Spells'].join('\n')});
+  assert.deepEqual(firstTierRange(p,'p-pdps'),{min:511,max:683});
+  assert.deepEqual(firstTierRange(p,'p-edps'),{min:25,max:68});
+  assert.deepEqual(firstTierRange(p,'p-dps'),{min:552,max:771});
+  assert.deepEqual(firstTierRange(p,'p-aps'),{min:1.65,max:1.95});
+  assert.deepEqual(firstTierRange(p,'p-crit'),{min:7,max:8});
+  assert.deepEqual(firstTierRange(p,'p-reload_time'),{min:1.11,max:1.31});
+  for(const f of p.card.filters.filter(f=>p.card.propertyRolls.groups.some(g=>g.keys.includes(f.key)))) {
+    assert.deepEqual(propertyRange(p.card,f.key,new Map()), { min:f.value, max:f.value });
+  }
+});
+
+test('property tiers retain quality and replacement runes exactly once and send only final bounds',async()=>{
+  const p=await check({properties:'Physical Damage: 200-400\nAttacks per Second: 1.50\nFire Damage: 13-16',
+    runes:'Adds 13 to 16 Fire Damage (rune)',mods:'100(90-110)% increased Physical Damage'},
+    {},{quality20:true,runes:['Greater Iron Rune','Greater Iron Rune']});
+  assert.equal(value(p,'dps'),637);
+  assert.deepEqual(propertyRange(p.card,'p-dps',new Map()),{min:637,max:637});
+  const range=firstTierRange(p,'p-dps');
+  assert.deepEqual(range,{min:610,max:664});
+  const query=buildRequest(p,{revision:1,league:'Standard',status:'securable',includeCorrupted:true,
+    filters:[{key:'p-dps',...range}]}).body.query;
+  assert.deepEqual(query.filters.equipment_filters.filters.dps,range);
+  assert.deepEqual(query.stats[0].filters,[]);
+});
+
+test('shared hybrid effects, defensive properties, Spirit and resistance weights',async()=>{
+  for (const game of ['poe1','poe2']) {
+    const p=await check({cls:'Shields',base:'Tower Shield',sockets:'',
+      properties:'Armour: 300\nChance to Block: 30%',
+      mods:['{ Prefix Modifier "Combined" (Tier: 2) }\n+50(40-60) to Armour\n50(40-60)% increased Armour',
+        '{ Prefix Modifier "Wall" (Tier: 2) }\n20(16-24)% increased Block chance',
+        '+5% to all Elemental Resistances (implicit)','+40(36-41)% to Fire Resistance',
+        '+10(9-12)% to Cold and Lightning Resistances'].join('\n--------\n')}, {},undefined,game);
+    assert.equal(p.card.propertyRolls.groups.filter(g=>g.keys.includes('p-ar')).length,1);
+    assert.deepEqual(firstTierRange(p,'p-ar'),{min:266,max:336});
+    assert.deepEqual(firstTierRange(p,'p-block'),{min:29,max:31});
+    assert.deepEqual(firstTierRange(p,'total-res'),{min:69,max:80});
+  }
+  const sceptre=await check({cls:'Sceptres',base:'Shrine Sceptre',properties:'Spirit: 150',
+    mods:'50(40-60)% increased Spirit'});
+  assert.deepEqual(firstTierRange(sceptre,'p-spirit'),{min:140,max:160});
+});
+
+test('both games offer pure and hybrid physical tiers even on a bow without those affixes',async()=>{
+  for (const game of ['poe1','poe2']) {
+    const data=game==='poe1'?require('../data/poe1/PoE1Modifiers/Bows.json'):require('../data/poe2/Rise of the Abyssal/Bows.json');
+    const p=await planPriceCheck(copy({base:game==='poe1'?'Spine Bow':'Warmonger Bow',mods:'+10 to Dexterity',sockets:'',
+      properties:'Physical Damage: 100-200\nAttacks per Second: 1.50'}),game,1,
+      async()=>['prefix','suffix'].map(side=>({side,domain:'normal',mods:data.filter(m=>m.domain==='normal'&&m.side===side)})));
+    const percent=p.card.propertyRolls.groups.filter(g=>g.label.startsWith('% Physical Damage'));
+    assert.equal(percent.length,2);
+    assert.deepEqual(propertyRange(p.card,'p-pdps',new Map(percent.map(g=>[g,g.choices[0]]))),{min:776,max:806});
+  }
+});

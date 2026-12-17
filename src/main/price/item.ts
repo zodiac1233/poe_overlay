@@ -4,11 +4,11 @@ import { gameText, stripItemWarning } from '../../shared/gameText.js';
 import { ItemParser } from '../item-parser.js';
 import type { ModifierData } from '../modifier-database.js';
 import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
-import { copiedRange, mergeTiers, tierIndex } from './tiers.js';
+import { attachPropertyRolls, copiedRange, mergeTiers, tierIndex } from './tiers.js';
 import { clusterBase, suggestItemLevel } from './itemLevel.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
-import { damageRolls, elementalResistance, localProperties } from './stats.js';
+import { damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
 export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'alternatives' | 'inverted' | 'option' | 'template' | 'pair'>;
@@ -451,6 +451,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         (row.key === 'p-pdps' && !rolls?.physical) || (row.key === 'p-edps' && !rolls?.elemental)) {
       row.secondary = true;
     }
+  }
+  if (!unidentified && gear) {
+    attachPropertyRolls(card, headerText, mods, index?.propertyFamilies ?? [], projection ? projection.before : undefined);
   }
   autoPick(card, rolls);
   suggestItemLevel(plan, parsed, index?.breakpoints ?? [], /^Unmodifiable$/mi.test(raw));

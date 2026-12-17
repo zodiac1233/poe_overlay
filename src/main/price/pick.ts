@@ -1,4 +1,4 @@
-import { type damageRolls, elementalResistance } from './stats.js';
+import { type damageRolls, elementalResistance } from '../../shared/priceStats.js';
 import type { PriceFilter, PriceItem } from '../../shared/price.js';
 
 // Suggest a short, deterministic first search. Local damage rolls already

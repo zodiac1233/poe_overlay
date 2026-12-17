@@ -262,7 +262,7 @@ function draw(newItem: boolean, previousRows = rows) {
   if (newItem) root.classList.remove('more-properties', 'more-modifiers');
   const position = root.scrollTop;
   gearPanel(context.item?.gear, context.game, edit => void project(edit), newItem);
-  rows = drawFilters(root, context.item!.filters, () => { manualFilters = true; refresh(); });
+  rows = drawFilters(root, context.item!, () => { manualFilters = true; refresh(); });
   const item = context.item!;
   button('pickSettings').disabled = !!beforeBase || !item.pickOptions?.length;
   baseItem.setAttribute('aria-pressed', String(!!beforeBase));
