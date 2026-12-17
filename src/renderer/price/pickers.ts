@@ -48,6 +48,13 @@ function valueText(range: Bounds, mode: Mode) {
 
 const defences = new Map([['p-ar', 'Armour'], ['p-ev', 'Evasion'], ['p-es', 'ES'], ['p-ward', 'Ward'], ['p-block', 'Block']]);
 
+function effectHeading(label: string) {
+  return label.replace(/\bArmour\b/gi, 'AR').replace(/\bEvasion(?: Rating)?\b/gi, 'EV')
+    .replace(/\bEnergy Shield\b/gi, 'ES')
+    .replace(/\b(AR|EV|ES)(?:,? and |, | \+ Flat )(?=AR\b|EV\b|ES\b)/g, '$1/')
+    .replace(' + Flat Stun Threshold', ' + Stun Threshold');
+}
+
 // Only couple defences that actually share a roll. Attack speed affecting
 // several weapon totals shouldn't enable a handful of extra filters.
 export function linkedProperties(item: PriceItem, key: string) {
@@ -291,12 +298,17 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
         sync();
         update();
       };
-      row.append(element('span', group.label), select);
+      const caption = element('span', effectHeading(group.label));
+      caption.title = group.label;
+      row.append(caption, select);
       columns.append(row);
       continue;
     }
     const column = element('div');
-    column.append(element('h3', group.label));
+    const heading = element('h3', effectHeading(group.label));
+    heading.title = group.label;
+    const options = element('div');
+    column.append(heading, options);
     columns.append(column);
     const add = (choice: PropertyTier | null | undefined, button: HTMLButtonElement, amount: HTMLElement) => {
       const select = (map: RollSelection) => {
@@ -314,7 +326,6 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
         if (multi && choice === null) button.disabled = chosen.get(group) === null;
         if (range) amount.textContent = valueText(range, mode);
         else if (split) {
-          button.classList.toggle('show-range', mode === 'both' && low !== high);
           const parts = values(lines, choice?.max, mode);
           amount.setAttribute('aria-label', parts.map(p => p.text).join(', '));
           amount.replaceChildren(...parts.flatMap(({ key, value }, index) => {
@@ -331,7 +342,7 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
         else select(chosen);
         update();
       };
-      column.append(button);
+      options.append(button);
     };
     if (group.current.length) {
       const current = element('button', '', 'copied-roll');
@@ -354,7 +365,11 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
       add(choice, button, amount);
     }
   }
-  return (next: Mode) => { mode = next; update(); };
+  return (next: Mode) => {
+    mode = next;
+    columns.classList.toggle('show-range', mode === 'both');
+    update();
+  };
 }
 
 export function configurePick(item: PriceItem, saved: PickRules | undefined, commit: (rules?: PickRules) => void) {

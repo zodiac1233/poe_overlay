@@ -992,6 +992,26 @@ Adds 16 to 23 Fire Damage (fractured)
   const totals = () => js("Array.from(document.querySelectorAll('.linked-totals strong'), e=>e.textContent.split(' – '))");
   const linked = await totals();
   assert.equal(linked.length,2);
+  const checkTierGrid = async height => {
+    const grid = await js(`Array.from(document.querySelectorAll('.property-picker .tier-columns > div'), column => {
+      const heading = column.querySelector('h3');
+      const buttons = Array.from(column.querySelectorAll('button:has(.tier)'), b => {
+        const {top,height} = b.getBoundingClientRect();
+        return {top,height, fits:b.scrollWidth<=b.clientWidth+1};
+      });
+      return {name:heading.textContent, full:heading.title, buttons};
+    })`);
+    assert.deepEqual(grid.map(c=>c.name).sort(), ['% AR/ES','% AR/ES + Stun Threshold','Flat AR/ES']);
+    for (const column of grid) {
+      assert.ok(column.full.includes('Energy Shield'));
+      column.buttons.forEach((button,i) => {
+        assert.equal(button.height,height);
+        const peer = grid.find(c=>c.buttons[i]).buttons[i];
+        assert.equal(button.top,peer.top,column.name + ' tier ' + (i+1));
+        assert.ok(button.fits,column.name);
+      });
+    }
+  };
   const checkHybridLine = async () => assert.ok(await js(`Array.from(document.querySelectorAll('.hybrid-roll strong')).every(line => {
     const cells = Array.from(line.children, el => el.getBoundingClientRect());
     return cells.length === 2 && cells[0].top === cells[1].top && cells[0].right < cells[1].left &&
@@ -1001,11 +1021,13 @@ Adds 16 to 23 Fire Damage (fractured)
   await js("window.dispatchEvent(new KeyboardEvent('keyup',{key:'Control'}))");
   await checkHybridLine();
   assert.equal(await sanctified(), '+47 / 16');
-  assert.ok(await js("Array.from(document.querySelectorAll('.hybrid-roll')).every(b=>b.offsetHeight===30&&b.scrollWidth<=b.clientWidth+1)"));
+  await checkTierGrid(30);
   await shot('dual-single');
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Control'}))");
   await checkHybridLine();
+  await checkTierGrid(40);
   await shot('dual-picker');
+  await checkTierGrid(40);
   await applyTier();
   assert.deepEqual(await boundsOf('p-ar'),linked[0]);
   assert.deepEqual(await boundsOf('p-es'),linked[1]);
