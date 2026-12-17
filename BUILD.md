@@ -1,6 +1,8 @@
 # XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
 
-This archive contains the source for the unofficial 0.7.29 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses the local 0.7.28 checkpoint `30c9e2c` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+This archive contains the source for the unofficial 0.7.30 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses the local 0.7.29 checkpoint `b497fa5` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+
+Version 0.7.30 adds an independent rarity toggle and displays up to four calculated effects in clickable tier columns. Larger groups retain dropdowns. Single-effect choices apply directly. Select multiple effects to preview and apply their combined value.
 
 Version 0.7.29 calculates property bounds from selected modifier tiers and the current equipment preview. Hold Ctrl in a tier picker to see and apply both bounds together.
 
@@ -55,10 +57,10 @@ For this release, replace the last command above with the following two commands
 
 ```sh
 export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.1"
-node tools/windows/build.cjs /path/to/0.7.28/win-unpacked
+node tools/windows/build.cjs /path/to/0.7.29/win-unpacked
 ```
 
-Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.29. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
+Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.30. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
 
 ## Packaged resources
 
@@ -70,7 +72,7 @@ The installer writes the artwork archives directly. It packs PoE1 gem details by
 
 ## Releases from this fork
 
-The private test app uses version 0.7.29. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
+The private test app uses version 0.7.30. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
 
 ## Included changes from 0.6.18
 
@@ -106,7 +108,7 @@ The main view opens when ready. Opening it from the tray keeps the current view.
 
 Closing guide Settings restores the previous pinned window. A deliberate click on a different window takes priority. A successful item lookup leaves keyboard focus in the game. Show/Hide keeps the guide timer and zone tracking active. Use the guide's X to close it and stop tracking. Ultra Minimal mode keeps the controls clickable at the selected zoom and passes clicks below the header through to the game. In guide-only mode, the app stays available from the tray until you choose Quit.
 
-Setup and its uninstaller use file version 0.7.29.0. The unchanged launcher retains 0.7.15.0. Use About in XileHUD to check the installed app version.
+Setup and its uninstaller use file version 0.7.30.0. The unchanged launcher retains 0.7.15.0. Use About in XileHUD to check the installed app version.
 
 ## Patch 1.0
 
@@ -118,7 +120,7 @@ Use the Quest Passives checklist to record rewards as you claim them. Zone chang
 
 The route uses [PoE2DB's quest and bonus tables](https://poe2db.tw/us/Quest), [Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6), [1.0 patch notes](https://poe2db.tw/us/Version_1.0.0) and [Exile-UI v1.67.1](https://github.com/Lailloken/Exile-UI/releases/tag/v1.67.1) for area IDs and route cross-checks. See `LICENSE`, `data/poe2/LICENSE-PoB.txt` and `tools/windows/NOTICE.txt` for licensing and credits.
 
-## 0.7.29 test notes
+## 0.7.30 test notes
 
 - Running Setup interactively authorizes closing this user's XileHUD. If XileHUD stays open after a normal close request, Setup can force it to exit. Automatic installs still ask before closing a running app. Silent installs cancel if the app remains open. A failed close can still show Retry or Cancel.
 - Try quick item-link captures and switching from Craft to Price Check while waiting for a copy. A late copy from before the second copy key goes down should be ignored.

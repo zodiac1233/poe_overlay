@@ -420,6 +420,20 @@ test('open slots count hybrid headers once, include special affixes, and use the
   assert.equal(find(magic,'p-open-suffix').value,1);
 });
 
+test('rarity can be locked or relaxed independently of the exact base and preset', async () => {
+  for (const game of ['poe1','poe2']) {
+    for (const [rarity, name] of [['Normal','Utility Belt'], ['Magic','Iron Ring of the Ice'], ['Rare','Stone Loop\nIron Ring']]) {
+      const plan = await planPriceCheck(copy(rarity==='Normal'?'Belts':'Rings',rarity,name,'Item Level: 83'), game, 1);
+      for (const exactBase of [true,false]) {
+        const query = exactRarity => buildRequest(plan,selection(plan,{exactRarity,exactBase,baseItem:!exactRarity})).body.query;
+        assert.equal(query(true).filters.type_filters.filters.rarity.option,rarity.toLowerCase());
+        assert.equal(query(false).filters.type_filters.filters.rarity.option,'nonunique');
+        assert.equal(query(true).type,query(false).type);
+      }
+    }
+  }
+});
+
 test('Base item selects fractures and Bloodforged affixes or top magic tiers and keeps rarity when scope changes', async () => {
   const rare = await planPriceCheck(copy('Bows','Rare','Stone Shot\nWarmonger Bow','Item Level: 83',
     '{ Fractured Prefix Modifier "Flaring" (Tier: 5) }\nAdds 19 to 81 Physical Damage (fractured)\n' +

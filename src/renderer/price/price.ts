@@ -16,8 +16,10 @@ const button = (id: string) => get(id) as HTMLButtonElement;
 const input = (id: string) => get(id) as HTMLInputElement;
 const base = button('base');
 let exactBase = false;
+const rarity = button('rarity');
+let exactRarity = false;
 const baseItem = button('baseItem');
-let beforeBase: { exactBase: boolean; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
+let beforeBase: { exactBase: boolean; exactRarity: boolean; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
 const status = select('status');
 let currency = '';
 let wake: (() => void) | undefined;
@@ -195,7 +197,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   if (invalid) help.textContent = invalid;
   const next = invalid ? undefined : {
     revision: item.revision, league: context.league, status: status.value as ListingStatus,
-    baseItem: !!beforeBase, exactBase, includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
+    baseItem: !!beforeBase, exactBase, exactRarity, includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
     currencies, currency: priceCurrencies.find(c => c === currency), signedInMode: signed.checked, filters
   };
   if (current && next && JSON.stringify(current) === JSON.stringify(next)) {
@@ -319,6 +321,23 @@ function setBaseScope(exact: boolean) {
     : 'All ' + item.itemClass + ' · Click to match only ' + item.base;
 }
 
+function setRarityScope(exact: boolean) {
+  const label = context.item!.rarity;
+  rarity.textContent = label;
+  rarity.disabled = !/^(Normal|Magic|Rare)$/.test(label);
+  exactRarity = !rarity.disabled && exact;
+  if (rarity.disabled) {
+    rarity.removeAttribute('aria-pressed');
+    rarity.removeAttribute('aria-label');
+    rarity.title = label;
+    return;
+  }
+  rarity.setAttribute('aria-pressed', String(exactRarity));
+  rarity.setAttribute('aria-label', 'Match only ' + label + ' items');
+  rarity.title = exactRarity ? label + ' only · Click to include Normal, Magic and Rare items'
+    : 'Click to match only ' + label + ' items';
+}
+
 function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (beforeBase) range.value = beforeBase.tolerance;
   beforeBase = undefined;
@@ -347,13 +366,13 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
     get('marketResults').replaceChildren();
     return;
   }
+  setRarityScope(false);
   const description = [
-    item.rarity,
     item.unidentified && 'Unidentified', item.corrupted && 'Corrupted', item.mirrored && 'Mirrored', item.sanctified && 'Sanctified'
   ].filter(Boolean).join(' · ');
   get('subtitle').textContent = get('subtitle').title = description;
   get('name').title = get('name').textContent || '';
-  baseItem.hidden = !item.base || !/^(Rare|Magic|Normal)$/.test(item.rarity);
+  baseItem.hidden = !item.base || rarity.disabled;
   baseItem.title = 'Match the base and ' + item.rarity.toLowerCase() + ' rarity' +
     (item.rarity === 'Magic' ? ' with tier 1 and 2 modifiers' : item.rarity === 'Rare'
       ? '. Select stats from fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') +
@@ -625,13 +644,15 @@ async function start() {
       beforeBase = undefined;
       range.value = saved.tolerance;
       setBaseScope(saved.exactBase);
+      setRarityScope(saved.exactRarity);
       manualFilters = saved.manual;
       draw(false, saved.rows);
     } else {
-      beforeBase = { exactBase, rows, manual: manualFilters, tolerance: range.value };
+      beforeBase = { exactBase, exactRarity, rows, manual: manualFilters, tolerance: range.value };
       range.value = String(Math.min(2, Number(range.value)));
       manualFilters = false;
       setBaseScope(true);
+      setRarityScope(true);
       draw(false, []);
     }
   };
@@ -643,6 +664,10 @@ async function start() {
   };
   range.onchange = () => { save(); suggest(false); };
   signed.onchange = status.onchange = () => { save(); refresh(); };
+  rarity.onclick = () => {
+    setRarityScope(!exactRarity);
+    refresh();
+  };
   base.onclick = () => {
     setBaseScope(!exactBase);
     refresh();

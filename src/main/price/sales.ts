@@ -83,7 +83,7 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
         if (!card.unidentified && card.name && row.title !== card.name) continue;
         if (card.unidentified && !/^(Unique|Relic|Foil)$/.test(row.rarity ?? '')) continue;
       } else if (/^(Normal|Magic|Rare)$/.test(card.rarity)) {
-        if (!/^(Normal|Magic|Rare)$/.test(row.rarity ?? '') || (selection.baseItem && row.rarity !== card.rarity)) continue;
+        if (!/^(Normal|Magic|Rare)$/.test(row.rarity ?? '') || ((selection.exactRarity ?? selection.baseItem) === true && row.rarity !== card.rarity)) continue;
       } else if (row.rarity && row.rarity !== card.rarity) continue;
       const [compared] = compareListings(plan, selection.filters, [row]);
       const matches = selection.filters.every(({key, min, max}) => {

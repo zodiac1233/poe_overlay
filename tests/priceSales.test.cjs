@@ -29,6 +29,9 @@ test('personal sales match the selected ranges, not names of rares, sellers or a
   assert.deepEqual(matchingSales(p,{...s,exactBase:true},entries),rows.slice(1));
   assert.equal(matchingSales(p,{...s,includeCorrupted:true},entries).length,3);
   assert.equal(matchingSales(p,{...s,revision:2},entries).length,0);
+  const mixed=[sale(ring),sale({...ring,frameType:1}),sale({...ring,frameType:0})];
+  assert.deepEqual(matchingSales(p,{...search,exactRarity:true},mixed).map(r=>r.rarity),['Rare']);
+  assert.equal(matchingSales(p,{...search,exactRarity:false,baseItem:true},mixed).length,3);
   assert.equal(matchingSales(p,{...s,baseItem:true},[sale({...ring,frameType:1})]).length,0);
 });
 test('sales respect unique name, exact base and known open-affix counts',async()=>{

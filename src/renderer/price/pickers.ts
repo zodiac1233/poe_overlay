@@ -63,7 +63,7 @@ export function chooseBound(input: HTMLInputElement, field: keyof Range, filter:
   reset.onclick = () => { dismiss(); clear(mode === 'both'); };
   const groups = item.propertyRolls?.groups.filter(g => g.keys.includes(filter.key));
   const render = groups?.length
-    ? propertyPicker(content, footer, item, filter, groups, commit, saved)
+    ? propertyPicker(content, footer, dialog, item, filter, groups, commit, saved)
     : tierColumns(content, footer, dialog, filter.tierGroups!, commit);
   const update = (both: boolean) => {
     mode = both ? 'both' : field;
@@ -87,9 +87,22 @@ export function chooseBound(input: HTMLInputElement, field: keyof Range, filter:
   showPriceDialog(dialog);
   dialog.dispatchEvent(new Event('tier-open', { bubbles: true }));
   const box = input.getBoundingClientRect();
-  const panel = document.getElementById('panel')!.getBoundingClientRect();
-  dialog.style.left = Math.max(panel.left, Math.min(panel.right, box.right) - dialog.offsetWidth) + 'px';
+  const panel = document.getElementById('panel')!;
+  const { left, right } = panel.getBoundingClientRect();
+  // Wider combinations can extend past the panel, away from the copied item.
+  dialog.style.left = (dialog.offsetWidth > right - left && panel.dataset.side === 'right'
+    ? right - dialog.offsetWidth : Math.max(left, Math.min(right, box.right) - dialog.offsetWidth)) + 'px';
   dialog.style.top = Math.max(0, Math.min(innerHeight - dialog.offsetHeight, box.top - dialog.offsetHeight)) + 'px';
+}
+
+function tierButton(code: string, tier: number | undefined, name: string, title: string) {
+  const button = element('button');
+  const badge = element('span', code, 'tier');
+  if (tier) badge.dataset.tier = String(tier);
+  button.title = title;
+  const amount = element('strong');
+  button.append(badge, element('span', name), amount);
+  return { button, amount };
 }
 
 function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDialogElement, groups: TierGroup[],
@@ -121,13 +134,9 @@ function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDial
     columns.append(column);
     for (const choice of group.choices) {
       const code = choice.tier ? (/^[PS] · /.test(group.label) ? group.label[0] : 'T') + choice.tier : 'Roll';
-      const button = element('button');
-      const badge = element('span', code, 'tier');
-      if (choice.tier) badge.dataset.tier = String(choice.tier);
-      button.title = [choice.name, choice.min + ' to ' + choice.max].filter(Boolean).join(' · ');
-      const amount = element('strong');
+      const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied',
+        [choice.name, choice.min + ' to ' + choice.max].filter(Boolean).join(' · '));
       amounts.set(amount, choice);
-      button.append(badge, element('span', choice.name || 'Copied'), amount);
       if (multi) button.setAttribute('aria-pressed', 'false');
       button.onclick = () => {
         if (!multi) return commit(choice);
@@ -148,58 +157,124 @@ function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDial
   };
 }
 
-function propertyPicker(content: HTMLElement, footer: HTMLElement, item: PriceItem, filter: PriceFilter,
-    groups: PropertyGroup[], commit: (range: Bounds, rolls: RollSelection) => void, saved?: RollSelection) {
+function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLDialogElement,
+    item: PriceItem, filter: PriceFilter, groups: PropertyGroup[],
+    commit: (range: Bounds, rolls: RollSelection) => void, saved?: RollSelection) {
+  const multi = groups.length > 1;
   const chosen: RollSelection = new Map(saved);
-  const apply = element('button', '', 'primary');
-  const note = element('p');
   const quality = item.gear?.quality20 ? 20 : item.gear?.quality ?? item.filters.find(f => f.key === 'p-quality')?.value;
   const details = [item.base, quality && quality + '% quality', item.gear?.runes.some(Boolean) && 'Preview runes'].filter(Boolean);
-  content.append(element('p', details.join(' · ')));
-  footer.append(apply);
+  const compact = groups.length > 4;
+  if (!compact) {
+    dialog.classList.add('property-picker');
+    dialog.style.setProperty('--effects', String(groups.length));
+  }
+  const columns = element('div', '', compact ? 'roll-list' : 'tier-columns');
+  content.append(element('p', details.join(' · ')), columns);
+  const apply = element('button', '', 'primary');
+  const note = element('p');
+  if (multi) {
+    if (compact) content.append(note);
+    else footer.prepend(note);
+    footer.append(apply);
+    apply.onclick = () => commit(propertyRange(item, filter.key, chosen), chosen);
+  }
   let mode: Mode;
-  const update = () => {
-    const range = propertyRange(item, filter.key, chosen);
+  const renderButtons: (() => void)[] = [];
+  function update() {
+    for (const render of renderButtons) render();
+    if (!multi) return;
     const count = (side: string) => groups.filter(g => g.side === side &&
       (chosen.has(g) ? chosen.get(g) : g.current.length)).length;
     const tooMany = count('P') > 3 || count('S') > 3;
     apply.disabled = tooMany;
-    apply.textContent = 'Apply ' + valueText(range, mode);
+    apply.textContent = 'Apply ' + valueText(propertyRange(item, filter.key, chosen), mode);
     note.textContent = tooMany ? 'Choose up to three prefixes and three suffixes.' :
-      'Estimated from the copied item. Only the total applies to Trade.';
+      compact ? 'Only the estimated total applies to Trade.' : 'Click a selected tier to remove it. Only the estimated total applies to Trade.';
     note.classList.toggle('invalid', tooMany);
-    apply.onclick = () => commit(range, chosen);
-  };
-  for (const g of groups) {
-    const row = element('label', '', 'roll-choice');
-    const select = element('select');
-    select.setAttribute('aria-label', g.label);
-    const label = element('span', g.label);
-    const effect = (lines: string[]) => lines.filter(l => propertyKeys(l).includes(filter.key))
-      .map(l => l.match(/[+-]?\d+(?:\.\d+)?%?/g)?.join(' to ')).join(' + ');
-    if (g.current.length) select.add(new Option('Current · ' + effect(g.current), 'keep'));
-    select.add(new Option('None', 'none'));
-    for (const [i,c] of g.choices.entries()) {
-      const code = c.tier ? g.side + c.tier : 'Roll';
-      const low = effect(c.min), high = effect(c.max);
-      const option = new Option(code + ' · ' + (low === high ? low : low + ' – ' + high), String(i));
-      option.title = [c.name, ...c.min, ...c.max].filter(Boolean).join('\n');
-      select.add(option);
-    }
-    if (saved?.has(g)) select.value = saved.get(g) === null ? 'none' : String(g.choices.indexOf(saved.get(g)!));
-    else if (!saved && g.selected !== undefined) select.value = String(g.selected);
-    const sync = () => {
-      if (select.value === 'keep') chosen.delete(g);
-      else chosen.set(g, select.value === 'none' ? null : g.choices[Number(select.value)]);
-      row.classList.toggle('selected', select.value !== 'none');
-      select.title = select.selectedOptions[0].title || select.value;
-    };
-    sync();
-    select.onchange = () => { sync(); update(); };
-    row.append(label, select);
-    content.append(row);
   }
-  content.append(note);
+  const effect = (lines: string[]) => lines.filter(l => propertyKeys(l).includes(filter.key))
+    .map(l => l.match(/[+-]?\d+(?:\.\d+)?%?/g)?.join('-')).join(' + ');
+  const hasCurrent = groups.some(g => g.current.length);
+  for (const group of groups) {
+    // An absent entry keeps the exact copied roll. Null omits the effect.
+    if (!saved && group.selected !== undefined) chosen.set(group, group.choices[group.selected]);
+    else if (!chosen.has(group) && !group.current.length) chosen.set(group, null);
+    if (compact) {
+      const row = element('label', '', 'roll-choice');
+      const select = element('select');
+      select.setAttribute('aria-label', group.label);
+      if (group.current.length) select.add(new Option('Current · ' + effect(group.current), 'keep'));
+      select.add(new Option('None', 'none'));
+      for (const [i,c] of group.choices.entries()) {
+        const code = c.tier ? group.side + c.tier : 'Roll';
+        const low = effect(c.min), high = effect(c.max);
+        const option = new Option(code + ' · ' + (low === high ? low : low + ' – ' + high), String(i));
+        option.title = [c.name, ...c.min, ...c.max].filter(Boolean).join('\n');
+        select.add(option);
+      }
+      const initial = chosen.get(group);
+      select.value = initial === undefined ? 'keep' : initial === null ? 'none' : String(group.choices.indexOf(initial));
+      const sync = () => {
+        row.classList.toggle('selected', select.value !== 'none');
+        select.title = select.selectedOptions[0].title || select.selectedOptions[0].text;
+      };
+      sync();
+      select.onchange = () => {
+        if (select.value === 'keep') chosen.delete(group);
+        else chosen.set(group, select.value === 'none' ? null : group.choices[Number(select.value)]);
+        sync();
+        update();
+      };
+      row.append(element('span', group.label), select);
+      columns.append(row);
+      continue;
+    }
+    const column = element('div');
+    column.append(element('h3', group.label));
+    columns.append(column);
+    const add = (choice: PropertyTier | null | undefined, button: HTMLButtonElement, amount: HTMLElement) => {
+      const select = (map: RollSelection) => {
+        if (choice === undefined) map.delete(group);
+        else map.set(group, choice);
+        return map;
+      };
+      const range = !multi && propertyRange(item, filter.key, select(new Map()));
+      const low = choice ? effect(choice.min) : '', high = choice ? effect(choice.max) : '';
+      renderButtons.push(() => {
+        if (multi && choice !== null) button.setAttribute('aria-pressed', String(chosen.get(group) === choice));
+        if (multi && choice === null) button.disabled = chosen.get(group) === null;
+        if (range) amount.textContent = valueText(range, mode);
+        else if (choice) amount.textContent = mode === 'both' && low !== high ? low + ' – ' + high : mode === 'max' ? high : low;
+      });
+      button.onclick = () => {
+        if (range) return commit(range, select(chosen));
+        if (chosen.get(group) === choice) chosen.set(group, null);
+        else select(chosen);
+        update();
+      };
+      column.append(button);
+    };
+    if (group.current.length) {
+      const current = element('button', '', 'copied-roll');
+      const amount = element('strong', effect(group.current));
+      current.append(element('span', 'Current'), amount);
+      current.title = group.current.join('\n');
+      add(undefined, current, amount);
+    }
+    if (!multi || (hasCurrent && !group.current.length)) {
+      const omit = element('button', '', 'omit-roll');
+      const base = element('strong');
+      omit.append(element('span', multi ? 'None' : 'Without roll'), base);
+      add(null, omit, base);
+    }
+    for (const choice of group.choices) {
+      const code = choice.tier ? group.side + choice.tier : 'Roll';
+      const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied',
+        [choice.name, ...choice.min, ...choice.max].filter(Boolean).join('\n'));
+      add(choice, button, amount);
+    }
+  }
   return (next: Mode) => { mode = next; update(); };
 }
 

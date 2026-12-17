@@ -153,6 +153,7 @@ export interface PriceSelection {
   status: ListingStatus;
   signedInMode: boolean;
   exactBase: boolean;
+  exactRarity?: boolean;
   baseItem?: boolean;
   currency?: PriceCurrency;
   currencies?: PriceCurrency[];

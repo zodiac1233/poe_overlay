@@ -59,7 +59,7 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
     }
   }
   if (/^(Rare|Magic|Normal)$/.test(card.rarity)) field('type_filters', 'rarity', {
-    option: selection.baseItem === true ? card.rarity.toLowerCase() : 'nonunique'
+    option: (selection.exactRarity ?? selection.baseItem) === true ? card.rarity.toLowerCase() : 'nonunique'
   });
   if (card.unidentified && card.rarity === 'Unique') field('type_filters', 'rarity', { option: 'unique' });
   if (selection.includeCorrupted === false && /^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(card.rarity)) {
