@@ -49,6 +49,10 @@ export function conditions(item: PriceItem, search: PriceSelection, change: (key
 }
 
 export function preview(item: PriceItem, search: PriceSelection, list: HTMLElement, automatic = false) {
+  if (item.stackSize && !automatic) {
+    showMessage('Compare asking prices', 'Press Enter or choose a currency to search Trade.');
+    return;
+  }
   const scope = search.exactBase ? item.base : item.itemClass;
   const block = showMessage('Ready to search', [scope, search.league, search.currency].filter(Boolean).join(' · '));
   block.classList.add('search-preview');
@@ -253,6 +257,7 @@ function listingTitle(card: HTMLElement, row: PriceRow, itemClass: string, game:
     stripe.append(element('span', '', state));
   }
   if (icons.childElementCount) {
+    card.style.setProperty('--state-count', String(icons.childElementCount));
     title.append(icons, stripe);
   }
   return title;
@@ -315,6 +320,7 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
   } else if (!result.rows.length) {
     const block = showMessage(result.total ? 'No priced offers on this page' : 'No matching listings',
       result.total ? 'Offers can disappear between search and inspection. Open on Trade to see the full list.'
+        : item.stackSize ? 'No sellers matched these filters. The currency exchange is priced separately.'
         : 'Try clearing a secondary modifier, lowering a minimum or including online sellers.');
     const activeFilters = filters();
     if (!result.total && activeFilters.childElementCount) block.append(activeFilters);

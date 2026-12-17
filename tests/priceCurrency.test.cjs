@@ -51,24 +51,40 @@ test('currency copies keep the actual stack count and exact trade name in both g
   assert.equal(gem.card.base,'Uncut Skill Gem');
 });
 
-test('one bulk PoE2 lookup serves concurrent selections and missing pairs, including after restart', async t => {
+test('PoE2 shares bulk exchange categories across concurrent selections and restarts', async t => {
   const dir = folder(t), calls=[];
-  const provider = async url => { calls.push(url); return Response.json(scout); };
+  const directory = ['Preserved Rib','Preserved Jawbone'].map((Text,i)=>({
+    ApiId:Text.toLowerCase().replace(' ','-'), Text, CategoryApiId:'abyss', ItemId:10+i, CurrentPrice:70
+  }));
+  const provider = async url => {
+    calls.push(url);
+    if (url.endsWith('/Items')) return Response.json(directory);
+    if (new URL(url).searchParams.get('category') === 'abyss') return Response.json({Items:directory.map(item=>({
+      ...item, PriceLogs:[{Time:new Date(closed).toISOString(), Price:1/20}]
+    }))});
+    return Response.json(scout);
+  };
   const prices = new HistoryPrices(dir,provider);
   const request = (name, source = prices) => readLocalRates(source,'poe2','Standard',[name],Date.now(),true);
-  const [a,b,c] = await Promise.all([request('Greater Exalted Orb'),request('Regal Orb'),request('Undiscovered Currency')]);
-  assert.equal(calls.length,1);
+  const [a,b,c] = await Promise.all([request('Greater Exalted Orb'),request('Regal Orb'),request('Preserved Rib')]);
+  assert.equal(calls.length,3);
+  assert.match(calls[1], /Standard\/Items$/);
+  assert.match(calls[2], /category=abyss.*dataPoints=8.*referenceCurrency=divine/);
+  assert.doesNotMatch(calls.join(' '), /preserved|undiscovered/i);
+  assert.deepEqual(amounts('Preserved Rib',2,c),[4,8,0.1]);
   assert.match(calls[0],/Leagues\/Standard\/Currencies\/ByCategory\?/);
   assert.doesNotMatch(calls[0],/exalted|regal|undiscovered/i);
   assert.deepEqual(amounts('Exalted Orb',40,a),[40,80,1]);
   assert.deepEqual(amounts('Greater Exalted Orb',8,a),[40,80,1]);
   assert.deepEqual(amounts('reg',400,b),[40,80,1]);
-  assert.deepEqual(amounts('Undiscovered Currency',20,c),[undefined,undefined,undefined]);
+  assert.deepEqual(amounts('Undiscovered Currency',20,await request('Undiscovered Currency')),[undefined,undefined,undefined]);
   assert.equal(a.exalted.time, closed);
   const restarted = await request('Greater Exalted Orb', new HistoryPrices(dir,provider));
   assert.deepEqual(amounts('Greater Exalted Orb',8,restarted),[40,80,1]);
   assert.equal(restarted.exalted.time,closed);
-  assert.equal(calls.length,1);
+  const other = await request('Preserved Jawbone', new HistoryPrices(dir,provider));
+  assert.deepEqual(amounts('Preserved Jawbone',1,other),[2,4,0.05]);
+  assert.equal(calls.length,3);
 });
 
 test('PoE1 quotes use the same cross rates as Merchant History, isolated from PoE2 and other leagues', async t => {

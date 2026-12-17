@@ -14,7 +14,7 @@ const units = (ms: number) => ms >= 1000 ? ms / 1000 + 's' : ms + 'ms';
 
 export function showMode(ctx: PriceContext) {
   get('rows').classList.toggle('detailed-mods', !!ctx.detailedMods);
-  const modes = [ctx.searchOnOpen && 'On open', ctx.editDelay && units(ctx.editDelay)].filter(Boolean);
+  const modes = ctx.item?.stackSize ? [] : [ctx.searchOnOpen && 'On open', ctx.editDelay && units(ctx.editDelay)].filter(Boolean);
   get('mode').textContent = modes.length ? 'Auto · ' + modes.join(' + ') : 'Manual';
   get('mode').classList.toggle('active', !!modes.length);
   get('pasteMode').textContent = ctx.searchOnOpen ?

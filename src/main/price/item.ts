@@ -403,6 +403,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
           const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
           mergeTiers(existing, row, sign);
           if (row.bloodforged) existing.bloodforged = true;
+          if (row.source === 'fractured') existing.source = 'fractured';
           if (prior && 'pair' in prior && prior.pair) {
             prior.pair = match.pair ? [prior.pair[0] + sign * match.pair[0], prior.pair[1] + sign * match.pair[1]] : undefined;
           }

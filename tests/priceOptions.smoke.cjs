@@ -164,7 +164,7 @@ async function main() {
         if (i === 0 || i === 2) entry.item.explicitMods[0].flags = {fractured:true};
         if (i === 2 || i === 4) entry.item.corrupted = true;
         if (game === 'poe2') {
-          if (i === 1 || i === 2) entry.item.explicitMods[4] = {
+          if (i === 0 || i === 1 || i === 2) entry.item.explicitMods[4] = {
             description: 'Always Poison on Hit with Attacks', mods: [{tier:'S1', name:'of Blood'}]
           };
           if (i === 3 || i === 5) entry.item.explicitMods[1].flags = ['desecrated'];
@@ -466,9 +466,17 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.match(await js("document.querySelector('.offer').textContent"),/70 Exalted/);
   assert.deepEqual(reads,[{g:'poe2',league:'Standard',online:'snapshot'}]);
   assert.match(await js("document.querySelector('.offer .equivalents').textContent"),/175 C.*2\.188 Div/);
-  await see("document.querySelectorAll('.listing-states img').length===8 && Array.from(document.querySelectorAll('.listing-states img')).every(img=>img.naturalWidth>0)");
+  await see("document.querySelectorAll('.listing-states img').length===9 && Array.from(document.querySelectorAll('.listing-states img')).every(img=>img.naturalWidth>0)");
   assert.deepEqual(await js("Array.from(document.querySelectorAll('.offer.corrupted.fractured .listing-states img'),img=>img.alt)"),
     ['Corrupted','Fractured','Bloodforged (CoW)']);
+  assert.ok(await js(`(() => {
+    return [2,3].every(count => {
+      const card = Array.from(document.querySelectorAll('.offer')).find(el=>el.querySelectorAll('.state-stripe > span').length===count);
+      const bars = Array.from(card.querySelectorAll('.state-stripe > span'), el=>el.getBoundingClientRect());
+      return bars.every((bar,i)=>bar.width >= 5 && bar.height >= card.getBoundingClientRect().height - 2 &&
+        (!i || bar.left - bars[i-1].right >= 2)) && bars.at(-1).right < card.querySelector('.price-line').getBoundingClientRect().left;
+    });
+  })()`), 'distinct status segments stay clear of the listing');
   await shot('price-offers');
   await hover();
   await see("document.querySelector('#tooltip .details .listing-state.bloodforged:last-child img')?.naturalWidth>0");
@@ -596,6 +604,15 @@ Adds 16 to 23 Fire Damage (fractured)
   await offered();
   assert.match(await js("document.getElementById('resultInfo').textContent"),/Cached/);
   assert.equal(calls.length,10);
+  await close();
+
+  // Currency stacks use the exchange even when automatic equipment searches are enabled.
+  settings.set('priceCheck',{poe2:{searchOnOpen:true,editDelay:400}});
+  const beforeStack = calls.length;
+  await show('poe2','Item Class: Stackable Currency\nRarity: Currency\nPreserved Rib\n--------\nStack Size: 1/10');
+  await see("document.querySelectorAll('.exchange td').length===6");
+  assert.equal(await js("document.querySelector('#mode').textContent"),'Manual');
+  assert.equal(calls.length,beforeStack);
   await close();
 
   // An explicit currency selection works even when both auto-search settings are off.

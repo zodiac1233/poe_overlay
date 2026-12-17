@@ -116,6 +116,9 @@ class PriceCatalog {
   }
 
   resolve(roll: ReturnType<typeof parseRoll>, source: ModSource, item: Scope): StatMatch | undefined {
+    // A fracture is a property of the copied roll. Search and compare the
+    // underlying explicit stat, keeping its original source on the UI row.
+    if (source === 'fractured') source = 'explicit';
     let key = signature(roll.label);
     // Older English copies used the long form for this local item affix.
     if (this.game === 'poe1' && key === '#% increased rarity of items found') key = '#% to item rarity';
@@ -130,7 +133,7 @@ class PriceCatalog {
         && key === 'recover #% of maximum mana on kill' && item.category?.startsWith('weapon.');
       if (scope && !zalatl && !matchesScope(scope, item)) continue;
       if (tokens.length !== roll.tokens.length || tokens.some((t, i) => t !== '#' && t !== roll.tokens[i])) continue;
-      const canFallback = source === 'fractured' || source === 'desecrated' || source === 'crafted' || source === 'mutated';
+      const canFallback = source === 'desecrated' || source === 'crafted' || source === 'mutated';
       const relic = this.game === 'poe2' && item.category === 'sanctum.relic' && source === 'explicit';
       const native = relic ? ids.sanctum ?? ids.explicit : ids[source];
       const id = native ?? (canFallback ? ids.explicit : undefined);

@@ -207,10 +207,12 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
     showMessage('Check the highlighted filter', invalid);
     return;
   }
-  preview(item, current, conditions(item, current, changeFilter),
-    trigger === 'item' ? context.searchOnOpen : trigger === 'currency' || trigger === 'edit' && !!context.editDelay);
-  if (trigger === 'item' && context.searchOnOpen) schedule(0, trigger);
-  if (trigger === 'edit' && context.editDelay) schedule(context.editDelay, trigger);
+  // A currency already requested its exchange quote above. Reserve listing
+  // requests for an explicit Search, Enter or price currency selection.
+  const auto = !item.stackSize && (trigger === 'item' ? !!context.searchOnOpen : trigger === 'edit' && !!context.editDelay);
+  preview(item, current, conditions(item, current, changeFilter), trigger === 'currency' || auto);
+  if (auto && trigger === 'item') schedule(0, trigger);
+  if (auto && trigger === 'edit') schedule(context.editDelay ?? 0, trigger);
   // Clicking a price currency is an explicit search action. Coalesce rapid
   // switches even when automatic searching on ordinary form edits is off.
   if (trigger === 'currency') schedule(120, trigger);
@@ -294,6 +296,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (beforeBase) range.value = beforeBase.tolerance;
   beforeBase = undefined;
   context.item = item;
+  showMode(context);
   current = undefined;
   result = undefined;
   manualFilters = false;
@@ -318,7 +321,8 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   baseItem.hidden = !item.base || !/^(Rare|Magic|Normal)$/.test(item.rarity);
   baseItem.title = 'Match the base and ' + item.rarity.toLowerCase() + ' rarity' +
     (item.rarity === 'Magic' ? ' with tier 1 and 2 modifiers' : item.rarity === 'Rare'
-      ? ' with fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') + ' modifiers' : '') +
+      ? '. Select stats from fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') +
+        ' modifiers without requiring a fracture' : '') +
     '. You can still switch to the whole class. Toggle off to restore your previous filters.';
   base.replaceChildren();
   if (item.canRelaxBase || !item.base) base.add(new Option('All ' + item.itemClass, 'category'));

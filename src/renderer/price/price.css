@@ -197,9 +197,13 @@ footer button, #pasteAction { height: 35px; font-size: 13.5px; padding: 0 14px; 
 .offer:has(.listing-states) { background: var(--tint); }
 .state-stripe {
   position: absolute; inset: 0 auto 0 -1px; pointer-events: none;
-  display: flex; flex-direction: column; width: 3px; border-radius: 4px 0 0 4px; overflow: hidden;
+  display: flex; gap: 2px; background: #101116;
+  border-radius: 4px 0 0 4px; overflow: hidden;
 }
-.state-stripe > span { flex: 1; background: var(--state); }
+/* Give every state its own full-height bar, even on partially visible cards. */
+.state-stripe > span { width: 5px; background: var(--state); }
+.offer:has(.state-stripe) > :is(summary, .details) { padding-left: calc(7px * var(--state-count) + 7px); }
+.listing-states > .listing-state { box-shadow: 0 2px var(--state); }
 .listing-states { display: flex; flex: none; margin-left: auto; gap: 4px; }
 .listing-state {
   display: inline-grid; place-items: center; width: 24px; height: 24px;

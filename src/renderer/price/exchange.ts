@@ -30,7 +30,7 @@ export function exchangePanel(root: HTMLElement, item: PriceItem, league: string
   const box = element('div', '', 'exchange');
   const copy = item.stackSize ?? 1;
   const title = element('div', '', 'exchange-head');
-  title.append(element('h2', 'Currency value'), element('span', league));
+  title.append(element('h2', 'Currency exchange'), element('span', league));
   box.append(title);
   const field = element('input');
   field.type = 'number';

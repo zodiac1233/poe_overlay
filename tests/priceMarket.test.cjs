@@ -11,6 +11,27 @@ const { compareListings } = require('../src/main/price/compare.ts');
 const { groupAffixes, listingSide, filterSide } = require('../src/renderer/price/affixes.ts');
 
 const life = 'explicit.stat_3299347043';
+test('fractured selections match ordinary or fractured rolls at the chosen bounds', async () => {
+  for (const game of ['poe1','poe2']) {
+    const copy = ['Item Class: Rings','Rarity: Rare','Havoc Eye','Iron Ring','--------','Item Level: 80','--------',
+      '{ Fractured Prefix Modifier "Vigorous" (Tier: 2) }','+76 to maximum Life (fractured)'].join('\n');
+    const plan = await planPriceCheck(copy,game,1);
+    const filter = plan.card.filters.find(f=>f.source==='fractured');
+    const filters = [{key:filter.key,min:70,max:85}];
+    const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query;
+    const [stat] = query.stats[0].filters;
+    assert.match(stat.id,/^explicit\./);
+    assert.deepEqual(stat.value,{min:70,max:85});
+    for (const group of ['explicit','fractured']) {
+      const item = {baseType:'Iron Ring',[group+'Mods']:['+80 to maximum Life'],
+        extended:{hashes:{[group]:[[stat.id.replace('explicit',group),[0]]]}}};
+      const [row] = compareListings(plan,filters,[listingRow({...hit(),item},new Set(),game)]);
+      assert.equal(row.comparisons[0].difference,4);
+      assert.ok(row.details.some(line=>line.matched && line.source===group));
+    }
+  }
+});
+
 test('checked flat attack damage compares the actual range, even on a cached or hashless listing', async () => {
   for (const game of ['poe1','poe2']) {
     const copy = ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',

@@ -62,7 +62,7 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
           // A display hash need not be a Trade filter ID. On jewels, a
           // resolved, unambiguous line of the same source is authoritative
           // even when the parallel hash array uses a different order.
-          const [id, option] = line.statId?.split('|') ?? [];
+          const [id, option] = line.statId?.replace(/^fractured\./, 'explicit.').split('|') ?? [];
           const [targetId, suffix] = target.id.split('|');
           const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
           const jewel = category === 'jewel' || category?.startsWith('jewel.');

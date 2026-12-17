@@ -7,6 +7,8 @@ import type { OverlayVersion } from '../../types/overlayVersion.js';
 // A separate book for each price source and league. All quotes are in Divines.
 interface PriceBook {
   catalogHour: number;
+  directory?: { hour: number; categories: Record<string, string> };
+  categoryHours?: Record<string, number>;
   unavailableUntil?: number;
   ids: Record<string, number>;
   rates: Record<number, HourlyRates>;
@@ -69,7 +71,8 @@ function markGaps(book: PriceBook, id: number, hours: number[], now: number): vo
 
 type Request =
   | { kind: 'watch' }
-  | { kind: 'catalog' }
+  | { kind: 'catalog'; category?: string }
+  | { kind: 'directory' }
   | { kind: 'currency'; key: string }
   | { kind: 'history'; id: number; end: number; count: number };
 
@@ -120,8 +123,27 @@ function lookup(book: PriceBook, query: PriceQuery, now: number, watch: boolean)
   return { prices, daily: watch ? daily : undefined, request, retryAt };
 }
 
+// The basic currency catalog excludes other exchange categories (Abyss,
+// Essences, Ritual, etc.). Discover their names in bulk, never via clipboard
+// text. The directory's CurrentPrice is in the league's base currency, so
+// only use the category's time-stamped, Divine-denominated logs for pricing.
+function snapshotRequest(book: PriceBook, query: PriceQuery, prices: PriceResult['prices'], current: number, watch: boolean): Request | undefined {
+  const missing = query.filter(([key]) => !prices[key]?.[current - 1]);
+  if (!missing.length) return;
+  if (book.catalogHour < current) return { kind: watch ? 'watch' : 'catalog' };
+  if (watch) return;
+  for (const [key] of missing) {
+    if (key === 'chaos' || key === 'exalted') continue;
+    if (!book.directory || book.directory.hour <= current - 24) return { kind: 'directory' };
+    const category = book.directory.categories[key];
+    if (category && category !== 'currency' && (book.categoryHours?.[category] ?? 0) < current) {
+      return { kind: 'catalog', category };
+    }
+  }
+}
+
 /**
- * Disk first. One IPC turn can fetch at most one page, so cached totals appear
+ * Disk first. Each history turn can fetch at most one page, so cached totals appear
  * immediately and leaving the view stops a long backfill. Serialize across all
  * leagues and check coverage again when each caller reaches the front.
  */
@@ -148,7 +170,7 @@ export class HistoryPrices {
       if (book && query.length) {
         const view = lookup(book, query, Date.now(), watch);
         if (query.every(([key]) => Object.values(view.prices[key] ?? {}).some(value => value > 0))) {
-          if (book.catalogHour < Math.floor(Date.now() / HOUR_MS)) {
+          if (snapshotRequest(book, query, view.prices, Math.floor(Date.now() / HOUR_MS), watch)) {
             void this.enqueue(game, league, query, online).catch(() => {});
           }
           return { prices: view.prices, daily: view.daily, more: false };
@@ -218,31 +240,33 @@ export class HistoryPrices {
     const viewRates = () => {
       const view = lookup(book, wanted, Date.now(), watch);
       if (online === 'snapshot') {
-        view.request = book.catalogHour < current && wanted.some(([key]) => !view.prices[key]?.[current - 1])
-          ? { kind: watch ? 'watch' : 'catalog' } : undefined;
+        view.request = snapshotRequest(book, wanted, view.prices, current, watch);
       }
       return view;
     };
     let view = viewRates();
-    if (online === 'snapshot' && view.request && Date.now() >= blockedUntil()) {
-      // A league change can follow another check immediately. Wait for
-      // the shared request budget once, without polling a failed source.
+    // A cold currency lookup may need the base rates, category directory and
+    // one additional exchange category. All requests share the provider gate.
+    const budget = online === 'snapshot' && !watch ? 3 : 1;
+    let changed = false;
+    for (let i = 0; online && view.request && i < budget; i++) {
+      if (Date.now() < blockedUntil()) break;
       const wait = this.nextRequestAt[game] - Date.now();
-      if (wait > 0 && wait <= FETCH_INTERVAL) await new Promise(resolve => setTimeout(resolve, wait));
-    }
-    if (online && view.request && Date.now() >= Math.max(blockedUntil(), this.nextRequestAt[game])) {
+      if (online === 'snapshot' && wait > 0 && wait <= FETCH_INTERVAL) {
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
+      if (Date.now() < this.nextRequestAt[game]) break;
       this.nextRequestAt[game] = Date.now() + FETCH_INTERVAL;
+      changed = true;
       try {
         await this.fetchPage(game, league, view.request, book);
       } catch {
         // No immediate retry on a timeout, offline launch or malformed response.
         cache.providerUntil[game] = Math.max(cache.providerUntil[game] ?? 0, Date.now() + HOUR_MS / 4);
       }
-      await this.save(cache);
       view = viewRates();
-    } else if (this.retrySaveAt && Date.now() >= this.retrySaveAt) {
-      await this.save(cache);
     }
+    if (changed || (this.retrySaveAt && Date.now() >= this.retrySaveAt)) await this.save(cache);
     const offline = !!view.request && blockedUntil() > Date.now();
     const retryAt = view.request ? Math.max(this.nextRequestAt[game], blockedUntil()) : view.retryAt;
     return { prices: view.prices, daily: view.daily, more: !!view.request && !offline, retryAt, offline, unsaved: !!this.retrySaveAt };
@@ -255,7 +279,11 @@ export class HistoryPrices {
     if (request.kind === 'watch') {
       endpoint = 'https://api.poe.watch/exchange/ratios?game=poe1&league=' + name;
     } else if (request.kind === 'catalog') {
-      endpoint = scout + 'Currencies/ByCategory?category=currency&perPage=100&dataPoints=8&frequencyHours=1&referenceCurrency=divine';
+      endpoint = scout + 'Currencies/ByCategory?category=' + encodeURIComponent(request.category ?? 'currency')
+        + '&perPage=' + (request.category ? 250 : 100) + '&dataPoints=8'
+        + '&frequencyHours=1&referenceCurrency=divine';
+    } else if (request.kind === 'directory') {
+      endpoint = scout + 'Items';
     } else if (request.kind === 'currency') {
       endpoint = scout + 'Currencies/' + encodeURIComponent(request.key);
     } else {
@@ -271,6 +299,8 @@ export class HistoryPrices {
       if (request.kind === 'currency') book.missingIds[request.key] = now + WEEK;
       else if (request.kind === 'history') markGaps(book, request.id,
         Array.from({ length: request.count }, (_, i) => request.end - i - 1), now);
+      else if (request.kind === 'catalog' && request.category) (book.categoryHours ??= {})[request.category] = current;
+      else if (request.kind === 'directory') book.directory = { hour: current, categories: {} };
       else book.unavailableUntil = now + 6 * HOUR_MS;
       return;
     }
@@ -291,7 +321,7 @@ export class HistoryPrices {
       }
       book.catalogHour = current;
     } else if (request.kind === 'catalog') {
-      if (!Array.isArray(json?.Items) || !json.Items.length) throw Error('Missing currency list');
+      if (!Array.isArray(json?.Items) || (!request.category && !json.Items.length)) throw Error('Missing currency list');
       for (const item of json.Items as Currency[]) {
         indexCurrency(book, item);
         if (!book.ids[currencyId(item?.ApiId)] || !Array.isArray(item.PriceLogs)) continue;
@@ -299,7 +329,19 @@ export class HistoryPrices {
         const recent = Array.from({ length: CATALOG_HOURS }, (_, i) => current - i - 1);
         markGaps(book, item.ItemId, recent, now);
       }
-      book.catalogHour = current;
+      if (request.category) (book.categoryHours ??= {})[request.category] = current;
+      else book.catalogHour = current;
+    } else if (request.kind === 'directory') {
+      if (!Array.isArray(json) || !json.length) throw Error('Missing exchange directory');
+      const categories: Record<string, string> = {};
+      for (const item of json) {
+        const category = currencyId(item?.CategoryApiId);
+        if (!category || !currencyId(item?.ApiId)) continue;
+        for (const key of [currencyId(item.ApiId), currencyId(item.Text)]) {
+          if (key) categories[key] = category;
+        }
+      }
+      book.directory = { hour: current, categories };
     } else if (request.kind === 'currency') {
       // Discovery only. This endpoint's PriceLogs are denominated in the game's base currency.
       if (currencyId(json?.ApiId) === request.key || currencyId(json?.Text) === request.key) indexCurrency(book, json);

@@ -430,7 +430,7 @@ test('Base item selects fractures and Bloodforged affixes or top magic tiers and
   const query = buildRequest(rare,selection(rare,{baseItem:true, exactBase:true, filters})).body.query;
   assert.equal(query.type, 'Warmonger Bow');
   assert.equal(query.filters.type_filters.filters.rarity.option, 'rare');
-  assert.deepEqual(query.stats[0].filters.map(f => f.id),['fractured.stat_1940865751','explicit.stat_3954735777']);
+  assert.deepEqual(query.stats[0].filters.map(f => f.id),['explicit.stat_1940865751','explicit.stat_3954735777']);
   for (const game of ['poe1','poe2']) {
     const magic = await planPriceCheck(copy('Rings','Magic','Iron Ring of the Ice','Item Level: 80',
       '{ Suffix Modifier "of the Ice" (Tier: 2) }\n+35% to Cold Resistance\n' +
