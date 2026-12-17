@@ -78,6 +78,15 @@ export function hideTooltip() {
   anchor = undefined;
 }
 scroll.addEventListener('scroll', hideTooltip);
+// Keep the hover anchored to its listing. Once the card reaches either end,
+// the wheel naturally continues to the next listing.
+scroll.addEventListener('wheel', e => {
+  if (!anchor || e.ctrlKey || !e.deltaY || !anchor.contains(e.target as Node)) return;
+  const max = tooltip.scrollHeight - tooltip.clientHeight;
+  if (e.deltaY > 0 ? tooltip.scrollTop >= max - 1 : tooltip.scrollTop <= 0) return;
+  e.preventDefault();
+  tooltip.scrollTop += e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? tooltip.clientHeight : 1);
+}, { passive: false });
 window.addEventListener('resize', hideTooltip);
 
 const asking = (row: PriceRow) => row.price.amount.toLocaleString(undefined, { maximumFractionDigits: 5 }) + ' ' + formatCurrencyLabel(row.price.currency);
@@ -160,6 +169,7 @@ function stats(row: PriceRow, item: PriceItem) {
 
 function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices: Estimate[], game: OverlayVersion) {
   if (target.parentElement?.hasAttribute('open') || !target.isConnected) return;
+  const previousScroll = anchor === target ? tooltip.scrollTop : 0;
   hideTooltip();
   anchor = target;
   anchor.setAttribute('aria-describedby', 'tooltip');
@@ -195,11 +205,19 @@ function showTooltip(target: HTMLElement, row: PriceRow, item: PriceItem, prices
   // Keep the offer under the pointer readable and the source item clear.
   // In the stacked layout, use the space above the listing for the preview.
   const stacked = width < 220;
-  const compact = stacked && rect.top < 600;
-  tooltip.classList.toggle('compact', compact);
-  tooltip.style.width = Math.min(compact ? 458 : 405, stacked ? frame.width - 16 : width) + 'px';
-  tooltip.style.maxHeight = stacked && rect.top > 310 ? Math.floor(rect.top - 16) + 'px' : '';
-  if (mods.scrollHeight > mods.clientHeight + 1) hint.textContent = 'Click ' + label + ' to see all modifiers';
+  tooltip.classList.remove('compact');
+  tooltip.style.width = Math.min(405, stacked ? frame.width - 16 : width) + 'px';
+  const available = stacked ? rect.top - 16 : innerHeight - 16;
+  if (tooltip.scrollHeight + 2 > available) {
+    tooltip.classList.add('compact');
+    if (stacked) tooltip.style.width = frame.width - 16 + 'px';
+  }
+  // Use the full viewport if needed. Never clip the list of modifiers to
+  // the space above the hovered offer.
+  if (tooltip.scrollHeight > tooltip.clientHeight + 1) {
+    hint.textContent = 'Scroll for more · Click ' + label + ' to keep details open';
+  }
+  tooltip.scrollTop = previousScroll;
   tooltip.style.left = (stacked ? frame.left + (frame.width - tooltip.offsetWidth) / 2 : edge - tooltip.offsetWidth - 8) + 'px';
   const top = stacked ? rect.top - tooltip.offsetHeight - 8 : rect.top + (rect.height - tooltip.offsetHeight) / 2;
   tooltip.style.top = Math.max(8, Math.min(innerHeight - tooltip.offsetHeight - 8, top)) + 'px';
@@ -255,7 +273,6 @@ function listingTitle(card: HTMLElement, row: PriceRow, itemClass: string, game:
     stripe.append(element('span', '', state));
   }
   if (icons.childElementCount) {
-    card.style.setProperty('--state-count', String(icons.childElementCount));
     title.append(icons, stripe);
   }
   return title;

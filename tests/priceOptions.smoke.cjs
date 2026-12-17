@@ -509,10 +509,12 @@ Adds 16 to 23 Fire Damage (fractured)
     return [2,3].every(count => {
       const card = Array.from(document.querySelectorAll('.offer')).find(el=>el.querySelectorAll('.state-stripe > span').length===count);
       const bars = Array.from(card.querySelectorAll('.state-stripe > span'), el=>el.getBoundingClientRect());
-      return bars.every((bar,i)=>bar.width >= 5 && bar.height >= card.getBoundingClientRect().height - 2 &&
-        (!i || bar.left - bars[i-1].right >= 2)) && bars.at(-1).right < card.querySelector('.price-line').getBoundingClientRect().left;
+      const colors = Array.from(card.querySelectorAll('.state-stripe > span'), el=>getComputedStyle(el).backgroundColor);
+      return new Set(colors).size === count && bars.every((bar,i)=>bar.width === 6 && bar.left === bars[0].left &&
+        bar.height >= (card.getBoundingClientRect().height - count - 2) / count &&
+        (!i || bar.top >= bars[i-1].bottom)) && bars.at(-1).right < card.querySelector('.price-line').getBoundingClientRect().left;
     });
-  })()`), 'distinct status segments stay clear of the listing');
+  })()`), 'one fixed-width stripe stacks distinct status colors clear of the listing');
   await shot('price-offers');
   await hover();
   await see("document.querySelector('#tooltip .details .listing-state.bloodforged:last-child img')?.naturalWidth>0");
@@ -524,9 +526,11 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.doesNotMatch(await js("document.querySelector('#tooltip .details').textContent"), /Rune ·/);
   assert.ok(await js(`(() => {
     const box = s => document.querySelector(s).getBoundingClientRect();
-    return innerHeight < 680 || (box('#tooltip').bottom <= box('.offer').top
-      && box('#tooltip .details').bottom <= box('#tooltip .tip-foot').top + 1);
-  })()`), 'preview leaves the listing visible');
+    const tip = document.querySelector('#tooltip');
+    return box('#tooltip').bottom <= innerHeight && box('#tooltip').top >= 0 &&
+      box('#tooltip .details').bottom <= box('#tooltip .tip-foot').top + 1 &&
+      (tip.clientHeight >= innerHeight - 20 || tip.scrollHeight <= tip.clientHeight + 1);
+  })()`), 'preview uses available screen height and keeps the full modifier list');
   assert.match(await js("document.querySelector('#tooltip').textContent"),/Physical DPS.*467/);
   assert.match(await js("document.querySelector('#tooltip').textContent"),/175 C.*2\.188 Div/);
   assert.doesNotMatch(await js("document.querySelector('#tooltip').textContent"),/linked/i);

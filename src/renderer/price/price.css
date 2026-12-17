@@ -197,12 +197,15 @@ footer button, #pasteAction { height: 35px; font-size: 13.5px; padding: 0 14px; 
 .offer:has(.listing-states) { background: var(--tint); }
 .state-stripe {
   position: absolute; inset: 0 auto 0 -1px; pointer-events: none;
-  display: flex; gap: 2px; background: #101116;
+  display: flex; flex-direction: column; width: 6px; gap: 1px; background: #101116;
   border-radius: 4px 0 0 4px; overflow: hidden;
 }
-/* Give every state its own full-height bar, even on partially visible cards. */
-.state-stripe > span { width: 5px; background: var(--state); }
-.offer:has(.state-stripe) > :is(summary, .details) { padding-left: calc(7px * var(--state-count) + 7px); }
+.state-stripe > span { flex: 1; background: var(--state); }
+.state-stripe .corrupted { background: #ff5054; }
+.state-stripe .fractured { background: #ffcf55; }
+.state-stripe .bloodforged { background: #ef69ff; }
+.state-stripe .desecrated { background: #66ed81; }
+.offer:has(.state-stripe) > :is(summary, .details) { padding-left: 14px; }
 .listing-states > .listing-state { box-shadow: 0 2px var(--state); }
 .listing-states { display: flex; flex: none; margin-left: auto; gap: 4px; }
 .listing-state {
@@ -393,18 +396,19 @@ dialog::backdrop { background: #0c0d10ad; }
 
 #tooltip {
   position: fixed; z-index: 4; pointer-events: none; background: #15171c; box-shadow: 0 10px 30px #000c;
-  max-height: calc(100vh - 16px); overflow: hidden; border: 1px solid #796448; border-radius: 7px;
+  max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid #796448; border-radius: 7px;
   font-size: 13px; line-height: 1.38; overflow-wrap: anywhere; display: flex; flex-direction: column;
 }
 .tip-heading { text-align: center; padding: 10px 12px; background: linear-gradient(125deg,#352d24,#24242a); color: #dcdce2; border-bottom: 1px solid #584b3a; font-size: 12px; }
 .tip-heading strong { display: block; color: #ffdf8b; font-size: 17px; font-weight: 600; }
+#tooltip > * { flex-shrink: 0; }
 .tip-heading[data-rarity=unique] strong { color: #f2a369; }
 .tip-heading[data-rarity=magic] strong { color: #b3bcff; }
 .tip-heading[data-rarity=gem] strong { color: #6dd4c3; }
 .tip-ask { text-align: center; font-size: 14px; font-weight: 600; color: var(--gold); margin: 8px 12px 4px; }
 .tip-ask .equivalents { justify-content: center; font-weight: 500; }
 .tip-info { margin: 3px 12px; text-align: center; color: #c6cad6; font-size: 12px; }
-#tooltip .details { margin-top: 6px; border-block: 1px solid var(--edge); text-align: center; padding: 10px 13px; font-size: 12.5px; color: #afbffc; gap: 5px; overflow: hidden; }
+#tooltip .details { margin-top: 6px; border-block: 1px solid var(--edge); text-align: center; padding: 10px 13px; font-size: 12.5px; color: #afbffc; gap: 5px; }
 .tip-foot { padding: 7px; text-align: center; color: var(--dim); font-size: 11.5px; }
 #tooltip.compact { line-height: 1.25; }
 .compact .tip-heading, .compact .tip-foot { padding-block: 5px; }
