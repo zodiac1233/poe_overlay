@@ -68,6 +68,23 @@ export function linkedProperties(item: PriceItem, key: string) {
   return [...defences.keys()].filter(k => keys.has(k));
 }
 
+function propertyTierTitle({ name, min, max }: PropertyTier) {
+  // Both endpoints come from the same modifier template. Pair each number
+  // separately so even "Adds X to Y" keeps both ranges on one line.
+  const number = /[+-]?\d+(?:\.\d+)?/g;
+  const lines = min.map((line, i) => {
+    const highs = max[i].match(number) ?? [];
+    let index = 0;
+    return line.replace(number, low => {
+      const high = highs[index++];
+      if (!high || low === high) return low;
+      const range = low + ' - ' + high.replace(/^\+/, '');
+      return highs.length > 1 ? '(' + range + ')' : range;
+    });
+  });
+  return [name, ...lines].filter(Boolean).join('\n');
+}
+
 function warnLevel(el: HTMLButtonElement | HTMLOptionElement, required?: number, level?: number) {
   if (!level || !required || required <= level) return;
   const warning = 'Requires iLvl ' + required + '. This item is iLvl ' + level + '. You can still select this tier.';
@@ -275,7 +292,7 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
         const low = effect(c.min), high = effect(c.max);
         const range = hybrid ? effect(c.min, c.max) : low === high ? low : low + ' – ' + high;
         const option = new Option(code + ' · ' + range, String(i));
-        option.title = [c.name, ...c.min, ...c.max].filter(Boolean).join('\n');
+        option.title = propertyTierTitle(c);
         warnLevel(option, c.requiredLevel, item.itemLevel);
         if (c.variant && section?.label !== c.variant) {
           section = element('optgroup');
@@ -359,8 +376,7 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
     }
     for (const choice of group.choices) {
       const code = choice.tier ? group.side + choice.tier : 'Roll';
-      const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied',
-        [choice.name, ...choice.min, ...choice.max].filter(Boolean).join('\n'));
+      const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied', propertyTierTitle(choice));
       warnLevel(button, choice.requiredLevel, item.itemLevel);
       add(choice, button, amount);
     }

@@ -990,6 +990,8 @@ Adds 16 to 23 Fire Damage (fractured)
   await rightClick('p-ar',false,true);
   const over = picker+' button.over-level';
   assert.match(await js("document.querySelector('button.over-level').title"),/Requires iLvl \d+.*item is iLvl 50/);
+  assert.equal(await js("Array.from(document.querySelectorAll('.hybrid-roll')).find(b=>b.textContent.includes('Sanctified')).title"),
+    'Sanctified\n+47 - 71 to Armour\n+16 - 21 to maximum Energy Shield');
   const sanctified = () => js("Array.from(document.querySelectorAll('.hybrid-roll')).find(b=>b.textContent.includes('Sanctified')).querySelector('strong').textContent");
   assert.equal(await sanctified(), '+47-71 / 16-21');
   await click(over);
@@ -1043,6 +1045,8 @@ Adds 16 to 23 Fire Damage (fractured)
     .replace('Energy Shield: 50','Evasion Rating: 120\nEnergy Shield: 50').replace('Armour and','Armour, Evasion and'),itemPoint);
   await rightClick('p-ev',false,true);
   assert.equal(await js("document.querySelectorAll('.roll-choice optgroup').length"),6);
+  const godly = await js("Array.from(document.querySelectorAll('.roll-choice option')).find(o=>o.title.includes('Godly')).title");
+  assert.match(godly, /^Requires iLvl 75\..*\nGodly\n\+150 - 170 to Armour\n\+43 - 48 to maximum Energy Shield$/);
   await js("(()=>{const opt=document.querySelector('optgroup option.over-level');opt.selected=true;opt.closest('select').dispatchEvent(new Event('change'))})()");
   const tri = await totals();
   await shot('tri-picker');
