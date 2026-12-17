@@ -6,8 +6,23 @@ interface CurrencyBridge {
   currencyQuote(game: OverlayVersion, name: string): Promise<{ league: string; rates: LocalRates } | undefined>;
 }
 
+const activeQuotes = new WeakMap<Element, () => void>();
+let quoteGeneration = 0;
+
+// Close open quote panels, reset toggle controls, and invalidate in-flight quotes
+// when the active league or game mode changes. WeakMap avoids retaining detached cards.
+export function closeCurrencyQuotes(): void {
+  quoteGeneration++;
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.currency-card').forEach(card => activeQuotes.get(card)?.());
+  document.querySelectorAll('.currency-quote').forEach(panel => {
+    activeQuotes.get(panel)?.();
+    panel.remove();
+  });
+}
+
 // No price requests while building a catalog. Only the selected currency
-// needs a quote. Collapsing a card also invalidates its pending response.
+// needs a quote. Collapsing a card or changing leagues invalidates pending responses.
 export function attachCurrencyQuote(card: HTMLElement, game: OverlayVersion, name: string) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -19,15 +34,23 @@ export function attachCurrencyQuote(card: HTMLElement, game: OverlayVersion, nam
   card.firstElementChild?.append(button);
   card.classList.add('currency-card');
   let open: HTMLElement | undefined;
+  const close = () => {
+    if (open) {
+      activeQuotes.delete(open);
+      open.remove();
+      open = undefined;
+    }
+    activeQuotes.delete(card);
+    button.setAttribute('aria-expanded', 'false');
+    button.textContent = 'Price';
+  };
   card.addEventListener('click', async event => {
     if (event.target !== button && window.getSelection()?.toString()) return;
     if (open) {
-      open.remove();
-      open = undefined;
-      button.setAttribute('aria-expanded', 'false');
-      button.textContent = 'Price';
+      close();
       return;
     }
+    const generation = quoteGeneration;
     button.setAttribute('aria-expanded', 'true');
     button.textContent = 'Hide';
     const panel = open = document.createElement('div');
@@ -35,10 +58,12 @@ export function attachCurrencyQuote(card: HTMLElement, game: OverlayVersion, nam
     panel.setAttribute('role', 'status');
     panel.textContent = 'Checking exchange rates…';
     card.firstElementChild?.after(panel);
+    activeQuotes.set(card, close);
+    activeQuotes.set(panel, close);
     try {
       const api = (window as unknown as { electronAPI: CurrencyBridge }).electronAPI;
       const result = await api.currencyQuote(game, name);
-      if (panel !== open || !panel.isConnected) return;
+      if (generation !== quoteGeneration || panel !== open || !panel.isConnected) return;
       if (!result) {
         panel.textContent = 'Rates unavailable. Select the currency again to retry.';
         return;
@@ -62,6 +87,7 @@ export function attachCurrencyQuote(card: HTMLElement, game: OverlayVersion, nam
         panel.append(message);
       }
     } catch {
+      if (generation !== quoteGeneration || panel !== open || !panel.isConnected) return;
       panel.textContent = 'Could not check exchange rates. Select the currency again to retry.';
     }
   });

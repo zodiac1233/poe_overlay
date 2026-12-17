@@ -40,13 +40,15 @@ Grinding Gear Games has no affiliation with this unofficial build.
 Merchant History uses the original website sign-in. The item database
 and leveling guide work without signing in.
 
-XileHUD is licensed under GPL-3.0-only. See LICENSE.XileHUD.txt and the
-corresponding XileHUD-0.7.30-source.zip distributed with this build.
+XileHUD is licensed under GPL-3.0-only. See LICENSE.XileHUD.txt; the
+corresponding source code is available at
+https://github.com/zodiac1233/poe_overlay or in the source archive
+distributed with this build.
 The game and its artwork belong to Grinding Gear Games. Item references
 come from PoE2DB, PoEDB, RePoE and the public Path of Exile trade index.
 The new tree and modifier data uses GGG's official exports and Path of
 Building Community. See LICENSE-PoB.txt and BUILD.md.
 Selected inventory icons use matching game artwork from the Path of Exile
-Wiki and Path of Exile 2 Wiki. Original URLs and hashes are included with
-the source archive in tools/windows/artwork-sources.json.
+Wiki and Path of Exile 2 Wiki. Original URLs and hashes are included in
+the source repository and archive at tools/windows/artwork-sources.json.
 This unofficial build is unsigned. It is provided without warranty.

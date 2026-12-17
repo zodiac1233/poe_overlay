@@ -75,6 +75,9 @@
       "xile512.ico"
     ],
     "asarUnpack": ["node_modules/uiohook-napi/prebuilds/**/*.node", "node_modules/koffi/build/koffi/**/*.node"],
+    "extraFiles": [
+      { "from": "tools/windows/NOTICE.txt", "to": "NOTICE.txt" }
+    ],
     "extraResources": [
       { "from": "LICENSE", "to": "LICENSE.XileHUD.txt" },
       { "from": "data/poe2/LICENSE-PoB.txt", "to": "LICENSE-PoB.txt" },

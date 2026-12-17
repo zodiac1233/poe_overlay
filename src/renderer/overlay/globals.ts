@@ -1,3 +1,4 @@
+import { closeCurrencyQuotes } from './shared/currencyQuote';
 import { escapeHtml, formatJoinedModText, highlightText, normalizeCurrency, sanitizeCraftingHtml } from './utils';
 
 // Attach to window for gradual migration from inline functions
@@ -5,6 +6,7 @@ import { escapeHtml, formatJoinedModText, highlightText, normalizeCurrency, sani
 // No side effects besides setting window.OverlayUtils.
 (function(){
   (window as any).OverlayUtils = {
+    closeCurrencyQuotes,
     escapeHtml,
     formatJoinedModText,
     highlightText,

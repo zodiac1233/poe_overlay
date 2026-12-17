@@ -46,9 +46,16 @@ jobs:
       - name: Package Windows x64 without publishing
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx --no-install electron-builder --win nsis --x64 --publish never
+          XILEHUD_OPTIMIZED_ART: tools/windows/artwork
+          XILEHUD_ART_BATCHES: tools/windows/art-batches.json
+        run: |
+          test -d "$XILEHUD_OPTIMIZED_ART"
+          test -f "$XILEHUD_ART_BATCHES"
+          npx --no-install electron-builder --win nsis --x64 --publish never
       - name: Verify installer and updater metadata
-        run: node build/verifyRelease.cjs
+        run: |
+          test -f dist_electron/win-unpacked/NOTICE.txt
+          node build/verifyRelease.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-x64

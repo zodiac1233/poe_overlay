@@ -654,6 +654,7 @@
         overlayVersionMode = normalized;
         window.__overlayVersionMode = normalized;
         try { window.OverlayModifiers?.setOverlayVersionMode?.(normalized); } catch {}
+        try { window.OverlayUtils?.closeCurrencyQuotes?.(); } catch {}
 
         // Render version-specific domain toggles
         renderDomainToggles();
@@ -4687,6 +4688,7 @@ window.openModifiersCategory = openModifiersCategory;
                             window.electronAPI.onHistoryLeagueChanged?.(async (data)=>{
                                 try {
                                     console.log('[Overlay] League changed from settings:', data);
+                                    window.OverlayUtils?.closeCurrencyQuotes?.();
                                     if (typeof window.OverlayHistory?.handleLeagueChangeFromSettings === 'function') {
                                         await window.OverlayHistory.handleLeagueChangeFromSettings(data.league, data.source);
                                     }
@@ -4696,6 +4698,11 @@ window.openModifiersCategory = openModifiersCategory;
                             });
                         } catch {}
                     }
+                    document.getElementById('historyLeaguePromptButtons')?.addEventListener('click', (event) => {
+                        if (event.target instanceof Element && event.target.closest('.history-league-option')) {
+                            try { window.OverlayUtils?.closeCurrencyQuotes?.(); } catch {}
+                        }
+                    });
                 })();
                 </script>
 </html>
