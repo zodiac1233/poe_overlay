@@ -8,7 +8,7 @@ import { createPassiveTreeWindow, sendTreeData, isTreeWindowOpen } from '../wind
 import { LATEST_POE1_TREE, LATEST_POE2_TREE } from '../../shared/pob/treeLoader.js';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { checkSettingsUpdate, PROJECT_URL } from '../services/releases.js';
+import { type OverlayUpdateCheckResult, PROJECT_URL } from '../services/releases.js';
 import { fitToWorkArea } from './windowBounds.js';
 import { registerOverlayWindow, bringToFront, withOverlayDialog } from './windowZManager.js';
 import type { SettingsService } from '../services/settingsService.js';
@@ -48,6 +48,7 @@ function getAppVersion(): string {
 }
 
 export interface SettingsSplashParams {
+  checkUpdates: () => Promise<OverlayUpdateCheckResult>;
   downloadedVersion?: () => string | undefined;
   settingsService: SettingsService;
   featureService: any; // FeatureService
@@ -142,20 +143,20 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
           throw new Error('Please choose a valid overlay version.');
         }
         const changed = version !== currentOverlayVersion;
-        settingsService.set('overlayVersion', version);
-        settingsService.update('featureSplashSeen', (current) => {
-          const next: Partial<Record<OverlayVersion, boolean>> = {
-            ...(current && typeof current === 'object' ? current : {})
-          };
-          if (version === 'poe2') {
-            next['poe2'] = false;
-          } else {
-            next['poe1'] = true;
-          }
-          return next;
+        const previous = {
+          overlayVersion: currentOverlayVersion,
+          featureSplashSeen: settingsService.get('featureSplashSeen'),
+          seenFeatureSplash: settingsService.get('seenFeatureSplash')
+        };
+        settingsService.setMany({
+          overlayVersion: version,
+          featureSplashSeen: { ...previous.featureSplashSeen, [version]: version === 'poe1' },
+          seenFeatureSplash: version === 'poe2' ? undefined : previous.seenFeatureSplash
         });
-        if (version === 'poe2') {
-          settingsService.clear('seenFeatureSplash');
+        if (settingsService.warning) {
+          // Don't apply a cancelled switch on the next unrelated save.
+          settingsService.setMany(previous);
+          throw new Error('The game switch was cancelled. Check the settings folder and try again.');
         }
         currentOverlayVersion = version;
         event.reply('settings-overlay-version-saved', { version, changed });
@@ -252,7 +253,12 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
   autoUpdater?.on('error', downloadError);
   window.once('closed', () => autoUpdater?.removeListener('error', downloadError));
   window.webContents.once('did-finish-load', () => {
-    if (!window.isDestroyed() && params.downloadedVersion?.()) window.webContents.send('settings-update-downloaded');
+    if (window.isDestroyed()) return;
+    const unsubscribe = settingsService.watchPersistence(warning => {
+      if (!window.isDestroyed()) window.webContents.send('settings-persistence', warning);
+    });
+    window.once('closed', unsubscribe);
+    if (params.downloadedVersion?.()) window.webContents.send('settings-update-downloaded');
   });
   window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 
@@ -271,7 +277,7 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
 
     // The main process broadcasts completed downloads to all open windows.
     window.webContents.ipc.on('settings-check-updates', async (event) => {
-      const result = await checkSettingsUpdate(appVersion, app.isPackaged ? autoUpdater : null, params.downloadedVersion?.());
+      const result = await params.checkUpdates();
       if (!event.sender.isDestroyed()) event.reply('settings-update-result', result);
     });
 
@@ -418,8 +424,11 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
         const poe1Settings = settingsService.get('levelingWindowPoe1') || {};
         const poe2Settings = settingsService.get('levelingWindowPoe2') || {};
         
-        settingsService.set('levelingWindowPoe1', { ...poe1Settings, autoUpdate: enabled });
-        settingsService.set('levelingWindowPoe2', { ...poe2Settings, autoUpdate: enabled });
+        settingsService.setMany({
+          levelingWindowPoe1: { ...poe1Settings, autoUpdate: enabled },
+          levelingWindowPoe2: { ...poe2Settings, autoUpdate: enabled }
+        });
+        if (settingsService.warning) return;
         
         console.log('[Settings] Auto-update setting saved:', enabled ? 'ENABLED' : 'DISABLED');
         console.log('[Settings] NOTE: Restart required for auto-update changes to take effect');
@@ -1229,6 +1238,7 @@ function buildSettingsSplashHtml(
     <button class="close-btn" id="closeBtn">×</button>
   </div>
   
+  <div hidden id="saveWarning" role="alert" style="padding:10px 20px;background:#482922;color:#ffdfc3;font-size:13px;flex-shrink:0"></div>
   <!-- Tab Navigation -->
   <div class="tab-nav">
     <button class="tab-button active" data-tab="general">
@@ -1719,6 +1729,11 @@ function buildSettingsSplashHtml(
     (function() {
       const { ipcRenderer } = require('electron');
       
+      ipcRenderer.on('settings-persistence', (_, warning) => {
+        const banner = document.getElementById('saveWarning');
+        banner.hidden = !warning;
+        banner.textContent = warning;
+      });
       // Tab switching functionality
       const tabButtons = document.querySelectorAll('.tab-button');
       const tabPanels = document.querySelectorAll('.tab-panel');
@@ -1800,7 +1815,7 @@ function buildSettingsSplashHtml(
         
         // Show/hide buttons based on update state
         if (downloadUpdateBtn) {
-          if (result.available && !result.downloaded) {
+          if (result.available && !result.downloaded && !result.downloading) {
             downloadUpdateBtn.style.display = 'block';
           } else {
             downloadUpdateBtn.style.display = 'none';

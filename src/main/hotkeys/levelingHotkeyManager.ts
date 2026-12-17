@@ -6,7 +6,7 @@
  */
 
 import type { UiohookKeyboardEvent } from 'uiohook-napi';
-import { initializeUiohookTrigger } from '../hotkeys/uiohook-trigger.js';
+import { setGuideKeydown } from './uiohook-trigger.js';
 import { stringToHotkey, hotkeyMatches, type ParsedHotkey } from '../utils/uiohookHotkeyUtils.js';
 
 export type HotkeyCallback = () => void;
@@ -19,51 +19,13 @@ interface RegisteredHotkey {
 
 class LevelingHotkeyManager {
   private registeredHotkeys: RegisteredHotkey[] = [];
-  private uiohookInitialized = false;
-  private keydownHandler: ((event: UiohookKeyboardEvent) => void) | null = null;
+  private readonly dispatch = (event: UiohookKeyboardEvent) => this.handleKeydown(event);
 
-  /**
-   * Initialize UIOhook if not already initialized
-   */
-  async initialize(): Promise<boolean> {
-    if (this.uiohookInitialized) {
-      return true;
-    }
-
-    const success = await initializeUiohookTrigger(() => {});
-    if (!success) {
-      console.warn('[LevelingHotkeys] Failed to initialize UIOhook');
-      return false;
-    }
-
-    this.uiohookInitialized = true;
-    this.attachKeydownListener();
-    return true;
+  // Build all valid bindings before deciding whether we need a native hook.
+  syncListener(): Promise<void> {
+    return setGuideKeydown(this.registeredHotkeys.length ? this.dispatch : undefined);
   }
 
-  /**
-   * Attach global keydown listener to UIOhook
-   */
-  private attachKeydownListener(): void {
-    if (this.keydownHandler) {
-      return; // Already attached
-    }
-
-    // Import UIOhook dynamically to access it
-    import('uiohook-napi').then((mod) => {
-      this.keydownHandler = (event: UiohookKeyboardEvent) => {
-        this.handleKeydown(event);
-      };
-      
-      mod.uIOhook.on('keydown', this.keydownHandler);
-    }).catch((err) => {
-      console.warn('[LevelingHotkeys] Failed to attach keydown listener', err);
-    });
-  }
-
-  /**
-   * Handle global keydown events
-   */
   private handleKeydown(event: UiohookKeyboardEvent): void {
     for (const registered of this.registeredHotkeys) {
       if (hotkeyMatches(event, registered.hotkey)) {
@@ -105,39 +67,8 @@ class LevelingHotkeyManager {
     return true;
   }
 
-  /**
-   * Unregister a specific hotkey by name
-   */
-  unregister(name: string): void {
-    const index = this.registeredHotkeys.findIndex(h => h.name === name);
-    if (index !== -1) {
-      this.registeredHotkeys.splice(index, 1);
-    }
-  }
-
-  /**
-   * Unregister all hotkeys
-   */
-  unregisterAll(): void {
+  beginRegistration(): void {
     this.registeredHotkeys = [];
-  }
-
-  /**
-   * Clean up resources
-   */
-  shutdown(): void {
-    if (this.keydownHandler) {
-      import('uiohook-napi').then((mod) => {
-        if (this.keydownHandler) {
-          mod.uIOhook.removeListener('keydown', this.keydownHandler);
-          this.keydownHandler = null;
-        }
-      }).catch((err) => {
-        console.warn('[LevelingHotkeys] Error detaching keydown listener', err);
-      });
-    }
-    this.unregisterAll();
-    this.uiohookInitialized = false;
   }
 }
 

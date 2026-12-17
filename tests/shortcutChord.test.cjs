@@ -18,6 +18,8 @@ function chord({ release = false, cold = false, loseFocus = false } = {}) {
     uIOhook: {
       start() { if (!cold) handlers.keydown({ keycode: ctrl }); },
       on(key, fn) { handlers[key] = fn; },
+      removeListener(key) { delete handlers[key]; },
+      stop() {},
       keyToggle(key, action) {
         if (action === 'up') held.delete(key);
         else held.add(key);
@@ -58,4 +60,34 @@ test('a focus change before C cancels the copy and unwinds injected modifiers', 
   assert.equal(await send(),false);
   assert.ok(!events.some(e => e[0] === 46));
   assert.deepEqual([...held],[29]);
+});
+
+test('guide shortcuts attach once, release when cleared and coexist with overlay capture', async () => {
+  const {EventEmitter} = require('node:events');
+  const hook = new EventEmitter();
+  let starts = 0, stops = 0, calls = 0;
+  hook.start = () => starts++;
+  hook.stop = () => stops++;
+  const env = {exports:{}, process:{platform:'win32'}, console, require: () => ({uIOhook:hook})};
+  vm.runInNewContext(code, env);
+  const api = env.exports;
+  await api.setGuideKeydown();
+  assert.equal(starts,0);
+  await Promise.all([api.setGuideKeydown(() => assert.fail('stale callback')),api.setGuideKeydown(() => calls++)]);
+  hook.emit('keydown',{keycode:1});
+  assert.equal(calls,1);
+  assert.equal(starts,1);
+  assert.equal(hook.listenerCount('keydown'),1);
+  await api.setGuideKeydown();
+  assert.equal(stops,1);
+  assert.equal(hook.listenerCount('keydown'),0);
+  await api.initializeUiohookTrigger();
+  await api.setGuideKeydown(() => calls++);
+  await api.setGuideKeydown();
+  hook.emit('keydown',{keycode:1});
+  assert.equal(calls,1);
+  assert.equal(stops,1);
+  assert.equal(hook.listenerCount('keydown'),1);
+  api.shutdownUiohookTrigger();
+  assert.equal(stops,2);
 });

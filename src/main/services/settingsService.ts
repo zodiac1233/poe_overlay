@@ -274,6 +274,20 @@ export class SettingsService {
   private settings: UserSettings = {};
   private configPath: string;
   private readOnly = false;
+  private writeFailed = false;
+  private readonly observers = new Set<(warning: string) => void>();
+
+  get warning(): string {
+    if (this.readOnly) return 'Saved settings could not be read safely. Changes will last only until restart. Check the settings folder and restart XileHUD.';
+    if (this.writeFailed) return 'Changes are in memory only. Check disk space and folder permissions, then save again before closing XileHUD.';
+    return '';
+  }
+
+  watchPersistence(observer: (warning: string) => void): () => void {
+    this.observers.add(observer);
+    observer(this.warning);
+    return () => this.observers.delete(observer);
+  }
 
   constructor(configDir: string) {
     this.configPath = path.join(configDir, 'settings.json');
@@ -309,10 +323,16 @@ export class SettingsService {
 
   private save(): void {
     if (this.readOnly) return;
+    const previous = this.writeFailed;
     try {
       writeJsonAtomic(this.configPath, this.settings);
+      this.writeFailed = false;
     } catch (error) {
+      this.writeFailed = true;
       console.error('Failed to save settings:', error);
+    }
+    if (previous !== this.writeFailed) {
+      for (const observer of this.observers) observer(this.warning);
     }
   }
 

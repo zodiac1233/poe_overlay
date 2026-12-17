@@ -2893,6 +2893,7 @@ try {
       if (updateReady) return;
 
       if (result && typeof result === 'object' && result.available) {
+        updateReady = result.downloaded === true;
         showUpdateBadge(result);
       } else {
         hideUpdateBadge();

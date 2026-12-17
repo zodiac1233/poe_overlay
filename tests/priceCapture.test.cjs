@@ -125,3 +125,33 @@ test('writes during modifier setup are stale, a synchronous C-down write is fres
   state.sendCopy=async(sent,beforeKeyDown)=>{beforeKeyDown();state.rev++;state.text=item;sent();return true;};
   assert.equal(await ItemCapture.start().read(state),item);
 });
+
+test('rapid chat-link retries accept only the new copy after each release', async () => {
+  const state = game();
+  for (let i = 0; i < 20; i++) {
+    const first = ItemCapture.start();
+    const miss = first.read({...state, sendCopy: async (sent,before) => {
+      before();
+      sent();
+      return true;
+    }});
+    await new Promise(resolve => setImmediate(resolve));
+    await first.released;
+    const second = ItemCapture.start(first);
+    assert.ok(second);
+    const fresh = item.replace('Level: 80','Level: '+(60+i));
+    const captured = await second.read({...state, sendCopy: async (sent,before) => {
+      state.text = item;
+      state.rev++;
+      before();
+      state.text = warning + fresh;
+      state.rev++;
+      sent();
+      return true;
+    }});
+    assert.equal(await miss,undefined);
+    assert.equal(stripItemWarning(captured),fresh);
+    await second.released;
+  }
+  assert.equal(state.reads,20);
+});

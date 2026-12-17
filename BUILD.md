@@ -1,6 +1,8 @@
 # XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
 
-This archive contains the source for the unofficial 0.7.17 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses main commit `2fb569bc582da88af9e8b33632ba09705e2ed628` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+This archive contains the source for the unofficial 0.7.18 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses the local 0.7.17 checkpoint `cd3f551` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+
+Version 0.7.18 adds PoE1 block searches, PoE2 shield family routing, settings write warnings, shared update checks and on-demand guide keyboard hooks. It also protects first-run setup between prompts. The patch verifies installed files with two workers before closing XileHUD.
 
 This private build includes the separate Whittling predictions for Sinistral and Dextral Erasure and the missing level warning.
 
@@ -31,10 +33,10 @@ For this release, replace the last command above with the following two commands
 
 ```sh
 export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.1"
-node tools/windows/build.cjs /path/to/0.7.16/win-unpacked
+node tools/windows/build.cjs /path/to/0.7.17/win-unpacked
 ```
 
-Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.17. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
+Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.18. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
 
 ## Packaged resources
 
@@ -46,7 +48,7 @@ The installer writes the artwork archives directly. It packs PoE1 gem details by
 
 ## Releases from this fork
 
-The private test app uses version 0.7.17. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
+The private test app uses version 0.7.18. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
 
 ## Included changes from 0.6.18
 
@@ -82,7 +84,7 @@ The main view opens when ready. Opening it from the tray keeps the current view.
 
 Closing guide Settings restores the previous pinned window. A deliberate click on a different window takes priority. A successful item lookup leaves keyboard focus in the game. Show/Hide keeps the guide timer and zone tracking active. Use the guide's X to close it and stop tracking. Ultra Minimal mode keeps the controls clickable at the selected zoom and passes clicks below the header through to the game. In guide-only mode, the app stays available from the tray until you choose Quit.
 
-The installed app identifies itself as 0.7.17. The Windows executable, installer and uninstaller all use file version 0.7.17.0.
+Setup and its uninstaller use file version 0.7.18.0. The unchanged launcher retains 0.7.15.0. Use About in XileHUD to check the installed app version.
 
 ## Patch 1.0
 
@@ -94,10 +96,10 @@ Use the Quest Passives checklist to record rewards as you claim them. Zone chang
 
 The route uses [PoE2DB's quest and bonus tables](https://poe2db.tw/us/Quest), [Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6), [1.0 patch notes](https://poe2db.tw/us/Version_1.0.0) and [Exile-UI v1.67.1](https://github.com/Lailloken/Exile-UI/releases/tag/v1.67.1) for area IDs and route cross-checks. See `LICENSE`, `data/poe2/LICENSE-PoB.txt` and `tools/windows/NOTICE.txt` for licensing and credits.
 
-## 0.7.17 test notes
+## 0.7.18 test notes
 
 - Running Setup interactively authorizes closing this user's XileHUD. If XileHUD stays open after a normal close request, Setup can force it to exit. Automatic installs still ask before closing a running app. Silent installs cancel if the app remains open. A failed close can still show Retry or Cancel.
 - Try quick item-link captures and switching from Craft to Price Check while waiting for a copy. A late copy from before the second copy key goes down should be ignored.
 - Check mixed currency listings, automatic and manual searches, caster and attack weapons, plain unique item copies, hybrid affix rules and projected socket effects. Income charts keep undated amounts in the opening balance. CSV uses display names and protects spreadsheet text cells.
 - Try switching rapidly between catalogs. In the guide, check the Act 7 and Act 9 detours in PoE1, and the early Den route in PoE2 after confirming the reward.
-- Offline checks use bundled catalogs and mocked trade responses. Ambiguous trade IDs remain excluded when the catalog cannot distinguish them. The original rounding policy remains in place for fractional projections. Sceptre quality scaling remains unchanged pending confirmation in game.
+- Offline checks use bundled catalogs and mocked trade responses. Each PoE1 attack or spell block filter accepts either of its two matching Trade IDs. Other ambiguous matches remain excluded. The original rounding policy remains in place for fractional projections. Sceptre quality scaling remains unchanged pending confirmation in game.

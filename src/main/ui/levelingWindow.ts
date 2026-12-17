@@ -2325,11 +2325,7 @@ export class LevelingWindow {
   }
 
   private async registerHotkeys(): Promise<void> {
-    // Initialize UIOhook if not already done
-    await levelingHotkeyManager.initialize();
-    
-    // Unregister all previously registered hotkeys
-    levelingHotkeyManager.unregisterAll();
+    levelingHotkeyManager.beginRegistration();
     this.registeredHotkeys = [];
     
     // Get current hotkey settings
@@ -2535,6 +2531,7 @@ export class LevelingWindow {
         }
       }
     }
+    await levelingHotkeyManager.syncListener();
   }
 
   private buildDataUrl(): string {

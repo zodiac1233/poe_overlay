@@ -8,6 +8,13 @@ const shieldClasses: Record<string, string> = {
 export function poe2ModifierCategory(itemClass: string, name: string): string | undefined {
   const category = itemClass.replace(/_/g, ' ');
   if (Object.prototype.hasOwnProperty.call(shieldClasses, category)) return shieldClasses[category];
+  // Runemastered variants change requirements without changing the base family.
+  // Magic copies include affixes around the base name.
+  if (category === 'Shields') {
+    if (/\b(?:Targe|Venerable Defender)\b/i.test(name)) return shieldClasses.Targes;
+    if (/\bCrest Shield\b/i.test(name)) return shieldClasses['Crest Shields'];
+    if (/\b(?:Tower Shield|Golden Shield|Golden Flame|Glacial Fortress)\b/i.test(name)) return shieldClasses['Tower Shields'];
+  }
   // These bases have defence tags even when they display no armour,
   // evasion, energy shield or attribute requirements.
   if (category === 'Gloves' && /\bFists of Stone\b/i.test(name)) return 'Gloves_dex_int';

@@ -67,7 +67,8 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
           const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
           const jewel = category === 'jewel' || category?.startsWith('jewel.');
           if (!jewel && id && /^(?:[a-z]+\.)?stat_\d+$/i.test(id)
-              && id !== targetId && id !== targetId.split('.')[1]) continue;
+              && id !== targetId && id !== targetId.split('.')[1]
+              && !target.alternatives?.some(other => id === other || id === other.split('.')[1])) continue;
           if (expected !== undefined && option !== undefined && Number(option) !== expected) continue;
           line.matched = true;
           if (value === undefined) {

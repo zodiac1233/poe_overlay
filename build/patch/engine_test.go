@@ -172,3 +172,47 @@ func TestRollbackProgress(t *testing.T) {
 	}
 	check(t, p, i, false)
 }
+
+// Simulate power loss after the registry update, including a second interruption
+// while rolling back. Never discard the journal when a backup cannot be read.
+func TestInterruptedCommit(t *testing.T) {
+	for _, scenario := range []string{"committed", "partial rollback", "missing backup"} {
+		t.Run(scenario, func(t *testing.T) {
+			p, i, v := fixture(t)
+			*v = p.To
+			dir := filepath.Join(i.root, ".xilehud-patch-"+p.From+"-"+p.To)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			pending := filepath.Join(dir, "pending")
+			if err := writeNew(pending, []byte(p.To)); err != nil {
+				t.Fatal(err)
+			}
+			for n, f := range p.Files[1:] {
+				if n == 1 && scenario == "partial rollback" {
+					continue
+				}
+				if n != 0 || scenario != "missing backup" {
+					if err := writeNew(filepath.Join(dir, []string{"0.old", "1.old"}[n]), []byte("old-"+f.Path)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(i.root, f.Path), f.Data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "missing backup" {
+				if ok, err := p.apply(i); err == nil || ok || !present(pending) {
+					t.Fatal("unrecoverable update reported success or lost its journal")
+				}
+				if err := writeNew(filepath.Join(dir, "0.old"), []byte("old-NOTICE.txt")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if ok, err := p.apply(i); err != nil || !ok || *v != p.To || present(dir) {
+				t.Fatal(ok, err, *v)
+			}
+			check(t, p, i, true)
+		})
+	}
+}

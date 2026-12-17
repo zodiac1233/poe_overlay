@@ -12,7 +12,7 @@ type TradeQuery = {
   status: { option: ListingStatus };
   name?: string | { discriminator: string; option: string };
   type?: string | { discriminator: string; option: string };
-  stats: Array<{ type: 'and'; filters: Array<{ id: string; value?: Field }> }>;
+  stats: Array<({ type: 'and' } | { type: 'count'; value: { min: 1 } }) & { filters: Array<{ id: string; value?: Field }> }>;
   filters: Record<string, { filters: Record<string, Field> }>;
 };
 export interface SearchRequest {
@@ -102,7 +102,10 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
         if (game === 'poe2') id += '|' + target.option;
         else value.option = target.option;
       }
-      query.stats[0].filters.push(Object.keys(value).length ? { id, value } : { id });
+      const filter = (id: string) => Object.keys(value).length ? { id, value } : { id };
+      if (target.alternatives) {
+        query.stats.push({ type: 'count', value: { min: 1 }, filters: [id, ...target.alternatives].map(filter) });
+      } else query.stats[0].filters.push(filter(id));
     }
   }
   return { game, league, signedInMode: selection.signedInMode === true, body: { query, sort: { price: 'asc' } } };

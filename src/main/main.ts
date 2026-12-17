@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, screen, Tray, clipboard, shell, net, protocol } from 'electron';
+import { app, dialog, BrowserWindow, globalShortcut, ipcMain, screen, Tray, clipboard, shell, net, protocol } from 'electron';
 // Optional updater (will be active in packaged builds)
 let autoUpdater: any = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
@@ -8,7 +8,7 @@ import { PriceShortcut, bindingError, priceBinding } from './hotkeys/priceShortc
 import type { PriceWindow } from './price/priceWindow.js';
 import * as path from 'path';
 import * as fs from 'fs';
-import { checkOverlayUpdateStatus, normalizeVersionString, RELEASES_URL, type OverlayUpdateCheckResult } from './services/releases.js';
+import { UpdateChecks, normalizeVersionString, RELEASES_URL } from './services/releases.js';
 export type { OverlayUpdateCheckResult } from './services/releases.js';
 import { isDeepStrictEqual } from 'util';
 // Heavy modules will be lazy-imported after splash is visible
@@ -165,7 +165,8 @@ class OverlayApp {
     private clickOutsideCheckInterval: NodeJS.Timeout | null = null; // Polling interval for click-outside detection
     private lastMousePosition: { x: number; y: number } | null = null; // Track mouse position for click detection
     private updateDownloaded?: string;
-    private overlayUpdateCache: { timestamp: number; result: OverlayUpdateCheckResult } | null = null;
+    private readonly updates = new UpdateChecks(getOverlayAppVersion(), app.isPackaged ? autoUpdater : null,
+        () => this.updateDownloaded);
     private endGameReturn?: (restore: boolean) => void;
     private indicatorRevision = 0;
     private indicatorReady?: Promise<void>;
@@ -206,6 +207,12 @@ class OverlayApp {
     }
 
     constructor() {
+        // On a fresh profile, each setup prompt briefly owns the last window.
+        // During that handoff only an explicit quit should end the application.
+        let starting = true;
+        app.on('window-all-closed', () => {
+            if (!starting && !(this.levelingOnlyMode && this.tray)) app.quit();
+        });
         app.whenReady().then(async () => {
             protocol.handle('local-image', async (request) => {
                 try {
@@ -229,6 +236,12 @@ class OverlayApp {
             // Initialize settings first
             this.updateSplash('Loading settings');
             this.settingsService = new SettingsService(this.getUserConfigDir());
+            this.settingsService.watchPersistence(warning => {
+                if (!warning) return;
+                void dialog.showMessageBox({ type: 'warning', title: 'XileHUD settings',
+                    message: 'XileHUD could not save your settings', detail: warning, buttons: ['OK'] })
+                    .catch(error => console.error('[Settings] Could not show warning', error));
+            });
             this.featureService = new FeatureService(this.settingsService);
 
             // Initialize rate limiter persistence
@@ -456,11 +469,6 @@ class OverlayApp {
             this.priceReady = !bindingError(this.getPriceHotkey(), this.getHotkeyKey())
                 && this.priceShortcut.set(this.getPriceHotkey());
             this.createAppTray();
-            if (this.levelingOnlyMode && this.tray) {
-                // No hidden main window in this mode. Keep the tray and shortcut
-                // available after the user closes the last guide window.
-                app.on('window-all-closed', () => {});
-            }
             this.updateSplash('Registering shortcuts');
             this.registerShortcuts();
             this.updateSplash('Setting up services');
@@ -621,18 +629,7 @@ class OverlayApp {
                         console.error('[AutoUpdater] Error:', err);
                     });
                     
-                    // Check for updates on startup (ignore missing latest.yml in local builds)
-                    if (app.isPackaged) autoUpdater.checkForUpdates().then((result: any) => {
-                        // XileHUD already provides its own download notifications.
-                        return result?.downloadPromise;
-                    }).catch((err: any) => {
-                        const message = err?.message || String(err || 'unknown error');
-                        if (/latest\.yml/i.test(message)) {
-                            console.warn('[AutoUpdater] latest.yml missing (likely unsigned/local build). Skipping update check.');
-                        } else {
-                            console.error('[AutoUpdater] Update check or download failed:', message);
-                        }
-                    });
+                    if (app.isPackaged) void this.updates.check();
                 }
             } catch (e) {
                 console.error('[AutoUpdater] Setup failed:', e);
@@ -676,6 +673,7 @@ class OverlayApp {
                         this.showDefaultOverlay({ focus: true });
                     }
                 }
+                starting = false;
                 this.closeSplash();
             };
             if (readyEvents && !this.overlayLoaded) {
@@ -684,6 +682,10 @@ class OverlayApp {
             } else {
                 finishStartup();
             }
+        }).catch(error => {
+            console.error('[Startup] Initialization failed', error);
+            dialog.showErrorBox('XileHUD could not start', 'Please restart XileHUD. If the problem continues, run full Setup to repair the installation.');
+            app.quit();
         });
     }
 
@@ -1208,6 +1210,7 @@ class OverlayApp {
         try {
             await showSettingsSplash({
                 downloadedVersion: () => this.updateDownloaded,
+                checkUpdates: () => this.updates.check(true),
                 settingsService: this.settingsService!,
                 featureService: this.featureService!,
                 currentHotkey: this.getHotkeyKey(),
@@ -2455,25 +2458,7 @@ class OverlayApp {
             }
         });
 
-        ipcMain.handle('check-updates', async () => {
-            try {
-                if (this.overlayUpdateCache && Date.now() - this.overlayUpdateCache.timestamp < 15 * 60_000) {
-                    return this.overlayUpdateCache.result;
-                }
-                const currentVersion = getOverlayAppVersion();
-                const result = await checkOverlayUpdateStatus(currentVersion);
-                if (!result.error) this.overlayUpdateCache = { timestamp: Date.now(), result };
-                return result;
-            } catch (err: any) {
-                return {
-                    available: false,
-                    version: null,
-                    message: err?.message || 'Failed to check for updates.',
-                    error: true,
-                    url: RELEASES_URL
-                } as OverlayUpdateCheckResult;
-            }
-        });
+        ipcMain.handle('check-updates', () => this.updates.check());
 
         // Open external URLs in system browser
         ipcMain.handle('open-external', async (_e, url: string) => {

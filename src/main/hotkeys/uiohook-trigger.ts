@@ -31,6 +31,9 @@ let uiohookModule: UiohookModule | null = null;
 let moduleLoadPromise: Promise<UiohookModule | null> | null = null;
 let listenersAttached = false;
 let hookStarted = false;
+let overlayNeedsHook = false;
+let activeCopies = 0;
+let guideKeydown: ((event: UiohookKeyboardEvent) => void) | undefined;
 let moduleLoadError: unknown = null;
 
 const pressedPhysicalKeys = new Set<number>();
@@ -95,6 +98,7 @@ function ensureListeners(module: UiohookModule): void {
     if (!listenersAttached) {
         keydownHandler = (event: UiohookKeyboardEvent) => {
             pressedPhysicalKeys.add(event.keycode);
+            guideKeydown?.(event);
         };
         keyupHandler = (event: UiohookKeyboardEvent) => {
             pressedPhysicalKeys.delete(event.keycode);
@@ -143,7 +147,22 @@ function modifierKeyCodes(module: UiohookModule) {
 }
 
 export async function initializeUiohookTrigger(logger?: Logger): Promise<boolean> {
+    overlayNeedsHook = true;
     return Boolean(await ensureHookStarted(logger));
+}
+
+// The guide shares the existing listener. Reconfiguration replaces the callback
+// synchronously even if the first native module import is still pending.
+function releaseIdleHook() {
+    if (!guideKeydown && !activeCopies && !overlayNeedsHook && !mouseDownListeners.size && hookStarted) {
+        shutdownUiohookTrigger();
+    }
+}
+
+export async function setGuideKeydown(handler?: (event: UiohookKeyboardEvent) => void): Promise<void> {
+    guideKeydown = handler;
+    if (handler && !await ensureHookStarted()) console.warn('[LevelingHotkeys] Unable to start keyboard hook');
+    releaseIdleHook();
 }
 
 export function isUiohookActive(): boolean {
@@ -177,6 +196,16 @@ export async function registerGlobalMouseDown(listener: MouseDownListener, logge
 }
 
 export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Promise<boolean> {
+    activeCopies++;
+    try {
+        return await sendCopy(options);
+    } finally {
+        activeCopies--;
+        releaseIdleHook();
+    }
+}
+
+async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
     const module = await ensureHookStarted(options.logger);
     if (!module) return false;
 
@@ -239,6 +268,8 @@ export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Pro
 }
 
 export function shutdownUiohookTrigger(logger?: Logger): void {
+    guideKeydown = undefined;
+    overlayNeedsHook = false;
     if (!uiohookModule) return;
 
     if (listenersAttached) {

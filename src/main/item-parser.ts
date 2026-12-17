@@ -1100,6 +1100,10 @@ export class ItemParser {
             'Body_Armours', 'Helmets', 'Gloves', 'Boots', 'Shields'
         ];
 
+        // Known PoE2 shield families are handled by base name above. A
+        // single requirement on its own cannot identify a Runemastered base.
+        if (this.game === 'poe2' && baseCategory === 'Shields'
+            && !['str', 'str_dex', 'str_int'].includes(attributeType)) return 'unknown';
         if (attributeCategories.includes(baseCategory)) {
             return `${baseCategory}_${attributeType}`;
         }

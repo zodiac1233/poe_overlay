@@ -23,6 +23,7 @@ test('a failed profile read blocks migration writes until a successful restart',
   });
   const startup=new SettingsService(dir);
   lock.mock.restore();
+  assert.match(startup.warning, /could not be read safely/);
   startup.set('clipboardDelayMigratedV3',true);
   startup.setMany({fontSize:100});
   assert.equal(fs.readFileSync(file,'utf8'),text);
@@ -51,4 +52,24 @@ test('a failed backup leaves the malformed profile untouched', t => {
   });
   new SettingsService(dir).set('fontSize', 110);
   assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
+test('failed writes keep the prior file, warn once and report recovery after a successful save', t => {
+  const {file,dir} = profile(t, '{"fontSize":110}');
+  const settings = new SettingsService(dir);
+  const warnings = [];
+  const stop = settings.watchPersistence(message => warnings.push(message));
+  t.mock.method(console, 'error', () => {});
+  const lock = t.mock.method(fs, 'renameSync', () => { throw Error('file in use'); });
+  settings.set('fontSize', 120);
+  settings.set('priceHotkey', 'Ctrl+E');
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[1], /in memory only/);
+  assert.equal(JSON.parse(fs.readFileSync(file)).fontSize, 110);
+  assert.equal(fs.existsSync(file + '.tmp'), false);
+  lock.mock.restore();
+  settings.set('fontSize', 130);
+  assert.equal(warnings[2], '');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), {fontSize:130, priceHotkey:'Ctrl+E'});
+  stop();
 });

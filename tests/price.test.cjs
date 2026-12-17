@@ -528,3 +528,27 @@ test('shared armour family distinguishes pure and hybrid configurator choices',a
   assert.equal(new Set(row.tierGroups.map(g=>g.id)).size,3);
   assert.equal(new Set(row.rules.map(g=>g.id)).size,2);
 });
+
+test('PoE1 attack and spell block require one matching Trade hash per selected modifier', async () => {
+  const { compareListings } = require('../src/main/price/compare.ts');
+  const plan = await planPriceCheck(copy('Shields', 'Rare', 'Glyph Ward\nTitanium Spirit Shield',
+    'Energy Shield: 310', 'Item Level: 86', '+5% Chance to Block Attack Damage (implicit)',
+    '15% Chance to Block Spell Damage\n+46% to Lightning Resistance'), 'poe1', 1);
+  const block = plan.card.filters.filter(row => /Chance to Block/.test(row.label));
+  assert.equal(block.length, 2);
+  const selected = block.map(({key}, i) => ({key, min:i ? 14 : 4, max:i ? 17 : 8}));
+  const res = plan.card.filters.find(f => f.label.includes('Lightning Resistance'));
+  const { stats } = buildRequest(plan, selection(plan, {filters:[...selected,{key:res.key,min:40}]})).body.query;
+  assert.equal(stats[0].filters.length, 1);
+  assert.equal(stats.length, 3);
+  for (const [i, ids] of [['implicit.stat_2530372417','implicit.stat_1702195217'],
+                          ['explicit.stat_561307714','explicit.stat_19803471']].entries()) {
+    const {min,max} = selected[i];
+    assert.deepEqual(stats[i+1], {type:'count',value:{min:1},filters:ids.map(id => ({id,value:{min,max}}))});
+    for (const statId of [...ids, ids[1].split('.')[1], undefined, 'explicit.stat_1234']) {
+      const row = block[i];
+      const [listed] = compareListings(plan, [selected[i]], [{details:[{source:row.source,text:row.label,statId}]}]);
+      assert.equal(!!listed.details[0].matched, statId !== 'explicit.stat_1234');
+    }
+  }
+});

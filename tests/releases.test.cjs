@@ -109,3 +109,51 @@ test('download failures are observed and an already staged installer avoids a ne
   assert.equal(done.version,'0.7.15');
   assert.equal(calls,1);
 });
+
+test('startup, guide and settings share active checks, downloads and offline cooldown', async t => {
+  const { UpdateChecks } = require('../dist/main/services/releases.js');
+  let now = 1000, calls = 0, staged, fail;
+  t.mock.method(Date, 'now', () => now);
+  const api = t.mock.method(global, 'fetch', async () => new Response(null, {status:403}));
+  const updater = {checkForUpdates:async () => {
+    calls++;
+    if (calls < 2) throw Error('offline');
+    return {isUpdateAvailable:true,updateInfo:{version:'0.7.19'},downloadPromise:new Promise((_,reject) => {fail=reject;})};
+  }};
+  const checks = new UpdateChecks('0.7.18',updater,()=>staged);
+  const first = checks.check();
+  assert.equal(checks.check(true),first);
+  assert.ok((await first).error);
+  now += 59000;
+  assert.ok((await checks.check()).error);
+  assert.ok((await checks.check(true)).error);
+  assert.equal(calls,1);
+  assert.equal(api.mock.callCount(),1);
+  now += 1001;
+  assert.ok((await checks.check()).downloading);
+  assert.ok((await checks.check(true)).downloading);
+  assert.equal(calls,2);
+  fail(Error('disconnected'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok((await checks.check()).error);
+  assert.equal(calls,2);
+  now += 61000;
+  assert.ok((await checks.check()).downloading);
+  staged = '0.7.19';
+  assert.ok((await checks.check(true)).downloaded);
+  assert.equal(calls,3);
+});
+
+test('successful background update checks use the 15 minute cache and manual checks can refresh it', async () => {
+  const { UpdateChecks } = require('../dist/main/services/releases.js');
+  let calls=0;
+  const checks = new UpdateChecks('0.7.18', {checkForUpdates:async () => {
+    calls++;
+    return {isUpdateAvailable:false,updateInfo:{version:'0.7.18'}};
+  }},()=>undefined);
+  await checks.check();
+  await checks.check();
+  assert.equal(calls,1);
+  await checks.check(true);
+  assert.equal(calls,2);
+});

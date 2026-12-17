@@ -14,6 +14,7 @@ export interface OverlayUpdateCheckResult {
   error?: boolean;
   ahead?: boolean;
   downloaded?: boolean;
+  downloading?: boolean;
 }
 
 export function normalizeVersionString(version?: string | null): string | null {
@@ -66,7 +67,8 @@ export async function checkOverlayUpdateStatus(currentVersion: string): Promise<
 export async function checkSettingsUpdate(
   currentVersion: string,
   updater: Pick<AppUpdater, 'checkForUpdates'> | null,
-  downloaded?: string
+  downloaded?: string,
+  onDownload?: (version: string, download: Promise<unknown>) => void
 ): Promise<OverlayUpdateCheckResult> {
   if (downloaded) return { available: true, downloaded: true, version: downloaded,
     message: `Version v${downloaded} is ready to install.` };
@@ -80,8 +82,9 @@ export async function checkSettingsUpdate(
     const version = normalizeVersionString(result?.updateInfo?.version);
     if (version && result && typeof result.isUpdateAvailable === 'boolean') {
       if (result.isUpdateAvailable) {
+        if (result.downloadPromise) onDownload?.(version, result.downloadPromise);
         const progress = result.downloadPromise ? ' Downloading...' : '';
-        return { available: true, version, message: `Version v${version} is available.${progress}` };
+        return { available: true, version, downloading: !!result.downloadPromise, message: `Version v${version} is available.${progress}` };
       }
       const comparison = comparePublished(currentVersion, version);
       // The updater can decline a newer version during staged rollouts.
@@ -92,4 +95,50 @@ export async function checkSettingsUpdate(
     // A manual installer can be available even if latest.yml is missing.
   }
   return checkOverlayUpdateStatus(currentVersion);
+}
+
+// Startup, Settings and the two overlays share one result. A failed download
+// invalidates the "Downloading" status even after the check has resolved.
+export class UpdateChecks {
+  private pending?: Promise<OverlayUpdateCheckResult>;
+  private cached?: { at: number; result: OverlayUpdateCheckResult };
+  private downloading?: string;
+  private retryAt = 0;
+
+  constructor(private readonly version: string,
+    private readonly updater: Pick<AppUpdater, 'checkForUpdates'> | null,
+    private readonly downloaded: () => string | undefined) {}
+
+  check(manual = false): Promise<OverlayUpdateCheckResult> {
+    const staged = this.downloaded();
+    if (staged) return checkSettingsUpdate(this.version, null, staged);
+    if (this.pending) return this.pending;
+    if (this.downloading) return Promise.resolve({ available: true, version: this.downloading,
+      downloading: true, message: 'Version v' + this.downloading + ' is downloading.' });
+    const now = Date.now();
+    if (this.cached && now - this.cached.at < (this.cached.result.error ? 60_000 : manual ? 0 : 900_000)) {
+      return Promise.resolve(this.cached.result);
+    }
+    if (now < this.retryAt) return Promise.resolve({ available: false, version: null, error: true,
+      message: 'Download failed. Try again in a minute.', url: RELEASES_URL });
+    this.pending = this.run().finally(() => { this.pending = undefined; });
+    return this.pending;
+  }
+
+  private async run() {
+    const result = await checkSettingsUpdate(this.version, this.updater, undefined, (version, download) => {
+      this.downloading = version;
+      const clear = () => { this.downloading = undefined; this.cached = undefined; };
+      void download.then(clear, () => {
+        clear();
+        this.retryAt = Date.now() + 60_000;
+      });
+    });
+    const staged = this.downloaded();
+    if (staged) return checkSettingsUpdate(this.version, null, staged);
+    if (Date.now() < this.retryAt) return { available: false, version: null, error: true,
+      message: 'Download failed. Try again in a minute.', url: RELEASES_URL };
+    if (!result.downloading) this.cached = { at: Date.now(), result };
+    return result;
+  }
 }

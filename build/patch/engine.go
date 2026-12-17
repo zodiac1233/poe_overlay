@@ -102,6 +102,46 @@ func writeNew(path string, data []byte) error {
 }
 func present(path string) bool { _, err := os.Lstat(path); return !os.IsNotExist(err) }
 
+// The launcher accounts for over half the bytes. Check it alongside the
+// smaller files. All reads must finish before staging or closing the app.
+func (p patch) verify(i installation, version string, recovering bool) error {
+	check := func(f file) error {
+		path := filepath.Join(i.root, f.Path)
+		for at := path; at != i.root; at = filepath.Dir(at) {
+			info, e := os.Lstat(at)
+			if e != nil || info.Mode()&os.ModeSymlink != 0 || (at == path && !info.Mode().IsRegular()) || at == filepath.Dir(at) {
+				return fmt.Errorf("%w: %s", incompatible, f.Path)
+			}
+		}
+		got, e := digest(path)
+		if e != nil || !(got == f.Old && (recovering || version == p.From) || got == f.New && (recovering || version == p.To)) {
+			return fmt.Errorf("%w: %s", incompatible, f.Path)
+		}
+		return nil
+	}
+	jobs := make(chan file, len(p.Files))
+	done := make(chan error, len(p.Files))
+	for _, f := range p.Files {
+		jobs <- f
+	}
+	close(jobs)
+	for range 2 {
+		go func() {
+			for f := range jobs {
+				done <- check(f)
+			}
+		}()
+	}
+	var failed error
+	for n := range p.Files {
+		if e := <-done; e != nil && failed == nil {
+			failed = e
+		}
+		i.report.show("Checking installed files", 5+50*(n+1)/len(p.Files))
+	}
+	return failed
+}
+
 // Never move the live file out of the way. Each replacement and each restore
 // is a same-volume rename over an existing file. Keep originals until commit.
 func (p patch) apply(i installation) (changed bool, err error) {
@@ -120,19 +160,10 @@ func (p patch) apply(i installation) (changed bool, err error) {
 	}
 	var edits []file
 	i.report.show("Checking installed files", 5)
-	for n, f := range p.Files {
-		path := filepath.Join(i.root, f.Path)
-		for at := path; at != i.root; at = filepath.Dir(at) {
-			info, e := os.Lstat(at)
-			if e != nil || info.Mode()&os.ModeSymlink != 0 || (at == path && !info.Mode().IsRegular()) || at == filepath.Dir(at) {
-				return false, fmt.Errorf("%w: %s", incompatible, f.Path)
-			}
-		}
-		got, e := digest(path)
-		if e != nil || !(got == f.Old && (recovering || version == p.From) || got == f.New && (recovering || version == p.To)) {
-			return false, fmt.Errorf("%w: %s", incompatible, f.Path)
-		}
-		i.report.show("Checking installed files", 5+50*(n+1)/len(p.Files))
+	if err = p.verify(i, version, recovering); err != nil {
+		return false, err
+	}
+	for _, f := range p.Files {
 		if f.Old != f.New {
 			edits = append(edits, f)
 		}

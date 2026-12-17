@@ -76,3 +76,15 @@ test('single-line headers cannot absorb properties, and status text matches each
   assert.equal(jewel.isIdentified, false);
   assert.equal(jewel.category, 'Ruby');
 });
+
+test('generic PoE2 Shields header keeps the catalog family for every attribute variant', async () => {
+  const parser = new ItemParser('poe2');
+  const { bases } = require(join(poe2, 'Bases.json'));
+  for (const [group, category] of Object.entries({ Targes: 'Shields_str_dex', Tower_Shields: 'Shields_str', Crest_Shields: 'Shields_str_int' })) {
+    for (const base of bases[group]) {
+      const details = base.properties.map(p => p.name + ': ' + p.value);
+      if (base.requirements) details.push('--------', 'Requires: ' + base.requirements);
+      await checkHeaders(parser, 'Shields', base.name, details, category);
+    }
+  }
+});

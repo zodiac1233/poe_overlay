@@ -10,7 +10,7 @@ import { weaponDamage } from './weapon.js';
 import { damageRolls, elementalResistance, localProperties } from './stats.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
-export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'inverted' | 'option' | 'template' | 'pair'>;
+export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'alternatives' | 'inverted' | 'option' | 'template' | 'pair'>;
 
 export interface PricePlan {
   card: PriceItem;
@@ -417,7 +417,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         }
         matches.set(id, row);
       }
-      targets.set(key, { id, inverted, option, template: match.template, pair: match.pair });
+      targets.set(key, { id, inverted, option, template: match.template, pair: match.pair, alternatives: match.alternatives });
     }
     card.filters.push(row);
   }

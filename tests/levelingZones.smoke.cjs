@@ -114,7 +114,6 @@ async function main() {
   require('electron').ipcMain.handle('get-bundled-image-path', (_, name) => resolveImage(name));
   const { SettingsService } = load('services/settingsService.js');
   const { LevelingWindow } = load('ui/levelingWindow.js');
-  LevelingWindow.prototype.registerHotkeys = async () => {};
   const native = load('ui/windowsOverlay.js');
   native.runningGamePath = () => null;
   const settings = new SettingsService(dir);
@@ -125,6 +124,7 @@ async function main() {
   const key = 'levelingWindow' + suffix;
   settings.set(key, { uiSettings: { autoDetectZones: true, autoDetectMode: 'strict' } });
   const guide = new LevelingWindow({ overlayVersion: game, settingsService: settings });
+  assert.equal(load("hotkeys/uiohook-trigger.js").isUiohookActive(), false, "unbound guide stays idle");
   const acts = guide.levelingData.acts;
   assert.equal(acts.length, first ? 10 : 6);
   const visits = acts[0].steps.filter((s, i, a) => !i || s.zoneId !== a[i - 1].zoneId);

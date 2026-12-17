@@ -10,6 +10,7 @@ type Entry = [ids: Partial<Record<ModSource | 'sanctum', string>>, better: 1 | -
 type Translation = { entry: Entry; matcher: Matcher; tokens: string[] };
 export interface StatMatch {
   id: string;
+  alternatives?: string[];
   template: string;
   pair?: [number, number];
   value?: number;
@@ -166,7 +167,16 @@ class PriceCatalog {
     }
     matches.sort((a, b) => b.score - a.score);
     const best = matches[0];
-    if (!best || matches.some(m => m.score === best.score && (m.id !== best.id || m.option !== best.option))) return;
+    if (!best) return;
+    const ties = matches.filter(m => m.score === best.score && (m.id !== best.id || m.option !== best.option));
+    if (ties.length) {
+      // Trade has two hashes for each PoE1 block line. Require one of
+      // the two with the same bounds. Leave unrelated ambiguities unresolved.
+      if (this.game !== 'poe1' || !/^#% chance to block (attack|spell) damage$/.test(key)
+          || best.option !== undefined || ties.some(m => m.template !== best.template || m.option !== undefined
+            || m.direction !== best.direction || m.inverted !== best.inverted || m.value !== best.value)) return;
+      best.alternatives = [...new Set(ties.map(m => m.id))];
+    }
     return best;
   }
 }
