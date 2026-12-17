@@ -18,6 +18,7 @@ import { priceTierReader } from './price/tierReader.js';
 import { buildModPopoutHtml } from './popouts/modPopoutTemplate';
 // Use explicit .js extension for NodeNext module resolution compatibility
 import { buildSplashHtml } from './ui/splashTemplate.js';
+import { showUpdateNotice } from './ui/updateNotice.js';
 import { createTray } from './ui/trayService.js';
 import { initializeUiohookTrigger, registerGlobalMouseDown, shutdownUiohookTrigger, triggerCopyShortcut } from './hotkeys/uiohook-trigger.js';
 // NodeNext sometimes fails transiently on newly added files with explicit .js; use extensionless for TS while runtime still resolves .js after build
@@ -171,6 +172,7 @@ class OverlayApp {
     private readonly updates = new UpdateChecks(getOverlayAppVersion(), app.isPackaged ? autoUpdater : null,
         () => this.updateDownloaded);
     private endGameReturn?: (restore: boolean) => void;
+    private updateNotice?: BrowserWindow;
     private indicatorRevision = 0;
     private indicatorReady?: Promise<void>;
     private targetIndicatorWindow: BrowserWindow | null = null;
@@ -184,7 +186,7 @@ class OverlayApp {
         if (this.pinned || !this.isOverlayVisible || this.activeCapture || hasOpenOverlayDialog()) return;
         const { x, y } = screen.getCursorScreenPoint();
         const inside = BrowserWindow.getAllWindows().some(win => {
-            if (win.isDestroyed() || !win.isVisible() || win === this.targetIndicatorWindow) return false;
+            if (win.isDestroyed() || !win.isVisible() || win === this.targetIndicatorWindow || win === this.updateNotice) return false;
             const b = win.getBounds();
             return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
         });
@@ -682,12 +684,9 @@ class OverlayApp {
                 this.registerSavedGuideHotkeys();
                 if (justUpdated) {
                     try {
-                        this.tray?.displayBalloon({
-                            title: 'XileHUD updated to ' + getOverlayAppVersion(),
-                            content: resumeInTray && !this.startupWindowChosen
-                                ? 'XileHUD is running in the system tray.' : 'The update is complete.',
-                            noSound: true
-                        });
+                        const inTray = resumeInTray && !!this.tray && !this.startupWindowChosen;
+                        this.updateNotice = showUpdateNotice(getOverlayAppVersion(), inTray);
+                        this.updateNotice.once('closed', () => { this.updateNotice = undefined; });
                     } catch (error) {
                         console.warn('[AutoUpdater] Could not show update notification', error);
                     }

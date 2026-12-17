@@ -18,7 +18,7 @@ The script adds the standard elevation helper, runs the patch tests against a co
 
 The standalone patch checks the installed process windows before shutdown. A hidden or minimized overlay and guide return to the tray without a splash or a wait for a visible window. For paired Setup the internal worker returns 3 for this successful background case, 0 for a normal restart, 2 for full Setup fallback and 1 for failure. The public installer's success code stays 0. Full Setup checks the same window titles before closing a running app. Install Now passes the current state to Setup in the child environment.
 
-The restart arguments apply to one launch. XileHUD requests a silent Windows notification with its new version after initialization. A silent install on quit does not relaunch the app. On Windows, check both modes with the overlay visible and hidden, then open XileHUD from the tray.
+The restart arguments apply to one launch. After initialization XileHUD briefly shows its new version in a silent, click-through panel above the lower right corner of the primary work area. The panel closes after four seconds and leaves focus alone. A silent install on quit does not relaunch the app. On Windows, check both modes with the overlay visible and hidden, then open XileHUD from the tray.
 
 ## Recovery and testing
 
