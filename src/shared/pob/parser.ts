@@ -9,7 +9,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { ParsedPobBuild, TreeSpec, GemSocketGroup, GemInfo, SkillSet, ItemSet, Item } from './types';
 import { parseTreeUrl } from './treeParser';
 import type { NodeLookup } from './treeSvg';
-import { decodePobCode } from './decoder.js';
+import { decodeLocalPobCode, decodePobCode } from './decoder.js';
 import {
   getNodeLookup,
   getSkillTree,
@@ -291,6 +291,40 @@ export async function parsePobCode(code: string, gameVersion: 'poe1' | 'poe2' = 
     };
   } catch (error) {
     console.error('[PoB Parser] Failed to parse:', error);
+    return null;
+  }
+}
+
+/**
+ * Synchronously parse only skill sets and socket groups from a stored inline local PoB code.
+ * Strictly local: never performs network requests and returns null if decoding or XML parsing fails.
+ */
+export function parseLocalPobSkills(
+  code: string,
+  gameVersion: 'poe1' | 'poe2' = 'poe1'
+): { gems: GemSocketGroup[]; skillSets: SkillSet[] } | null {
+  try {
+    const xmlString = decodeLocalPobCode(code);
+    if (!xmlString) {
+      return null;
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlString, 'text/xml');
+    const pobRoot = doc?.documentElement;
+    const build = doc?.getElementsByTagName('Build')[0];
+    if (!pobRoot || !build) {
+      return null;
+    }
+
+    const isPoe2 = gameVersion === 'poe2' || pobRoot.tagName === 'PathOfBuilding2';
+    const skillSets = extractSkillSets(doc, isPoe2);
+    const gems = skillSets.length > 0
+      ? skillSets.flatMap(skillSet => skillSet.socketGroups)
+      : extractSocketGroups(doc.getElementsByTagName('Skills')[0] || null, undefined, isPoe2);
+
+    return { gems, skillSets };
+  } catch {
     return null;
   }
 }

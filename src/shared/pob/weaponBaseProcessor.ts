@@ -5,7 +5,7 @@
  * from the PoE2 bases data, sorted by required level (ilvl).
  */
 
-import type { ItemSet, WeaponBaseProgression } from './types.js';
+import type { ItemSet, StoredPobBuild, WeaponBaseProgression } from './types.js';
 
 interface BaseItem {
   name: string;
@@ -24,8 +24,8 @@ const WEAPON_TYPE_PATTERNS: Record<string, { pattern: RegExp; category: string }
   'Bow': { pattern: /\bbow\b/i, category: 'Bows' },
   'Crossbow': { pattern: /crossbow/i, category: 'Crossbows' },
   'Wand': { pattern: /wand/i, category: 'Wands' },
-  'Staff': { pattern: /staff/i, category: 'Staves' },
   'Quarterstaff': { pattern: /quarterstaff/i, category: 'Quarterstaves' },
+  'Staff': { pattern: /staff/i, category: 'Staves' },
   'Sword': { pattern: /sword/i, category: 'One_Hand_Swords' },
   'Two Hand Sword': { pattern: /two.hand.*sword/i, category: 'Two_Hand_Swords' },
   'Axe': { pattern: /axe/i, category: 'One_Hand_Axes' },
@@ -47,28 +47,41 @@ export function extractWeaponType(itemSets?: ItemSet[]): string | null {
 
   // Check first item set for main weapon
   const firstSet = itemSets[0];
-  const weapon = firstSet.items['Weapon'] || firstSet.items['Weapon 1'];
+  const weapon = firstSet?.items?.['Weapon'] || firstSet?.items?.['Weapon 1'];
   
   if (!weapon) return null;
 
   const weaponName = weapon.baseName || weapon.name || '';
   
-  // Match against weapon type patterns (order matters - check two-hand before one-hand)
-  const twoHandPatterns = ['Two Hand Sword', 'Two Hand Axe', 'Two Hand Mace'];
-  for (const type of twoHandPatterns) {
+  // Match against weapon type patterns (order matters - check more specific patterns first)
+  const priorityPatterns = ['Two Hand Sword', 'Two Hand Axe', 'Two Hand Mace', 'Quarterstaff'];
+  for (const type of priorityPatterns) {
     if (WEAPON_TYPE_PATTERNS[type].pattern.test(weaponName)) {
       return type;
     }
   }
   
   for (const [type, config] of Object.entries(WEAPON_TYPE_PATTERNS)) {
-    if (twoHandPatterns.includes(type)) continue; // Already checked
+    if (priorityPatterns.includes(type)) continue; // Already checked
     if (config.pattern.test(weaponName)) {
       return type;
     }
   }
 
   return null;
+}
+
+/**
+ * Returns true when a saved PoE2 build has a Staff/Staves weapon progression
+ * despite equipping a Quarterstaff in its saved item sets.
+ */
+export function hasWrongQuarterstaffProgression(build: StoredPobBuild | null | undefined): boolean {
+  if (!build?.weaponBaseProgression) return false;
+  const isWrongStaffProgression =
+    build.weaponBaseProgression.weaponType === 'Staff' ||
+    build.weaponBaseProgression.category === 'Staves';
+  if (!isWrongStaffProgression) return false;
+  return extractWeaponType(build.itemSets) === 'Quarterstaff';
 }
 
 /**
@@ -80,12 +93,12 @@ export function getCategoryForWeaponType(weaponType: string): string | null {
 }
 
 /**
- * Process weapon bases for the detected weapon type
+ * Synchronously build weapon base progression for the detected weapon type.
  */
-export async function processWeaponBases(
+export function buildWeaponBaseProgression(
   weaponType: string,
   basesData: BaseGroups
-): Promise<WeaponBaseProgression | null> {
+): WeaponBaseProgression | null {
   const category = getCategoryForWeaponType(weaponType);
   if (!category) return null;
 
@@ -108,6 +121,16 @@ export async function processWeaponBases(
     category,
     bases,
   };
+}
+
+/**
+ * Process weapon bases for the detected weapon type
+ */
+export async function processWeaponBases(
+  weaponType: string,
+  basesData: BaseGroups
+): Promise<WeaponBaseProgression | null> {
+  return buildWeaponBaseProgression(weaponType, basesData);
 }
 
 /**

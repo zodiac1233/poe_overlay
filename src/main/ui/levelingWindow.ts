@@ -22,7 +22,11 @@ import { planGuideGems } from '../../shared/pob/gemQuestMatcher.js';
 import { 
   parsePobCode, 
   extractUniqueGems, 
+  enrichGemSocketGroups,
+  enrichSkillSets,
   matchGemsToQuestSteps,
+  POB_GEM_DATA_VERSION,
+  repairStoredPobBuildGems,
   calculateTreeProgressionByAct,
   calculateTreeProgressionFromHistory,
   createEmptyBuildsList,
@@ -39,6 +43,8 @@ import {
   LATEST_POE2_TREE,
   migrateLegacyBuild,
   extractWeaponType,
+  hasWrongQuarterstaffProgression,
+  buildWeaponBaseProgression,
   processWeaponBases,
 } from '../../shared/pob/index.js';
 import { fetchMobalyticsBuild, convertMobalyticsToPobBuild } from '../../shared/mobalytics/index.js';
@@ -62,7 +68,7 @@ const CLIENT_TXT_POLL_INTERVAL_MS = 500;
 const CLIENT_TXT_RETRY_DELAY_MS = 500;
 const CLIENT_TXT_MAX_RETRIES = 3;
 const CLIENT_TXT_DISCOVERY_INTERVAL_MS = 10_000;
-type TrackingPhase = 'locating' | 'missing' | 'reading' | 'waiting' | 'outside' | 'tracking' | 'unreadable';
+type TrackingPhase = 'off' | 'levels' | 'locating' | 'missing' | 'reading' | 'waiting' | 'outside' | 'tracking' | 'unreadable';
 const CLIENT_TXT_LEVEL_REGEX = /^[^\[\]\r\n]{0,160}\[INFO Client(?: \d+)?\]\s*(?::\s*)?([\p{L}\p{N}\p{M}_-]+) \(([\p{L}\p{M}][\p{L}\p{M}\s'’-]*)\) is now level ([1-9]\d?|100)[.!]?\s*$/u;
 
 const ULTRA_HOVER_ACTIVE_MS = 40;
@@ -901,6 +907,10 @@ export class LevelingWindow {
       }
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('leveling-settings-changed', updates);
+        if (typeof updates.autoDetectZones === 'boolean' || typeof updates.autoDetectLevelingSets === 'boolean') {
+          const mode = this.clientTrackingMode();
+          if (mode !== this.logMode) this.startClientTxtWatcher();
+        }
       }
     });
 
@@ -1551,6 +1561,10 @@ export class LevelingWindow {
     // A write can straddle the initial read. Carry its incomplete line into
     // the next chunk instead of dropping half the first live transition.
     this.clientTxtPendingLine = lines.pop() ?? '';
+    if (this.logMode === 'levels') {
+      this.reportTracking('levels');
+      return;
+    }
     for (const line of lines) {
       const zone = this.campaignZones.read(line, act, latest);
       if (zone !== undefined) latest = zone;
@@ -1558,8 +1572,21 @@ export class LevelingWindow {
     this.reportTracking(latest ? 'tracking' : latest === null ? 'outside' : 'waiting', latest);
   }
 
+  // Set selection can still use live character levels with zone tracking off.
+  private logMode: 'zones' | 'levels' | 'off' = 'off';
+
+  private clientTrackingMode(): 'zones' | 'levels' | 'off' {
+    const ui = this.settingsService.get(this.getLevelingWindowKey())?.uiSettings;
+    return ui?.autoDetectZones !== false ? 'zones' : ui.autoDetectLevelingSets !== false ? 'levels' : 'off';
+  }
+
   private startClientTxtWatcher() {
     this.stopClientTxtWatcher();
+    this.logMode = this.clientTrackingMode();
+    if (this.logMode === 'off') {
+      this.reportTracking('off');
+      return;
+    }
     const generation = this.clientTxtWatchGeneration;
     const saved = this.settingsService.get(this.getClientTxtPathKey());
     const manual = !!saved && !this.settingsService.get(this.getClientTxtAutoDetectedKey());
@@ -1691,7 +1718,7 @@ export class LevelingWindow {
         return;
       }
 
-      if (this.trackingPhase === 'unreadable') this.reportTracking(this.currentZone ? 'tracking' : 'waiting', this.currentZone);
+      if (this.trackingPhase === 'unreadable') this.reportTracking(this.logMode === 'levels' ? 'levels' : this.currentZone ? 'tracking' : 'waiting', this.currentZone);
 
       this.lastFileIno = stats.ino;
       this.lastFileDev = stats.dev;
@@ -1789,7 +1816,7 @@ export class LevelingWindow {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
     if (!line) return;
 
-    if (line.includes('Generating level') || line.includes('You have entered')) {
+    if (this.logMode === 'zones' && (line.includes('Generating level') || line.includes('You have entered'))) {
       const zone = this.campaignZones.read(line, this.selectedGuideAct(), this.currentZone);
       if (zone !== undefined) {
         this.reportTracking(zone ? 'tracking' : 'outside', zone, true);
@@ -1799,7 +1826,7 @@ export class LevelingWindow {
 
     // Only the live tail reaches here. Never replay an old grant on startup,
     // resume, or log rotation. No text, chat or inferred quest ID leaves here.
-    if (line.includes('You have received')) {
+    if (this.logMode === 'zones' && line.includes('You have received')) {
       const amount = passivePointGrant(line);
       if (amount && this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('passive-points-received', amount);
@@ -1838,6 +1865,7 @@ export class LevelingWindow {
   }
 
   private stopClientTxtWatcher() {
+    this.logMode = 'off';
     this.clientTxtWatchGeneration++;
     if (this.discoveryTimer) clearTimeout(this.discoveryTimer);
     this.discoveryTimer = null;
@@ -1914,42 +1942,147 @@ export class LevelingWindow {
     this.applyIgnoreMouseEvents(false);
   }
 
+  private checkedBuildRefs = new WeakSet<StoredPobBuild>();
+
   /**
    * Get or migrate POB builds list from settings
    */
   private getPobBuildsList(): PobBuildsList {
     const saved = this.settingsService.get(this.getLevelingWindowKey()) as any;
-    
+    let buildsList: PobBuildsList;
+    let migratedLegacy = false;
+
     // If we have the new format, use it
     if (saved?.pobBuilds) {
-      return saved.pobBuilds as PobBuildsList;
+      buildsList = saved.pobBuilds as PobBuildsList;
+    } else if (saved?.pobBuild) {
+      // If we have legacy pobBuild, migrate it
+      buildsList = migrateLegacyBuild(saved.pobBuild as StoredPobBuild);
+      migratedLegacy = true;
+    } else {
+      // No builds yet
+      return createEmptyBuildsList();
     }
-    
-    // If we have legacy pobBuild, migrate it
-    if (saved?.pobBuild) {
-      const migrated = migrateLegacyBuild(saved.pobBuild as StoredPobBuild);
-      // Save migrated version
+
+    const { buildsList: repairedList, changed } = this.repairSavedBuildsList(buildsList);
+    if (migratedLegacy || changed) {
       this.settingsService.update(this.getLevelingWindowKey(), (c: any) => ({
         ...c,
-        pobBuilds: migrated,
+        pobBuilds: repairedList,
         pobBuild: undefined // Remove legacy field
       }));
-      return migrated;
     }
-    
-    // No builds yet
-    return createEmptyBuildsList();
+
+    return repairedList;
+  }
+
+  /**
+   * Safely repair saved builds offline where possible:
+   * - Recover skill set gem levels and skillSetTitle from inline local PoB code
+   * - Recover PoE2 Quarterstaff builds misclassified as Staff/Staves
+   */
+  private repairSavedBuildsList(buildsList: PobBuildsList): { buildsList: PobBuildsList; changed: boolean } {
+    if (!Array.isArray(buildsList?.builds) || buildsList.builds.length === 0) {
+      return { buildsList, changed: false };
+    }
+
+    let changed = false;
+    let poe2BasesData: Record<string, any> | null | undefined;
+
+    const updatedBuilds = buildsList.builds.map(entry => {
+      if (!entry?.build || this.checkedBuildRefs.has(entry.build)) {
+        return entry;
+      }
+
+      let nextBuild = entry.build;
+      let entryChanged = false;
+
+      try {
+        const repairedGems = repairStoredPobBuildGems(nextBuild, this.overlayVersion);
+        if (repairedGems) {
+          nextBuild = repairedGems;
+          entryChanged = true;
+        }
+      } catch (error) {
+        console.warn('[LevelingWindow] Could not repair saved PoB build gems:', error);
+      }
+
+      try {
+        if (this.overlayVersion === 'poe2' && hasWrongQuarterstaffProgression(nextBuild)) {
+          if (poe2BasesData === undefined) {
+            poe2BasesData = this.loadPoe2WeaponBasesData();
+          }
+          const progression = poe2BasesData
+            ? buildWeaponBaseProgression('Quarterstaff', poe2BasesData)
+            : null;
+          if (progression) {
+            nextBuild = {
+              ...nextBuild,
+              weaponBaseProgression: progression,
+            };
+            entryChanged = true;
+          }
+        }
+      } catch (error) {
+        console.warn('[LevelingWindow] Could not repair saved quarterstaff progression:', error);
+      }
+
+      this.checkedBuildRefs.add(nextBuild);
+
+      if (!entryChanged) {
+        return entry;
+      }
+
+      changed = true;
+      return {
+        ...entry,
+        build: nextBuild,
+      };
+    });
+
+    if (!changed) {
+      return { buildsList, changed: false };
+    }
+
+    return {
+      buildsList: {
+        ...buildsList,
+        builds: updatedBuilds,
+      },
+      changed: true,
+    };
   }
 
   /**
    * Save POB builds list to settings
    */
   private savePobBuildsList(buildsList: PobBuildsList): void {
-    this.settingsService.update(this.getLevelingWindowKey(), (c: any) => ({
-      ...c,
-      pobBuilds: buildsList,
-      pobBuild: undefined // Ensure legacy field is removed
-    }));
+    this.settingsService.update(this.getLevelingWindowKey(), (c: any) => {
+      const current = c || {};
+      const previousActiveId = current.pobBuilds?.activeId ?? null;
+      const nextActiveId = buildsList?.activeId ?? null;
+      const activeBuildChanged =
+        previousActiveId !== nextActiveId ||
+        (!current.pobBuilds && !!current.pobBuild && nextActiveId === null);
+
+      const updated: any = {
+        ...current,
+        pobBuilds: buildsList,
+        pobBuild: undefined // Ensure legacy field is removed
+      };
+
+      if (activeBuildChanged) {
+        delete updated.selectedGemsIndex;
+        delete updated.selectedTreeIndex;
+        delete updated.selectedGearIndex;
+        if (updated.gearWindow && typeof updated.gearWindow === 'object') {
+          const { selectedSetIndex: _removed, ...restGearWindow } = updated.gearWindow;
+          updated.gearWindow = restGearWindow;
+        }
+      }
+
+      return updated;
+    });
   }
 
   /**
@@ -1958,6 +2091,43 @@ export class LevelingWindow {
   private getActivePobBuild(): StoredPobBuild | null {
     const buildsList = this.getPobBuildsList();
     return getActiveBuild(buildsList);
+  }
+
+  private loadPoe2WeaponBasesData(): Record<string, any> | null {
+    // Load bases using same path logic as main overlay's getDataDir + 'Bases.json'
+    // The data dir for PoE2 is 'Rise of the Abyssal' folder
+    const possiblePaths: string[] = [];
+    if (process.resourcesPath) {
+      possiblePaths.push(path.join(process.resourcesPath, 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json')); // Packaged
+    }
+    try {
+      const appPath = app?.getAppPath?.();
+      if (appPath) {
+        possiblePaths.push(path.join(appPath, 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json'));
+      }
+    } catch {
+      // Ignore if Electron app path is unavailable
+    }
+    possiblePaths.push(
+      path.join(process.cwd(), 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json'),
+      path.join(__dirname, '../../data/poe2/Rise of the Abyssal/Bases.json'),
+      path.join(__dirname, '../../../data/poe2/Rise of the Abyssal/Bases.json'),
+    );
+
+    for (const basesPath of possiblePaths) {
+      if (fs.existsSync(basesPath)) {
+        try {
+          const data = JSON.parse(fs.readFileSync(basesPath, 'utf8'));
+          console.log('[Weapon Bases] Loaded bases from:', basesPath);
+          return data?.bases || {};
+        } catch (err) {
+          console.warn('[Weapon Bases] Failed to read from', basesPath, err);
+        }
+      }
+    }
+
+    console.error('[Weapon Bases] Bases.json not found in any of the tried paths:', possiblePaths);
+    return null;
   }
 
   /**
@@ -1982,41 +2152,11 @@ export class LevelingWindow {
     console.log('[Weapon Bases] Detected weapon type:', weaponType);
 
     try {
-      // Load bases using same path logic as main overlay's getDataDir + 'Bases.json'
-      // The data dir for PoE2 is 'Rise of the Abyssal' folder
-      const possiblePaths = [
-        path.join(process.resourcesPath || '', 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json'), // Packaged
-        path.join(app.getAppPath(), 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json'),
-        path.join(process.cwd(), 'data', 'poe2', 'Rise of the Abyssal', 'Bases.json'),
-        path.join(__dirname, '../../data/poe2/Rise of the Abyssal/Bases.json'),
-        path.join(__dirname, '../../../data/poe2/Rise of the Abyssal/Bases.json'),
-      ];
-      
-      let basesResult: any = null;
-      let foundPath: string | null = null;
-      
-      for (const basesPath of possiblePaths) {
-        if (fs.existsSync(basesPath)) {
-          try {
-            const data = JSON.parse(fs.readFileSync(basesPath, 'utf8'));
-            basesResult = data;
-            foundPath = basesPath;
-            break;
-          } catch (err) {
-            console.warn('[Weapon Bases] Failed to read from', basesPath, err);
-          }
-        }
-      }
-      
-      if (!basesResult) {
-        console.error('[Weapon Bases] Bases.json not found in any of the tried paths:', possiblePaths);
+      const basesData = this.loadPoe2WeaponBasesData();
+      if (!basesData) {
         return null;
       }
-      
-      console.log('[Weapon Bases] Loaded bases from:', foundPath);
 
-      console.log('[Weapon Bases] Loaded bases data, keys:', Object.keys(basesResult));
-      const basesData = basesResult.bases || {};
       console.log('[Weapon Bases] Bases categories:', Object.keys(basesData));
       
       // Process weapon bases for the detected type
@@ -2231,26 +2371,9 @@ export class LevelingWindow {
 
       console.log('[PoB Import] Extracted', pobGems.length, 'unique gems for dynamic matching');
       
-      // Enrich socket groups with gem names for display
-      const enrichedSocketGroups = build.gems.map(group => ({
-        ...group,
-        gems: group.gems.map(gem => {
-          const matchedGem = pobGems.find(g => g.name.toLowerCase() === (gem.nameSpec || '').toLowerCase());
-          return matchedGem ? { ...gem, ...matchedGem } : gem;
-        })
-      }));
-
-      // Enrich ALL skill sets with gem info (not just the first one)
-      const enrichedSkillSets = (build.skillSets || []).map(skillSet => ({
-        ...skillSet,
-        socketGroups: skillSet.socketGroups.map(group => ({
-          ...group,
-          gems: group.gems.map(gem => {
-            const matchedGem = pobGems.find(g => g.name.toLowerCase() === (gem.nameSpec || '').toLowerCase());
-            return matchedGem ? { ...gem, ...matchedGem } : gem;
-          })
-        }))
-      }));
+      // Enrich socket groups and skill sets without clobbering per-gem level or skillSetTitle
+      const enrichedSocketGroups = enrichGemSocketGroups(build.gems, pobGems);
+      const enrichedSkillSets = enrichSkillSets(build.skillSets || [], pobGems);
 
       console.log('[PoB Import] Enriched', enrichedSkillSets.length, 'skill sets with gem data');
 
@@ -2292,7 +2415,8 @@ export class LevelingWindow {
         treeVersion: build.treeVersion,
         notes: build.notes, // Notes from PoB Notes tab
         importedAt: Date.now(),
-        weaponBaseProgression: weaponBaseProgression || undefined // Pre-processed weapon base data
+        weaponBaseProgression: weaponBaseProgression || undefined, // Pre-processed weapon base data
+        gemDataVersion: POB_GEM_DATA_VERSION
       };
 
       // Add to builds list and set as active

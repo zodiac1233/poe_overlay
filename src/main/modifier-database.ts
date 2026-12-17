@@ -71,6 +71,13 @@ const POE1_GEAR_PATTERNS: RegExp[] = [
     /^(Amulets|Rings|Belts|Quivers)$/i
 ];
 
+const POE1_NON_MODIFIER_CATEGORIES = new Set<string>([
+    // Stale non-modifier catalog files in PoE1Modifiers (real panels load from PoE1Modules/crafting)
+    'ANOINTRINGS',
+    'ANOINTUNIQUEAMULETS',
+    'HORTICRAFTING'
+]);
+
 const POE2_SKIPPED_CATEGORIES = new Set<string>([
     // Pre-generated aggregate files (accessed via virtual categories)
     'Corrupted',
@@ -303,6 +310,10 @@ export class ModifierDatabase {
         return [];
     }
 
+    private isSkippedPoe1Category(category: string): boolean {
+        return this.gameVersion === 'poe1' && POE1_NON_MODIFIER_CATEGORIES.has(category.toUpperCase());
+    }
+
     private indexCategories(
         enabledCategories: string[] | null,
         onProgress?: (msg: string) => void,
@@ -341,12 +352,16 @@ export class ModifierDatabase {
             const allFiles = Array.from(new Set(dirEntries
                 .filter(file => /\.json(?:\.br)?$/.test(file))
                 .map(file => file.replace(/\.br$/, ''))));
+            const indexableFiles = allFiles.filter(file => {
+                const category = file.replace('.json', '');
+                return !this.isSkippedPoe1Category(category);
+            });
             const filesToIndex = patterns !== null
-                ? allFiles.filter(file => {
+                ? indexableFiles.filter(file => {
                     const category = file.replace('.json', '');
                     return this.matchesEnabledPattern(category, patterns);
                 })
-                : allFiles;
+                : indexableFiles;
 
             for (const file of filesToIndex) {
                 const category = file.replace('.json', '');
@@ -822,6 +837,9 @@ export class ModifierDatabase {
                 const specialCats: string[] = [];
 
                 for (const cat of cats) {
+                    if (this.isSkippedPoe1Category(cat)) {
+                        continue;
+                    }
                     // Skip domain/aggregate files (they're accessed via virtual categories)
                     if (cat.startsWith('Influence_') ||
                         cat.startsWith('Eldritch_') ||

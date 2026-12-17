@@ -54,11 +54,22 @@ export class FeatureLoader {
     // - Any crafting subcategory
     // - Any character subcategory (except quest passives)
     // - Any items subcategory
-    
-    return config.modifiers || 
-           config.crafting?.enabled || 
-           config.character?.enabled || 
-           config.items?.enabled;
+
+    if (this.gameVersion === 'poe1') {
+      return Boolean(
+        config.poe1Modifiers ||
+        config.poe1Crafting?.enabled ||
+        config.poe1Character?.enabled ||
+        config.poe1Items?.enabled
+      );
+    }
+
+    return Boolean(
+      config.modifiers ||
+      config.crafting?.enabled ||
+      config.character?.enabled ||
+      config.items?.enabled
+    );
   }
 
   /**
@@ -67,7 +78,7 @@ export class FeatureLoader {
   private async loadModifierDatabase(): Promise<void> {
     this.updateSplash('Initializing modifier database...');
     
-    const categories = this.featureService.getEnabledJsonCategories();
+    const categories = this.featureService.getEnabledJsonCategories(this.gameVersion);
     
     if (categories.length === 0) {
       this.updateSplash('No modifier categories enabled');

@@ -82,11 +82,13 @@ export interface SkillSet {
 
 export interface GemInfo {
   nameSpec: string;
+  name?: string;
   level: number;
   quality: number;
   enabled: boolean;
   skillId?: string;
   supportGem?: boolean; // From PoB XML supportGem attribute
+  isSupport?: boolean; // Enriched support flag from gem matcher
   skillSetTitle?: string; // e.g. "Act 1", "Early maps" - title of the skillSet this gem belongs to
   buildSource?: 'maxroll' | 'pob'; // Track where gem came from to prevent PoE1 acquisition lookup for Maxroll
   gemVersion?: number; // For Maxroll: gem version (1, 2, 3) to resolve correct image variant
@@ -153,6 +155,7 @@ export interface StoredPobBuild {
   notesSections?: Array<{ title: string; content: string }>; // Structured notes sections for dropdown (Mobalytics imports)
   buildSource?: 'pob' | 'mobalytics' | 'maxroll'; // Source of the build import (for node progression UI)
   weaponBaseProgression?: WeaponBaseProgression; // Pre-processed weapon base data sorted by ilvl
+  gemDataVersion?: number; // Tracks gem enrichment format so repaired/new builds aren't reparsed on startup
 }
 
 /**

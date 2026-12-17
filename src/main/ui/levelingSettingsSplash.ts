@@ -6,6 +6,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { fitToWorkArea, rememberWindowBounds } from './windowBounds.js';
 import { registerOverlayWindow, bringToFront } from './windowZManager.js';
+import { KeyToUiohook, normalizeHotkeyString } from '../utils/uiohookHotkeyUtils.js';
 import type { SettingsService } from '../services/settingsService.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 
@@ -130,20 +131,20 @@ function buildLevelingSettingsSplashHtml(
   
   // Extract hotkeys with defaults
   const hotkeys = currentSettings.hotkeys || {};
-  const hotkeyPrev = hotkeys.prev || 'Not Set';
-  const hotkeyNext = hotkeys.next || 'Not Set';
-  const hotkeyTree = hotkeys.tree || 'Not Set';
-  const hotkeyGems = hotkeys.gems || 'Not Set';
-  const hotkeyGear = hotkeys.gear || 'Not Set';
-  const hotkeyNotes = hotkeys.notes || 'Not Set';
-  const hotkeyAllWindows = hotkeys.allWindows || 'Not Set';
-  const hotkeyPobBar = hotkeys.pobBar || 'Not Set';
-  const hotkeyLeveling = hotkeys.leveling || 'Not Set';
-  const hotkeyLogout = hotkeys.logout || 'Not Set';
-  const hotkeyAutoGemRegex = hotkeys.autoGemRegex || 'Not Set';
+  const hotkeyPrev = normalizeHotkeyString(hotkeys.prev);
+  const hotkeyNext = normalizeHotkeyString(hotkeys.next);
+  const hotkeyTree = normalizeHotkeyString(hotkeys.tree);
+  const hotkeyGems = normalizeHotkeyString(hotkeys.gems);
+  const hotkeyGear = normalizeHotkeyString(hotkeys.gear);
+  const hotkeyNotes = normalizeHotkeyString(hotkeys.notes);
+  const hotkeyAllWindows = normalizeHotkeyString(hotkeys.allWindows);
+  const hotkeyPobBar = normalizeHotkeyString(hotkeys.pobBar);
+  const hotkeyLeveling = normalizeHotkeyString(hotkeys.leveling);
+  const hotkeyLogout = normalizeHotkeyString(hotkeys.logout);
+  const hotkeyAutoGemRegex = normalizeHotkeyString(hotkeys.autoGemRegex);
   
   // Extract custom hotkeys with default examples if not present
-  const customHotkeys = currentSettings.customHotkeys || [
+  const rawCustomHotkeys = Array.isArray(currentSettings.customHotkeys) ? currentSettings.customHotkeys : [
     {
       id: 'default-hideout',
       name: 'Hideout',
@@ -173,6 +174,10 @@ function buildLevelingSettingsSplashHtml(
       pressEnter: false
     }
   ];
+  const customHotkeys = rawCustomHotkeys.map((entry: any) => ({
+    ...entry,
+    hotkey: normalizeHotkeyString(entry?.hotkey)
+  }));
   
   return `
 <!DOCTYPE html>
@@ -1363,6 +1368,8 @@ function buildLevelingSettingsSplashHtml(
       if (status.path) file.textContent = status.path;
       const zone = status.zone;
       const messages = {
+        off: 'Log tracking is off.',
+        levels: 'Only character levels are tracked for automatic set selection.',
         locating: 'Looking for the game log...',
         missing: 'Log not found. Start the game or select Client.txt.',
         reading: 'Reading the game log...',
@@ -1777,120 +1784,76 @@ function buildLevelingSettingsSplashHtml(
     }
     
     // Hotkey capture system
-    let capturingHotkeyFor = null;
-    let _hotkeyKeydownHandler = null;
-    
-    function captureHotkey(hotkeyName) {
-      // If we're already capturing another, cancel it first
-      if (_hotkeyKeydownHandler) {
-        document.removeEventListener('keydown', _hotkeyKeydownHandler, true);
-        _hotkeyKeydownHandler = null;
-      }
+    let _activeCaptureCleanup = null;
 
-      capturingHotkeyFor = hotkeyName;
+    // KeyboardEvent.code uses the same physical key names as our hook,
+    // except for the Key and Digit prefixes on letters and top-row numbers.
+    const supportedKeys = new Set(${JSON.stringify(Object.keys(KeyToUiohook))});
+    function formatCapturedHotkey(e) {
+      const key = e.code.replace(/^(Key|Digit)(?=[A-Z0-9]$)/, '');
+      if (!supportedKeys.has(key) || e.metaKey) return '';
+      const parts = [];
+      if (e.ctrlKey) parts.push('Ctrl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      return [...parts, key].join(' + ');
+    }
+
+    function cancelActiveHotkeyCapture() {
+      if (_activeCaptureCleanup) {
+        _activeCaptureCleanup();
+        _activeCaptureCleanup = null;
+      }
+    }
+
+    function captureHotkey(hotkeyName) {
+      cancelActiveHotkeyCapture();
+
       const inputEl = document.getElementById('hotkey-' + hotkeyName);
+      if (!inputEl) return;
+      const previousText = inputEl.textContent || 'Not Set';
       inputEl.textContent = 'Press combination...';
       inputEl.classList.add('recording');
-      
-      // Listen until we receive a non-modifier key (so Ctrl/Shift + Key works)
-      _hotkeyKeydownHandler = function handleHotkeyCapture(e) {
+
+      const handleHotkeyCapture = (e) => {
         e.preventDefault();
         e.stopPropagation();
 
-        if (!capturingHotkeyFor) return;
-
         // Allow Esc to cancel
         if (e.key === 'Escape') {
-          inputEl.textContent = 'Not Set';
-          inputEl.classList.remove('recording');
-          capturingHotkeyFor = null;
-          document.removeEventListener('keydown', _hotkeyKeydownHandler, true);
-          _hotkeyKeydownHandler = null;
+          cancelActiveHotkeyCapture();
           return;
         }
 
         // Ignore pure modifier presses; keep listening for the actual key
         if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {
-          return; // keep capturing
+          return;
         }
 
-        const hotkeyName = capturingHotkeyFor;
-        
-        // Build UIOhook-compatible hotkey string
-        const modifiers = [];
-        if (e.ctrlKey) modifiers.push('Ctrl');
-        if (e.altKey) modifiers.push('Alt');
-        if (e.shiftKey) modifiers.push('Shift');
-        
-        // Get the key name - IMPORTANT: Detect numpad keys!
-        let key = '';
-        
-        // Check if numpad key using keyCode and location
-        const isNumpad = e.location === 3; // KeyboardEvent.DOM_KEY_LOCATION_NUMPAD
-        
-        if (isNumpad) {
-          // Numpad keys - map to Numpad0-9 etc
-          const numpadMap = {
-            '0': 'Numpad0', '1': 'Numpad1', '2': 'Numpad2', '3': 'Numpad3', '4': 'Numpad4',
-            '5': 'Numpad5', '6': 'Numpad6', '7': 'Numpad7', '8': 'Numpad8', '9': 'Numpad9',
-            '.': 'NumpadDecimal', '/': 'NumpadDivide', '*': 'NumpadMultiply',
-            '-': 'NumpadSubtract', '+': 'NumpadAdd'
-          };
-          key = numpadMap[e.key] || e.key;
-        } else {
-          // Regular keys
-          const keyMap = {
-            ' ': 'Space',
-            'ArrowUp': 'ArrowUp',
-            'ArrowDown': 'ArrowDown',
-            'ArrowLeft': 'ArrowLeft',
-            'ArrowRight': 'ArrowRight',
-            'Delete': 'Delete',
-            'Insert': 'Insert',
-            'Home': 'Home',
-            'End': 'End',
-            'PageUp': 'PageUp',
-            'PageDown': 'PageDown',
-            'Enter': 'Enter',
-            'Tab': 'Tab',
-            'Backspace': 'Backspace'
-          };
-          
-          if (keyMap[e.key]) {
-            key = keyMap[e.key];
-          } else if (e.key.length === 1) {
-            key = e.key.toUpperCase();
-          } else if (e.key.startsWith('F') && !isNaN(e.key.substring(1))) {
-            // F1-F24 keys are already in correct format
-            key = e.key;
-          } else {
-            // Fallback to key as-is
-            key = e.key;
-          }
-        }
-        
-        // Build full hotkey string (UIOhook format)
-        const parts = [...modifiers, key];
-        const hotkeyString = parts.join(' + ');
-        
-        // Update display
+        const hotkeyString = formatCapturedHotkey(e);
+        if (!hotkeyString) return;
+
+        document.removeEventListener('keydown', handleHotkeyCapture, true);
+        _activeCaptureCleanup = null;
         inputEl.textContent = hotkeyString || 'Not Set';
         inputEl.classList.remove('recording');
-        
+
         // Save hotkey
         updateHotkey(hotkeyName, hotkeyString);
-        
-        // Cleanup listener
-        capturingHotkeyFor = null;
-        document.removeEventListener('keydown', _hotkeyKeydownHandler, true);
-        _hotkeyKeydownHandler = null;
+      };
+
+      _activeCaptureCleanup = () => {
+        document.removeEventListener('keydown', handleHotkeyCapture, true);
+        inputEl.textContent = previousText;
+        inputEl.classList.remove('recording');
       };
 
       // Use capture phase to avoid other handlers swallowing the event
-      document.addEventListener('keydown', _hotkeyKeydownHandler, true);
+      document.addEventListener('keydown', handleHotkeyCapture, true);
     }
     
     function clearHotkey(hotkeyName) {
+      cancelActiveHotkeyCapture();
       const inputEl = document.getElementById('hotkey-' + hotkeyName);
       inputEl.textContent = 'Not Set';
       updateHotkey(hotkeyName, null);
@@ -1908,46 +1871,50 @@ function buildLevelingSettingsSplashHtml(
     let customHotkeysData = ${JSON.stringify(customHotkeys)};
     
     function captureCustomHotkey(index) {
+      cancelActiveHotkeyCapture();
+
       const inputEl = document.getElementById('custom-hotkey-' + index);
+      if (!inputEl) return;
+      const previousText = inputEl.textContent || 'Not Set';
       inputEl.classList.add('recording');
       inputEl.textContent = 'Press a key...';
-      
+
       const handleKey = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        
-        const parts = [];
-        if (event.ctrlKey || event.metaKey) parts.push('Ctrl');
-        if (event.altKey) parts.push('Alt');
-        if (event.shiftKey) parts.push('Shift');
-        
-        let key = event.key;
-        if (key === ' ') key = 'Space';
-        if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') {
+
+        if (event.key === 'Escape') {
+          cancelActiveHotkeyCapture();
+          return;
+        }
+
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) {
           return; // Don't accept modifier-only
         }
-        
-        // Handle numpad keys
-        if (event.code && event.code.startsWith('Numpad')) {
-          key = event.code; // e.g., "Numpad5"
-        }
-        
-        parts.push(key);
-        const accelerator = parts.join('+');
-        
-        inputEl.textContent = accelerator;
+
+        const accelerator = formatCapturedHotkey(event);
+        if (!accelerator) return;
+
+        document.removeEventListener('keydown', handleKey, true);
+        _activeCaptureCleanup = null;
+        inputEl.textContent = accelerator || 'Not Set';
         inputEl.classList.remove('recording');
-        
-        customHotkeysData[index].hotkey = accelerator;
+
+        customHotkeysData[index].hotkey = accelerator || 'Not Set';
         updateCustomHotkeys();
-        
-        document.removeEventListener('keydown', handleKey);
       };
-      
-      document.addEventListener('keydown', handleKey);
+
+      _activeCaptureCleanup = () => {
+        document.removeEventListener('keydown', handleKey, true);
+        inputEl.textContent = previousText;
+        inputEl.classList.remove('recording');
+      };
+
+      document.addEventListener('keydown', handleKey, true);
     }
     
     function clearCustomHotkey(index) {
+      cancelActiveHotkeyCapture();
       const inputEl = document.getElementById('custom-hotkey-' + index);
       inputEl.textContent = 'Not Set';
       customHotkeysData[index].hotkey = 'Not Set';

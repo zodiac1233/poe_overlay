@@ -11,7 +11,8 @@ import * as path from 'path';
 // Group only snapshots we created, even when one league name is a prefix
 // of another or a manual cleanup left its own backup in the config folder.
 const cleanupSnapshot = /-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d+)?\.json$/;
-const snapshot = /^merchant-history-(poe[12])-(.+)-(?:\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{3}Z)?)\.json$/;
+const snapshot = /^merchant-history-(poe[12])-(.+)-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{3}Z)?)\.json$/;
+const historyPattern = /^merchant-history-(poe[12])-(.+)\.json$/;
 
 export interface BackupResult {
     success: boolean;
@@ -21,46 +22,82 @@ export interface BackupResult {
     cleanedOldBackups: number;
 }
 
-/**
- * Backup all merchant history files in the config directory
- * @param configDir - Path to the config directory (e.g., %APPDATA%/XileHUD)
- * @param maxBackupsPerFile - Maximum number of backups to keep per file (default: 10)
- */
+// Snapshot names contain a sortable UTC timestamp. Group by the entire live
+// filename so similarly named leagues never share a retention window.
+async function scanBackups(dir: string): Promise<Map<string, string[]>> {
+    const groups = new Map<string, string[]>();
+    for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+        const match = entry.isFile() && snapshot.exec(entry.name);
+        if (!match) continue;
+        const key = `merchant-history-${match[1]}-${match[2]}.json`;
+        const files = groups.get(key) ?? [];
+        files.push(entry.name);
+        groups.set(key, files);
+    }
+    for (const files of groups.values()) files.sort().reverse();
+    return groups;
+}
+
+// Timestamps and sizes alone cannot identify a sale edited in place. Compare
+// bytes against the last snapshot without allocating another full history.
+async function unchanged(content: Buffer, latest: string): Promise<boolean> {
+    try {
+        if ((await fs.promises.stat(latest)).size !== content.length) return false;
+        let offset = 0;
+        for await (const chunk of fs.createReadStream(latest)) {
+            if (!content.subarray(offset, offset + chunk.length).equals(chunk)) return false;
+            offset += chunk.length;
+        }
+        return offset === content.length;
+    } catch {
+        return false;
+    }
+}
+
+async function writeUniqueBackup(dir: string, file: string, content: Buffer): Promise<void> {
+    for (let ms = Date.now(); ; ms++) {
+        const stamp = new Date(ms).toISOString().replace(/[:.]/g, '-').replace('T', '_');
+        const dest = path.join(dir, file.slice(0, -5) + '-' + stamp + '.json');
+        let handle;
+        try {
+            handle = await fs.promises.open(dest, 'wx');
+        } catch (err: any) {
+            if (err.code === 'EEXIST') continue;
+            throw err;
+        }
+        try {
+            await handle.writeFile(content);
+            await handle.close();
+            return;
+        } catch (err) {
+            await handle.close().catch(() => {});
+            await fs.promises.unlink(dest).catch(() => {});
+            throw err;
+        }
+    }
+}
+
 export async function backupMerchantHistories(
     configDir: string,
     maxBackupsPerFile: number = 10
 ): Promise<BackupResult> {
     const result: BackupResult = {
-        success: true,
-        backedUpFiles: [],
-        errors: [],
-        totalBackups: 0,
-        cleanedOldBackups: 0
+        success: true, backedUpFiles: [], errors: [], totalBackups: 0, cleanedOldBackups: 0
     };
-
+    const keep = Number.isFinite(maxBackupsPerFile) ? Math.max(1, Math.floor(maxBackupsPerFile)) : 10;
     try {
-        // Create backup directory if it doesn't exist
         const backupDir = path.join(configDir, 'merchant-history-backups');
-        if (!fs.existsSync(backupDir)) {
-            fs.mkdirSync(backupDir, { recursive: true });
-        }
-
-        // Find all merchant history files (pattern: merchant-history-{gameVersion}-{league}.json)
-        const files = fs.readdirSync(configDir);
-        const historyPattern = /^merchant-history-(poe[12])-(.+)\.json$/;
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
-
-        for (const file of files) {
-            const match = file.match(historyPattern);
-            if (!match || cleanupSnapshot.test(file)) continue;
-
-            const filePath = path.join(configDir, file);
-            
-            // Validate and write the same bytes. Never let a broken live
-            // history push a known-good snapshot out of the rotation.
+        await fs.promises.mkdir(backupDir, { recursive: true });
+        const histories = (await fs.promises.readdir(configDir))
+            .filter(file => historyPattern.test(file) && !cleanupSnapshot.test(file));
+        if (!histories.length) return result;
+        const groups = await scanBackups(backupDir);
+        for (const file of histories) {
+            const prior = groups.get(file) ?? [];
             let content: Buffer;
             try {
-                content = await fs.promises.readFile(filePath);
+                content = await fs.promises.readFile(path.join(configDir, file));
+                if (prior.length && content.length >= '{"entries":[]}'.length && await unchanged(content, path.join(backupDir, prior[0]))) continue;
                 if (!Array.isArray(JSON.parse(content.toString('utf8'))?.entries)) throw Error('Invalid entries');
             } catch {
                 result.success = false;
@@ -68,90 +105,31 @@ export async function backupMerchantHistories(
                 continue;
             }
 
-            // Create backup with timestamp
-            const gameVersion = match[1]; // 'poe1' or 'poe2'
-            const league = match[2]; // e.g., 'Keepers_of_the_Flame'
-            const backupFileName = `merchant-history-${gameVersion}-${league}-${timestamp}.json`;
-            const backupPath = path.join(backupDir, backupFileName);
-
             try {
-                await fs.promises.writeFile(backupPath, content, { flag: 'wx' });
+                await writeUniqueBackup(backupDir, file, content);
                 result.backedUpFiles.push(file);
                 result.totalBackups++;
-                console.log(`[Backup] Created backup: ${backupFileName}`);
             } catch (err) {
-                result.errors.push(`Failed to backup ${file}: ${err}`);
                 result.success = false;
+                result.errors.push(`Failed to backup ${file}: ${err}`);
                 continue;
             }
 
-            // Clean up old backups for this specific game version/league
-            try {
-                const cleaned = await cleanOldBackups(backupDir, gameVersion, league, maxBackupsPerFile);
-                result.cleanedOldBackups += cleaned;
-            } catch (err) {
-                console.warn(`[Backup] Failed to clean old backups for ${gameVersion}-${league}:`, err);
+            // Only prune older snapshots after writing the validated bytes.
+            for (const old of prior.slice(keep - 1)) {
+                try {
+                    await fs.promises.unlink(path.join(backupDir, old));
+                    result.cleanedOldBackups++;
+                } catch (err) {
+                    console.warn(`[Backup] Failed to delete old backup ${old}`, err);
+                }
             }
         }
-
-        if (result.backedUpFiles.length === 0) {
-            console.log('[Backup] No merchant history files found to backup');
-        } else {
-            console.log(`[Backup] Successfully backed up ${result.backedUpFiles.length} file(s), cleaned ${result.cleanedOldBackups} old backup(s)`);
-        }
-
     } catch (err) {
-        console.error('[Backup] Fatal error during backup:', err);
         result.success = false;
         result.errors.push(`Fatal error: ${err}`);
     }
-
     return result;
-}
-
-/**
- * Clean up old backups, keeping only the most recent N backups per game version/league
- */
-async function cleanOldBackups(
-    backupDir: string,
-    gameVersion: string,
-    league: string,
-    maxBackups: number
-): Promise<number> {
-    try {
-        const files = fs.readdirSync(backupDir);
-        
-        const backups = files
-            .filter(file => {
-                const match = snapshot.exec(file);
-                return match?.[1] === gameVersion && match[2] === league;
-            })
-            .map(file => ({
-                name: file,
-                path: path.join(backupDir, file),
-                mtime: fs.statSync(path.join(backupDir, file)).mtime.getTime()
-            }))
-            .sort((a, b) => b.mtime - a.mtime); // Sort newest first
-
-        // Keep only the most recent N backups
-        const toDelete = backups.slice(maxBackups);
-        
-        let deletedCount = 0;
-        for (const backup of toDelete) {
-            try {
-                fs.unlinkSync(backup.path);
-                console.log(`[Backup] Cleaned old backup: ${backup.name}`);
-                deletedCount++;
-            } catch (err) {
-                console.warn(`[Backup] Failed to delete old backup ${backup.name}:`, err);
-            }
-        }
-
-        return deletedCount;
-    } catch (err) {
-        console.warn('[Backup] Error during cleanup:', err);
-        return 0;
-    }
 }
 
 /**

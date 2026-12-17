@@ -54,6 +54,48 @@ async function fetchPobbinCode(url: string): Promise<string | null> {
   });
 }
 
+const MAX_POB_CODE_LENGTH = 10 * 1024 * 1024;
+
+/**
+ * Returns true if the stored code looks like an inline local PoB code
+ * rather than a URL (e.g. pobb.in) or non-PoB pseudo-code (e.g. mobalytics:, maxroll:).
+ */
+export function isLocalPobCode(code: string | null | undefined): boolean {
+  if (!code || typeof code !== 'string') {
+    return false;
+  }
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.length > MAX_POB_CODE_LENGTH) {
+    return false;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return false;
+  }
+  return /^[A-Za-z0-9+/=_\-\s]+$/.test(trimmed);
+}
+
+/**
+ * Synchronously decode an inline local PoB code (Base64(Zlib(XML))).
+ * Strictly local: rejects URLs and never makes any network request.
+ */
+export function decodeLocalPobCode(code: string | null | undefined): string | null {
+  if (!isLocalPobCode(code)) {
+    return null;
+  }
+
+  try {
+    const base64Code = code!.trim().replace(/-/g, '+').replace(/_/g, '/');
+    const compressed = Buffer.from(base64Code, 'base64');
+    if (compressed.length === 0) {
+      return null;
+    }
+    const decompressed = zlib.inflateSync(compressed);
+    return decompressed.toString('utf-8');
+  } catch {
+    return null;
+  }
+}
+
 export async function decodePobCode(code: string): Promise<string | null> {
   try {
     let base64Code = code.trim();

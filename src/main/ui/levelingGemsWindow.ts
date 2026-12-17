@@ -3,6 +3,7 @@ import { fitToWorkArea, rememberWindowBounds } from './windowBounds.js';
 import { registerOverlayWindow, bringToFront, updateOverlayWindowPinned } from './windowZManager.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { SettingsService } from '../services/settingsService.js';
+import { FeatureService } from '../services/featureService.js';
 import { getActiveBuild } from '../../shared/pob/buildManager.js';
 import { levelingGemData } from '../../shared/pob/levelingGemData.js';
 import { levelingSetSelection } from './levelingSetSelection.js';
@@ -63,9 +64,14 @@ export function openLevelingGemsWindow(options: LevelingGemsWindowOptions): Brow
   const savedGemsIndex = (savedSettings as any).selectedGemsIndex ?? -1;
   const autoDetectEnabled = (savedSettings as any).uiSettings?.autoDetectLevelingSets ?? true;
   
+  const featureConfig = new FeatureService(settingsService).getConfig();
+  const canShowMainOverlayDetails = overlayVersion === 'poe1'
+    ? Boolean(featureConfig.poe1Character?.enabled && featureConfig.poe1Character.subcategories?.gems)
+    : Boolean(featureConfig.character?.enabled && featureConfig.character.subcategories?.gems);
+
   // Determine initial act: use saved index if available and valid, otherwise use current game act
 
-  const html = buildLevelingGemsWindowHtml(pobBuild, currentActIndex + 1, characterLevel, overlayVersion, ultraMinimal, autoDetectEnabled, savedGemsIndex, pinned);
+  const html = buildLevelingGemsWindowHtml(pobBuild, currentActIndex + 1, characterLevel, overlayVersion, ultraMinimal, autoDetectEnabled, savedGemsIndex, pinned, canShowMainOverlayDetails);
   gemsWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
   rememberWindowBounds(gemsWindow, bounds => {
@@ -153,7 +159,7 @@ export function isGemsWindowOpen(): boolean {
   return gemsWindow !== null && !gemsWindow.isDestroyed();
 }
 
-function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characterLevel: number, overlayVersion: OverlayVersion, ultraMinimal: boolean = false, autoDetectEnabled: boolean = true, savedGemsIndex: number = -1, pinned: boolean = true): string {
+function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characterLevel: number, overlayVersion: OverlayVersion, ultraMinimal: boolean = false, autoDetectEnabled: boolean = true, savedGemsIndex: number = -1, pinned: boolean = true, canShowMainOverlayDetails: boolean = true): string {
   const pobBuildJSON = JSON.stringify(levelingGemData(pobBuild, overlayVersion)).replace(/</g, '\\u003c');
   return `
 <!DOCTYPE html>
@@ -936,6 +942,7 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
     let selectedIndex = autoDetectEnabled ? -1 : ${savedGemsIndex};
     let displayedIndex = -1;
     const overlayVersion = '${overlayVersion}';
+    const canShowMainOverlayDetails = ${canShowMainOverlayDetails};
     const imageUrls = new Map();
     const content = document.getElementById('content');
 
@@ -1112,12 +1119,14 @@ function buildLevelingGemsWindowHtml(pobBuild: any, currentAct: number, characte
         html += '<div class="gem-description">' + escapeHtml(entry.description) + '</div>';
       }
       
-      // Add Details button to open main overlay - use lookupName for accurate matching
+      // Add Details button to open main overlay when available - use lookupName for accurate matching
       const gemNameForDetails = lookupName || displayName;
-      html += '<button class="details-button" data-gem-details="' + escapeHtml(gemNameForDetails) + '">';
-      html += '<span>📖</span>';
-      html += '<span>View Details in Main Overlay</span>';
-      html += '</button>';
+      if (canShowMainOverlayDetails) {
+        html += '<button class="details-button" data-gem-details="' + escapeHtml(gemNameForDetails) + '">';
+        html += '<span>📖</span>';
+        html += '<span>View Details in Main Overlay</span>';
+        html += '</button>';
+      }
       
       if (entry.questRewards && Array.isArray(entry.questRewards.rows) && entry.questRewards.rows.length) {
         html += buildQuestVendorSection('Quest rewards', entry.questRewards, characterClass);

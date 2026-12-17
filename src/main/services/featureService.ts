@@ -5,6 +5,7 @@
 
 import { FeatureConfig, DEFAULT_FEATURES, CraftingSubcategories, CharacterSubcategories, Poe1CharacterSubcategories, ItemsSubcategories, Poe1ItemsSubcategories, Poe1CraftingSubcategories, ToolsSubcategories } from '../features/featureTypes.js';
 import { SettingsService } from './settingsService.js';
+import { isOverlayVersion, type OverlayVersion } from '../../types/overlayVersion.js';
 
 const MODIFIER_CATEGORY_PATTERNS = [
   'Amulets', 'Rings', 'Belts', 'Talismans',
@@ -102,7 +103,22 @@ const POE1_CHARACTER_CATEGORY_MAP: Record<string, keyof Poe1CharacterSubcategori
 export class FeatureService {
   private patternCache = new Map<string, RegExp>();
 
-  constructor(private settings: SettingsService) {}
+  constructor(
+    private settings: SettingsService,
+    private activeGame?: OverlayVersion | (() => OverlayVersion)
+  ) {}
+
+  private resolveGameVersion(gameVersion?: OverlayVersion): OverlayVersion {
+    if (isOverlayVersion(gameVersion)) {
+      return gameVersion;
+    }
+    const configured = typeof this.activeGame === 'function' ? this.activeGame() : this.activeGame;
+    if (isOverlayVersion(configured)) {
+      return configured;
+    }
+    const stored = this.settings.get('overlayVersion');
+    return isOverlayVersion(stored) ? stored : 'poe2';
+  }
 
   /**
    * Get the current feature configuration.
@@ -208,20 +224,51 @@ export class FeatureService {
   }
 
   /**
-   * Get list of JSON categories that should be loaded based on enabled features.
+   * Get list of JSON categories that should be loaded based on enabled features
+   * for the active game version.
    * Returns category names/patterns for ModifierDatabase filtering.
    */
-  getEnabledJsonCategories(): string[] {
+  getEnabledJsonCategories(gameVersion?: OverlayVersion): string[] {
     const config = this.getConfig();
+    const version = this.resolveGameVersion(gameVersion);
     const categories: string[] = [];
 
-    // Modifiers (all gear/weapons/etc.)
-    if (config.modifiers || config.poe1Modifiers) {
-      categories.push(...MODIFIER_CATEGORY_PATTERNS);
+    if (version === 'poe1') {
+      // Modifiers (all PoE1 gear/weapons/etc.)
+      if (config.poe1Modifiers) {
+        categories.push(...POE1_MODIFIER_CATEGORY_PATTERNS);
+      }
+
+      // Crafting subcategories
+      if (config.poe1Crafting?.enabled) {
+        const c = config.poe1Crafting.subcategories;
+        for (const [categoryName, key] of Object.entries(POE1_CRAFTING_CATEGORY_MAP)) {
+          if (c[key]) categories.push(categoryName);
+        }
+      }
+
+      // Character subcategories
+      if (config.poe1Character?.enabled) {
+        const c = config.poe1Character.subcategories;
+        for (const [categoryName, key] of Object.entries(POE1_CHARACTER_CATEGORY_MAP)) {
+          if (c[key]) categories.push(categoryName);
+        }
+      }
+
+      // Items subcategories
+      if (config.poe1Items?.enabled) {
+        const i = config.poe1Items.subcategories;
+        for (const [categoryName, key] of Object.entries(POE1_ITEM_CATEGORY_MAP)) {
+          if (i[key]) categories.push(categoryName);
+        }
+      }
+
+      return categories;
     }
 
-    if (config.poe1Modifiers) {
-      categories.push(...POE1_MODIFIER_CATEGORY_PATTERNS);
+    // Modifiers (all PoE2 gear/weapons/etc.)
+    if (config.modifiers) {
+      categories.push(...MODIFIER_CATEGORY_PATTERNS);
     }
 
     // Crafting subcategories
@@ -241,32 +288,11 @@ export class FeatureService {
       // Note: questPassives doesn't need a JSON (local state only)
     }
 
-    if (config.poe1Character?.enabled) {
-      const c = config.poe1Character.subcategories;
-      for (const [categoryName, key] of Object.entries(POE1_CHARACTER_CATEGORY_MAP)) {
-        if (c[key]) categories.push(categoryName);
-      }
-    }
-
     // Items subcategories
     if (config.items?.enabled) {
       const i = config.items.subcategories;
       for (const [categoryName, key] of Object.entries(ITEM_CATEGORY_MAP)) {
         if (i[key]) categories.push(categoryName);
-      }
-    }
-
-    if (config.poe1Items?.enabled) {
-      const i = config.poe1Items.subcategories;
-      for (const [categoryName, key] of Object.entries(POE1_ITEM_CATEGORY_MAP)) {
-        if (i[key]) categories.push(categoryName);
-      }
-    }
-
-    if (config.poe1Crafting?.enabled) {
-      const c = config.poe1Crafting.subcategories;
-      for (const [categoryName, key] of Object.entries(POE1_CRAFTING_CATEGORY_MAP)) {
-        if (c[key]) categories.push(categoryName);
       }
     }
 
@@ -276,67 +302,15 @@ export class FeatureService {
   }
 
   /**
-   * Check if a parsed item category should be available based on feature selection.
+   * Check if a parsed item category should be available based on feature selection
+   * for the active game version.
    */
-  isCategoryEnabled(category: string): boolean {
+  isCategoryEnabled(category: string, gameVersion?: OverlayVersion): boolean {
     if (!category) return false;
     const value = category.trim();
     if (!value) return false;
-    const config = this.getConfig();
-
-    if (this.matchesAnyPattern(MODIFIER_CATEGORY_PATTERNS, value)) {
-      return !!(config.modifiers || config.poe1Modifiers);
-    }
-
-    if (this.matchesAnyPattern(POE1_MODIFIER_CATEGORY_PATTERNS, value)) {
-      return !!config.poe1Modifiers;
-    }
-
-    if (this.matchesMappedCategory(CRAFTING_CATEGORY_MAP, value, () => !!config.crafting?.enabled, config.crafting?.subcategories)) {
-      return true;
-    }
-
-    if (this.matchesMappedCategory(CHARACTER_CATEGORY_MAP, value, () => !!config.character?.enabled, config.character?.subcategories)) {
-      return true;
-    }
-
-    if (this.matchesMappedCategory(ITEM_CATEGORY_MAP, value, () => !!config.items?.enabled, config.items?.subcategories)) {
-      return true;
-    }
-
-    if (this.matchesMappedCategory(POE1_CRAFTING_CATEGORY_MAP, value, () => !!config.poe1Crafting?.enabled, config.poe1Crafting?.subcategories)) {
-      return true;
-    }
-
-    if (this.matchesMappedCategory(POE1_CHARACTER_CATEGORY_MAP, value, () => !!config.poe1Character?.enabled, config.poe1Character?.subcategories)) {
-      return true;
-    }
-
-    if (this.matchesMappedCategory(POE1_ITEM_CATEGORY_MAP, value, () => !!config.poe1Items?.enabled, config.poe1Items?.subcategories)) {
-      return true;
-    }
-
-    if (/^merchant$/i.test(value)) {
-      return !!config.merchant;
-    }
-
-    // Fallback: check generated JSON categories (handles wildcard-only patterns)
-    const enabledCategories = this.getEnabledJsonCategories();
-    return enabledCategories.some(pattern => this.matchesPattern(pattern, value));
-  }
-
-  private matchesMappedCategory<T extends Record<string, any>>(map: Record<string, keyof T>, value: string, parentEnabled: () => boolean, subcategories?: T): boolean {
-    if (!parentEnabled() || !subcategories) return false;
-    for (const [categoryName, key] of Object.entries(map)) {
-      if (this.matchesPattern(categoryName, value)) {
-        return !!subcategories[key];
-      }
-    }
-    return false;
-  }
-
-  private matchesAnyPattern(patterns: string[], value: string): boolean {
-    return patterns.some(pattern => this.matchesPattern(pattern, value));
+    if (/^merchant$/i.test(value)) return !!this.getConfig().merchant;
+    return this.getEnabledJsonCategories(gameVersion).some(pattern => this.matchesPattern(pattern, value));
   }
 
   private matchesPattern(pattern: string, value: string): boolean {

@@ -114,33 +114,68 @@ function buildIncludeExclude(): { include: string; exclude: string } {
   };
 }
 
-function numRangePattern(min: number): string {
-  if (min <= 0) return "\\d+";
-  
-  // Handle 3-digit numbers (100-999)
-  if (min >= 100) {
-    const hundreds = Math.floor(min / 100);
-    const remainder = min % 100;
-    const tens = Math.floor(remainder / 10);
-    const ones = remainder % 10;
+function digitRange(from: number): string {
+  if (from <= 0) return '\\d';
+  if (from === 9) return '9';
+  if (from === 8) return '[89]';
+  return `[${from}-9]`;
+}
 
-    // Pattern for numbers in the same hundred (e.g., 125 -> 12[5-9] | 1[3-9]\d)
-    const sameHundred = `${hundreds}(${tens}[${ones}-9]|[${tens + 1}-9]\\d)`;
-    // Pattern for all numbers in higher hundreds (e.g., 125 -> [2-9]\d{2,})
-    const higherHundreds = `[${hundreds + 1}-9]\\d{2,}`;
-    
-    return `${sameHundred}|${higherHundreds}`;
+function repeatDigits(count: number): string {
+  if (count <= 0) return '';
+  if (count === 1) return '\\d';
+  if (count === 2) return '\\d\\d';
+  return `\\d{${count}}`;
+}
+
+function atLeastDigits(count: number): string {
+  if (count <= 0) return '\\d*';
+  if (count === 1) return '\\d+';
+  return `\\d{${count},}`;
+}
+
+function parseMinInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function numRangePattern(min: number): string {
+  if (!Number.isFinite(min) || min <= 0) return '\\d+';
+  const target = Math.ceil(min);
+  if (target === 1) return '[1-9]\\d*';
+  if (target < 10) return `${digitRange(target)}|[1-9]\\d+`;
+
+  const digits = String(target);
+  const len = digits.length;
+
+  let lastNonZero = len - 1;
+  while (lastNonZero > 0 && digits[lastNonZero] === '0') {
+    lastNonZero--;
   }
 
-  // Original logic for 0-99
-  if (min < 10) return `[${min}-9]\\d?|[1-9]\\d{2,}`; 
-  const tens = Math.floor(min / 10);
-  const ones = min % 10;
-  
-  if (ones === 0) return `[${tens}-9]\\d|[1-9]\\d{2,}`;
-  
-  // e.g. 27 -> 2[7-9]|[3-9]\d|1\d{2,}
-  return `${tens}[${ones}-9]|[${tens + 1}-9]\\d|[1-9]\\d{2,}`;
+  // Exact power of 10 (10, 100, 1000, ...): any number with len or more digits
+  if (lastNonZero === 0 && digits[0] === '1') {
+    return `[1-9]${atLeastDigits(len - 1)}`;
+  }
+
+  // Keep the shared prefix, then allow the last significant digit or
+  // advance an earlier one. There is no higher digit after 9.
+  const parts: string[] = [];
+  for (let i = lastNonZero; i >= 0; i--) {
+    const first = Number(digits[i]) + (i === lastNonZero ? 0 : 1);
+    if (first > 9) continue;
+    const remaining = len - i - 1;
+    if (i === 0 && first === 2) {
+      // Use the short form for 1xx thresholds to fit the stash search box.
+      parts.push(`[2-9]${atLeastDigits(remaining)}`, `1${atLeastDigits(len)}`);
+      return parts.join('|');
+    }
+    parts.push(digits.slice(0, i) + digitRange(first) + repeatDigits(remaining));
+  }
+  parts.push(`[1-9]${atLeastDigits(len)}`);
+  return parts.join('|');
 }
 
 function buildMinTokens(): { includeTokens: string[]; excludeTokens: string[] } {
@@ -148,7 +183,7 @@ function buildMinTokens(): { includeTokens: string[]; excludeTokens: string[] } 
   const excludeTokens: string[] = [];
 
   function push(shortLabel: string, min: number | null){
-    if (min === null) return;
+    if (min === null || !Number.isFinite(min)) return;
     const pat = numRangePattern(min);
     // parentheses only if pattern contains |
     const grouped = pat.includes('|') ? `(${pat})` : pat;
@@ -163,15 +198,15 @@ function buildMinTokens(): { includeTokens: string[]; excludeTokens: string[] } 
   push('waystone.*', state.waystoneChance);       // "waystone" should be unique enough
   
   // Delirium (must be more specific to avoid false matches with random percentages)
-  if (state.deliriousPct !== null) {
+  if (state.deliriousPct !== null && Number.isFinite(state.deliriousPct)) {
     const pat = numRangePattern(state.deliriousPct);
     const grouped = pat.includes('|') ? `(${pat})` : pat;
-    includeTokens.push(`players.*area.*${grouped}%.*delirious`);
+    includeTokens.push(`players.*area.* ${grouped}%.*delirious`);
   }
   
   // Corruption
-  if (state.corrupted === true) includeTokens.push('curr');
-  else if (state.corrupted === false) excludeTokens.push('curr');
+  if (state.corrupted === true) includeTokens.push('orru');
+  else if (state.corrupted === false) excludeTokens.push('orru');
 
   return { includeTokens, excludeTokens };
 }
@@ -274,12 +309,15 @@ function render(): void {
         </div>
       </div>`;
 
-  (panel.querySelector('#waystonePct') as HTMLSelectElement)?.addEventListener('change', e => { const v=(e.target as HTMLSelectElement).value; state.waystoneChance = v?parseInt(v):null; updateOutput(); });
-  (panel.querySelector('#delirPct') as HTMLInputElement)?.addEventListener('input', e => { const v=(e.target as HTMLInputElement).value; state.deliriousPct = v?parseInt(v):null; updateOutput(); });
-  (panel.querySelector('#baseRarity') as HTMLInputElement)?.addEventListener('input', e => { const v=(e.target as HTMLInputElement).value; state.baseRarityPct = v?parseInt(v):null; updateOutput(); });
-  (panel.querySelector('#basePack') as HTMLInputElement)?.addEventListener('input', e => { const v=(e.target as HTMLInputElement).value; state.basePackSizePct = v?parseInt(v):null; updateOutput(); });
-  (panel.querySelector('#baseMagic') as HTMLInputElement)?.addEventListener('input', e => { const v=(e.target as HTMLInputElement).value; state.baseMagicPct = v?parseInt(v):null; updateOutput(); });
-  (panel.querySelector('#baseRare') as HTMLInputElement)?.addEventListener('input', e => { const v=(e.target as HTMLInputElement).value; state.baseRarePct = v?parseInt(v):null; updateOutput(); });
+  const waystoneInput = panel.querySelector('#waystonePct') as HTMLInputElement | null;
+  const onWaystoneChange = (e: Event) => { state.waystoneChance = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); };
+  waystoneInput?.addEventListener('input', onWaystoneChange);
+  waystoneInput?.addEventListener('change', onWaystoneChange);
+  (panel.querySelector('#delirPct') as HTMLInputElement)?.addEventListener('input', e => { state.deliriousPct = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); });
+  (panel.querySelector('#baseRarity') as HTMLInputElement)?.addEventListener('input', e => { state.baseRarityPct = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); });
+  (panel.querySelector('#basePack') as HTMLInputElement)?.addEventListener('input', e => { state.basePackSizePct = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); });
+  (panel.querySelector('#baseMagic') as HTMLInputElement)?.addEventListener('input', e => { state.baseMagicPct = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); });
+  (panel.querySelector('#baseRare') as HTMLInputElement)?.addEventListener('input', e => { state.baseRarePct = parseMinInput((e.target as HTMLInputElement).value); updateOutput(); });
   // packs filter removed
   (panel.querySelector('#corrFilter') as HTMLSelectElement)?.addEventListener('change', e => { const v=(e.target as HTMLSelectElement).value; state.corrupted = v==='corrupted'?true: v==='uncorrupted'?false:null; updateOutput(); });
   (panel.querySelector('#regexReset') as HTMLButtonElement)?.addEventListener('click', () => { fullReset(); render(); });

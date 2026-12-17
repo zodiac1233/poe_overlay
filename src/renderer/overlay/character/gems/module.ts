@@ -376,7 +376,7 @@ function setupDebugHotkey(btn: HTMLButtonElement): void {
 	});
 }
 
-function renderPanel(panel: HTMLElement): void {
+function renderPanel(panel: HTMLElement, query: string): void {
 	panel.innerHTML = "";
 	const wrapper = document.createElement("div");
 	wrapper.className = "page-inner gems-view";
@@ -393,6 +393,7 @@ function renderPanel(panel: HTMLElement): void {
 	searchInput.id = "gemSearch";
 	searchInput.type = "text";
 	searchInput.placeholder = "Search gems...";
+	searchInput.value = query;
 	searchInput.style.flex = "1";
 	searchInput.style.padding = "4px 8px";
 	searchInput.style.background = "var(--bg-tertiary)";
@@ -494,7 +495,7 @@ async function fetchGems(): Promise<GemGroups> {
 	return (payload.gems || {}) as GemGroups;
 }
 
-async function loadPanel(panel: HTMLElement, message: string): Promise<void> {
+async function loadPanel(panel: HTMLElement, message: string, query = ""): Promise<void> {
 	const loader = document.createElement("div");
 	loader.className = "no-mods";
 	loader.textContent = message;
@@ -505,16 +506,16 @@ async function loadPanel(panel: HTMLElement, message: string): Promise<void> {
 		state.groups = groups;
 		state.selectedTags.clear();
 		computeTagMetadata(groups);
-		renderPanel(panel);
+		renderPanel(panel, query);
 	} catch (err) {
 		loader.style.color = "var(--accent-red)";
 		loader.textContent = `Failed to load Gems. ${catalogHelp(err)}`;
 	}
 }
 
-export async function show(): Promise<void> {
+export async function show(query = ""): Promise<void> {
 	(window as any).__lastPanel = "gems";
-	await loadPanel(ensurePanel(), "Loading...");
+	await loadPanel(ensurePanel(), "Loading...", query);
 }
 
 export async function reload(): Promise<void> {

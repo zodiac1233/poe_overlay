@@ -24,8 +24,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onModifiersLoaded: (callback: (categories: string[]) => void) => {
         ipcRenderer.on('modifiers-loaded', (_event, cats) => callback(cats));
     },
-    onInvokeAction: (callback: (action: string) => void) => {
-        ipcRenderer.on('invoke-action', (_event, action) => callback(action));
+    onInvokeAction: (callback: (action: string, gemName?: string) => void) => {
+        ipcRenderer.on('invoke-action', (_event, action, gemName) => callback(action, gemName));
     },
     onClearFilters: (callback: () => void) => {
         ipcRenderer.on('clear-filters', () => callback());

@@ -1090,7 +1090,7 @@
     if (key === 'poe1 essences') { markCraftingAction('poe1-essences'); return; }
     if (key === 'poe1 fossils') { markCraftingAction('poe1-fossils'); return; }
     if (key === 'poe1 embers' || key === 'poe1 allflames' || key === 'allflames') { markCraftingAction('poe1-embers'); return; }
-    if (key === 'gems') { markCharacterAction('gems'); return; }
+    if (key === 'gems') { markCharacterAction(overlayVersionMode === 'poe1' ? 'poe1-gems-list' : 'gems'); return; }
     if (key === 'quest passives') { markCharacterAction('quest-passives'); return; }
     if (key === 'keystones') { markCharacterAction('keystones'); return; }
     if (key === 'ascendancy passives') { markCharacterAction('asc-passives'); return; }
@@ -1156,7 +1156,8 @@
 
             if (action.startsWith('character:')) {
                 if (!featureAvailability.character) return false;
-                const key = action.slice('character:'.length);
+                const rawKey = action.slice('character:'.length);
+                const key = (overlayVersionMode === 'poe1' && rawKey === 'gems') ? 'poe1-gems-list' : rawKey;
                 const menuItem = document.querySelector(`#characterMenu .character-menu-item[data-action="${key}"]`);
                 if (menuItem && window.getComputedStyle(menuItem).display === 'none') return false;
                 if (key === 'gems') {
@@ -1361,14 +1362,14 @@
     }
 
     async function openFirstAvailableAction() {
-                                        recordHeaderAction('Gems'); // Record action for Gems
+        if (featureAvailability.modifiers) {
             await populateCategoryDropdown();
             if (!firstSelectableCategory) {
                 const select = document.getElementById('categorySelect');
                 if (select) {
                     const option = Array.from(select.options || []).find(opt => !opt.disabled && opt.value);
                     firstSelectableCategory = option ? option.value : null;
-                                    recordHeaderAction('Merchant History'); // Record action for Merchant History
+                }
             }
             if (firstSelectableCategory) {
                 return await runStoredAction(`modifiers:${firstSelectableCategory}`);
@@ -1380,10 +1381,18 @@
             for (const key of craftingActions) {
                 if (await runStoredAction(`crafting:${key}`)) return true;
             }
-            const characterActions = ['gems', 'keystones', 'asc-passives', 'atlas-nodes', 'quest-passives', 'annoints', 'glossar', 'poe1-divination-cards', 'poe1-asc-notables', 'poe1-anointments', 'poe1-tattoos', 'poe1-gems-list'];
+        }
+
+        if (featureAvailability.character) {
+            const characterActions = overlayVersionMode === 'poe1'
+                ? ['poe1-divination-cards', 'poe1-asc-notables', 'poe1-anointments', 'poe1-tattoos', 'poe1-gems-list']
+                : ['gems', 'keystones', 'asc-passives', 'atlas-nodes', 'quest-passives', 'annoints', 'glossar'];
             for (const key of characterActions) {
                 if (await runStoredAction(`character:${key}`)) return true;
             }
+        }
+
+        if (featureAvailability.crafting) {
             const itemActions = ['uniques', 'bases'];
             for (const key of itemActions) {
                 if (await runStoredAction(`items:${key}`)) return true;
@@ -1462,7 +1471,7 @@
     // Annoints, Essences
     async function showAnnoints(){ if (window.OverlayAnnoints && window.OverlayAnnoints.show) { try { return await window.OverlayAnnoints.show(); } catch {} } }
     async function showKeystones(){ if (window.OverlayKeystones && window.OverlayKeystones.show) { try { return await window.OverlayKeystones.show(); } catch {} } }
-    async function showGems(){ if (window.OverlayGems && window.OverlayGems.show) { try { return await window.OverlayGems.show(); } catch {} } }
+    async function showGems(name = ''){ if (window.OverlayGems && window.OverlayGems.show) { try { return await window.OverlayGems.show(name); } catch {} } }
     async function showAscendancyPassives(){ if (window.OverlayAscendancyPassives && window.OverlayAscendancyPassives.show) { try { return await window.OverlayAscendancyPassives.show(); } catch {} } }
     async function showAtlasNodes(){ if (window.OverlayAtlasNodes && window.OverlayAtlasNodes.show) { try { return await window.OverlayAtlasNodes.show(); } catch {} } }
     async function showEssences(){ if (window.OverlayEssences && window.OverlayEssences.show) { try { return await window.OverlayEssences.show(); } catch {} } }
@@ -1830,6 +1839,46 @@
         };
     }
 
+    let applyCategoryMenuFilterFn = null;
+
+    function resolveCategorySelectOption(select, category) {
+        if (!select || !category) return null;
+        const target = String(category);
+        const targetLower = target.toLowerCase();
+        const options = Array.from(select.options || []);
+        return options.find(opt => !opt.disabled && opt.value === target)
+            || options.find(opt => !opt.disabled && opt.value && opt.value.toLowerCase() === targetLower)
+            || null;
+    }
+
+    function setCategorySelectValue(select, category) {
+        const match = resolveCategorySelectOption(select, category);
+        if (!match) return false;
+        select.value = match.value;
+        return true;
+    }
+
+    function getAvailableModifierCategories() {
+        const select = document.getElementById('categorySelect');
+        if (!select) return null;
+        const values = Array.from(select.options || [])
+            .filter(opt => !opt.disabled && opt.value)
+            .map(opt => opt.value);
+        return values.length ? values : null;
+    }
+
+    function resetCategoryMenuFilter() {
+        categoryDropdownFilter = '';
+        const { menu } = getCategoryDropdownElements();
+        const searchInput = menu ? menu.querySelector('.category-menu-search input') : null;
+        if (searchInput && searchInput.value !== '') {
+            searchInput.value = '';
+        }
+        if (typeof applyCategoryMenuFilterFn === 'function') {
+            applyCategoryMenuFilterFn('');
+        }
+    }
+
     function updateCategoryMenuSelection(value) {
         const { menu } = getCategoryDropdownElements();
         if (!menu) return;
@@ -1856,6 +1905,11 @@
                     } catch {}
                 }
             }, 0);
+        } else {
+            const searchInput = menu.querySelector('.category-menu-search input');
+            if (categoryDropdownFilter || (searchInput && searchInput.value)) {
+                resetCategoryMenuFilter();
+            }
         }
     }
 
@@ -1873,6 +1927,9 @@
             window.__collapsedCategoryGroups = new Set();
         }
 
+        const renderedGroups = [];
+        let applyVisibility = () => {};
+
         let searchInputRef = null;
         if (options.showSearch) {
             const searchWrap = document.createElement('div');
@@ -1886,6 +1943,7 @@
             searchInput.setAttribute('aria-label', 'Filter modifier categories');
             searchInput.addEventListener('input', (event) => {
                 const val = (event.target && typeof event.target.value === 'string') ? event.target.value : '';
+                applyVisibility(val);
                 if (typeof options.onFilterChange === 'function') {
                     options.onFilterChange(val);
                 }
@@ -1893,13 +1951,14 @@
             searchInput.addEventListener('keydown', (event) => {
                 if (event.key === 'ArrowDown') {
                     event.preventDefault();
-                    const firstItem = menu.querySelector('.category-menu-item');
+                    const firstItem = menu.querySelector('.category-menu-item:not(.group-collapsed):not(.filter-hidden)');
                     if (firstItem) firstItem.focus();
                 } else if (event.key === 'Escape') {
                     if (searchInput.value) {
                         event.preventDefault();
                         event.stopPropagation();
                         searchInput.value = '';
+                        applyVisibility('');
                         if (typeof options.onFilterChange === 'function') {
                             options.onFilterChange('');
                         }
@@ -1912,48 +1971,97 @@
         }
 
         const frag = document.createDocumentFragment();
-        let currentGroupLabel = null;
-        let currentGroupName = null; // Store the actual group name
-        let currentGroupItems = [];
-        
-        const finalizeGroup = () => {
-            if (currentGroupLabel && currentGroupItems.length > 0) {
-                const isCollapsed = window.__collapsedCategoryGroups.has(currentGroupName);
-                
-                frag.appendChild(currentGroupLabel);
-                currentGroupItems.forEach(item => {
-                    if (isCollapsed) {
-                        item.style.display = 'none';
-                        item.classList.add('group-collapsed');
-                    } else {
-                        item.style.display = '';
-                        item.classList.remove('group-collapsed');
-                    }
-                    frag.appendChild(item);
+        let currentGroup = null;
+
+        const ensureGroup = () => {
+            if (!currentGroup) {
+                currentGroup = {
+                    name: null,
+                    labelEl: null,
+                    indicatorEl: null,
+                    items: [],
+                    dividerEl: null
+                };
+            }
+            return currentGroup;
+        };
+
+        const finalizeGroup = (dividerEl = null) => {
+            if (!currentGroup) return;
+            if (currentGroup.items.length > 0) {
+                if (currentGroup.labelEl) {
+                    frag.appendChild(currentGroup.labelEl);
+                }
+                currentGroup.items.forEach((entry) => {
+                    frag.appendChild(entry.el);
                 });
-                
-                currentGroupItems = [];
-                currentGroupLabel = null;
-                currentGroupName = null;
+                if (dividerEl) {
+                    currentGroup.dividerEl = dividerEl;
+                    frag.appendChild(dividerEl);
+                }
+                renderedGroups.push(currentGroup);
+            }
+            currentGroup = null;
+        };
+
+        applyVisibility = (rawFilter = '') => {
+            categoryDropdownFilter = typeof rawFilter === 'string' ? rawFilter : '';
+            const normalizedFilter = categoryDropdownFilter.trim().toLowerCase();
+            const isFiltering = normalizedFilter.length > 0;
+            const visibleGroups = [];
+
+            for (const group of renderedGroups) {
+                const isCollapsed = !isFiltering && group.name !== null && window.__collapsedCategoryGroups.has(group.name);
+                let matchCount = 0;
+
+                for (const entry of group.items) {
+                    const matches = !isFiltering || entry.searchText.includes(normalizedFilter);
+                    entry.el.classList.toggle('filter-hidden', !matches);
+                    entry.el.classList.toggle('group-collapsed', matches && isCollapsed);
+                    entry.el.style.display = (matches && !isCollapsed) ? '' : 'none';
+                    if (matches) {
+                        matchCount++;
+                    }
+                }
+
+                const groupHasMatches = matchCount > 0;
+                if (group.labelEl) {
+                    group.labelEl.style.display = groupHasMatches ? '' : 'none';
+                    group.labelEl.classList.toggle('collapsed', isCollapsed);
+                    if (group.indicatorEl) {
+                        group.indicatorEl.textContent = isCollapsed ? '▶' : '▼';
+                    }
+                }
+                if (group.dividerEl) {
+                    group.dividerEl.style.display = 'none';
+                }
+                if (groupHasMatches) {
+                    visibleGroups.push(group);
+                }
+            }
+
+            for (let i = 0; i < visibleGroups.length - 1; i++) {
+                if (visibleGroups[i].dividerEl) {
+                    visibleGroups[i].dividerEl.style.display = '';
+                }
             }
         };
-        
+
+        applyCategoryMenuFilterFn = applyVisibility;
+
         items.forEach((item, index) => {
             if (item.type === 'group-label') {
-                // Finalize previous group if any
                 finalizeGroup();
-                
+
                 const groupName = item.label;
-                currentGroupName = groupName; // Store the group name
-                
                 const labelEl = document.createElement('div');
                 labelEl.className = 'category-menu-group-label';
                 labelEl.textContent = item.label;
                 labelEl.style.cursor = 'pointer';
                 labelEl.style.userSelect = 'none';
-                
+
                 const isCollapsed = window.__collapsedCategoryGroups.has(groupName);
-                
+
                 // Add collapse indicator
                 const indicator = document.createElement('span');
                 indicator.className = 'group-collapse-indicator';
@@ -1961,40 +2069,41 @@
                 indicator.style.marginRight = '6px';
                 indicator.style.fontSize = '10px';
                 labelEl.insertBefore(indicator, labelEl.firstChild);
-                
+
                 if (isCollapsed) {
                     labelEl.classList.add('collapsed');
                 }
-                
-                // Toggle collapse on click
+
+                // Toggle collapse on click without rebuilding the menu
                 labelEl.addEventListener('click', (e) => {
                     e.stopPropagation(); // Prevent dropdown from closing
                     e.preventDefault();
-                    
-                    const groupName = item.label;
-                    const isCurrentlyCollapsed = window.__collapsedCategoryGroups.has(groupName);
-                    
-                    if (isCurrentlyCollapsed) {
+
+                    if (window.__collapsedCategoryGroups.has(groupName)) {
                         window.__collapsedCategoryGroups.delete(groupName);
                     } else {
                         window.__collapsedCategoryGroups.add(groupName);
                     }
-                    
-                    // Re-render menu to apply changes
-                    renderCategoryMenu(items, selectedValue, options);
+
+                    applyVisibility(categoryDropdownFilter);
                 });
-                
-                currentGroupLabel = labelEl;
+
+                currentGroup = {
+                    name: groupName,
+                    labelEl,
+                    indicatorEl: indicator,
+                    items: [],
+                    dividerEl: null
+                };
                 return;
             }
             if (item.type === 'divider') {
-                // Finalize current group before adding divider
-                finalizeGroup();
-                
-                if (index === items.length - 1) return;
-                const divider = document.createElement('div');
-                divider.className = 'category-menu-divider';
-                frag.appendChild(divider);
+                const divider = index === items.length - 1 ? null : (() => {
+                    const el = document.createElement('div');
+                    el.className = 'category-menu-divider';
+                    return el;
+                })();
+                finalizeGroup(divider);
                 return;
             }
             if (item.type === 'option') {
@@ -2025,9 +2134,10 @@
                 } else {
                     iconSpan.classList.remove('has-icon');
                 }
+                const labelText = item.meta.displayLabel || item.displayLabel || item.meta.category.replace(/_/g, ' ');
                 const labelSpan = document.createElement('span');
                 labelSpan.className = 'category-menu-item-label';
-                labelSpan.textContent = item.meta.displayLabel || item.displayLabel || item.meta.category.replace(/_/g, ' ');
+                labelSpan.textContent = labelText;
                 btn.appendChild(iconSpan);
                 btn.appendChild(labelSpan);
                 if (item.meta.category === selectedValue) {
@@ -2037,7 +2147,7 @@
                     const { select } = getCategoryDropdownElements();
                     if (!select) return;
                     if (select.value !== item.meta.category || !window.originalData) {
-                        select.value = item.meta.category;
+                        if (!setCategorySelectValue(select, item.meta.category)) return;
                         select.dispatchEvent(new Event('change', { bubbles: true }));
                     } else {
                         syncCategorySelectAppearance();
@@ -2046,7 +2156,7 @@
                 });
                 btn.addEventListener('keydown', (event) => {
                     if (event.key === 'ArrowUp') {
-                        const siblings = Array.from(menu.querySelectorAll('.category-menu-item:not(.group-collapsed)'));
+                        const siblings = Array.from(menu.querySelectorAll('.category-menu-item:not(.group-collapsed):not(.filter-hidden)'));
                         const currentIdx = siblings.indexOf(btn);
                         if (currentIdx > 0) {
                             siblings[currentIdx - 1].focus();
@@ -2056,7 +2166,7 @@
                             event.preventDefault();
                         }
                     } else if (event.key === 'ArrowDown') {
-                        const siblings = Array.from(menu.querySelectorAll('.category-menu-item:not(.group-collapsed)'));
+                        const siblings = Array.from(menu.querySelectorAll('.category-menu-item:not(.group-collapsed):not(.filter-hidden)'));
                         const currentIdx = siblings.indexOf(btn);
                         if (currentIdx >= 0 && currentIdx < siblings.length - 1) {
                             siblings[currentIdx + 1].focus();
@@ -2064,20 +2174,18 @@
                         }
                     }
                 });
-                
-                // Add to current group
-                if (currentGroupLabel) {
-                    currentGroupItems.push(btn);
-                } else {
-                    frag.appendChild(btn);
-                }
+
+                ensureGroup().items.push({
+                    el: btn,
+                    searchText: String(labelText || '').toLowerCase()
+                });
             }
         });
-        
-        // Finalize last group if any
+
         finalizeGroup();
-        
+
         menu.appendChild(frag);
+        applyVisibility(options.filterValue || '');
         updateCategoryMenuSelection(selectedValue || '');
 
         if (options.autoFocusSearch && searchInputRef) {
@@ -2201,10 +2309,14 @@
     }
 
     // Populate category dropdown on load
+        let categoryDropdownPopulateRequest = 0;
+
         async function populateCategoryDropdown() {
             if (!window.electronAPI || !window.electronAPI.getAllCategories) return;
+            const populateRequestId = ++categoryDropdownPopulateRequest;
             try {
                 const rawCategories = await window.electronAPI.getAllCategories();
+                if (populateRequestId !== categoryDropdownPopulateRequest) return;
                 const categorySelect = document.getElementById('categorySelect');
                 if (!categorySelect) return;
                 const categories = (rawCategories || []).filter((entry) => String(entry || '').toUpperCase() !== 'ALL');
@@ -2280,7 +2392,7 @@
                 const buckets = overlayVersionMode === 'poe1' ? poe1Buckets : poe2Buckets;
                 
                 const nonModifierCats = new Set([
-                    'LIQUID_EMOTIONS','ANNOINTS','ESSENCES','OMENS','CATALYSTS','augments','AUGMENT','GEMS','KEYSTONES','ASCENDANCY_PASSIVES','ATLAS_NODES','KEYWORDS','UNIQUES','BASES','CURRENCY','GEAR','UNIQUE_MAPS','UNIQUE MAPS'
+                    'LIQUID_EMOTIONS','ANNOINTS','ANOINTRINGS','ANOINTUNIQUEAMULETS','HORTICRAFTING','ESSENCES','OMENS','CATALYSTS','augments','AUGMENT','GEMS','KEYSTONES','ASCENDANCY_PASSIVES','ATLAS_NODES','KEYWORDS','UNIQUES','BASES','CURRENCY','GEAR','UNIQUE_MAPS','UNIQUE MAPS'
                 ]);
                 // First, put all aggregated explicitly into the aggregated bucket (preserve our preferred order)
                 const aggregatedAdded = new Set();
@@ -2312,36 +2424,31 @@
                     return metaCacheForRun.get(cat);
                 }
 
-                async function buildOptions(filterText='') {
-                    const normalizedFilter = (filterText || '').toLowerCase();
-                    const matchesFilter = (label) => !normalizedFilter || label.toLowerCase().includes(normalizedFilter);
-
-                    const safeFilterText = escapeHtml(filterText || '');
-                    categorySelect.innerHTML = `<option value="">${normalizedFilter ? `Filtering: "${safeFilterText}"` : 'Select category...'}</option>`;
-                    const placeholder = categorySelect.options[0];
-                    if (placeholder) {
-                        placeholder.classList.add('category-placeholder');
-                        placeholder.dataset.gradient = ATTRIBUTE_STYLES.none.gradient;
-                        placeholder.dataset.iconUrl = '';
-                        placeholder.dataset.textColor = ATTRIBUTE_STYLES.none.textColor;
-                    }
+                async function buildFullOptions() {
+                    const selectFrag = document.createDocumentFragment();
+                    const placeholder = document.createElement('option');
+                    placeholder.value = '';
+                    placeholder.textContent = 'Select category...';
+                    placeholder.classList.add('category-placeholder');
+                    placeholder.dataset.gradient = ATTRIBUTE_STYLES.none.gradient;
+                    placeholder.dataset.iconUrl = '';
+                    placeholder.dataset.textColor = ATTRIBUTE_STYLES.none.textColor;
+                    selectFrag.appendChild(placeholder);
 
                     const menuItems = [];
 
                     async function addGroup(label, list, transform) {
-                        const subset = (list || []).filter((c) => {
-                            const display = transform ? transform(c) : formatCategoryLabel(c);
-                            return matchesFilter(display);
-                        });
+                        const subset = (list || []).slice();
                         if (!subset.length) return;
                         const groupLabel = document.createElement('option');
+                        groupLabel.value = '';
                         groupLabel.textContent = label;
                         groupLabel.disabled = true;
                         groupLabel.classList.add('category-group-label');
-                        categorySelect.appendChild(groupLabel);
+                        selectFrag.appendChild(groupLabel);
                         menuItems.push({ type: 'group-label', label });
 
-                        const ordered = subset.slice().sort();
+                        const ordered = subset.sort();
                         for (const c of ordered) {
                             const opt = document.createElement('option');
                             const display = transform ? transform(c) : formatCategoryLabel(c);
@@ -2350,15 +2457,16 @@
                             const meta = await ensureMeta(c);
                             meta.displayLabel = display;
                             applyOptionDecor(opt, meta);
-                            categorySelect.appendChild(opt);
+                            selectFrag.appendChild(opt);
                             menuItems.push({ type: 'option', meta });
                         }
 
                         const div = document.createElement('option');
+                        div.value = '';
                         div.textContent = '──────────';
                         div.disabled = true;
                         div.classList.add('category-divider');
-                        categorySelect.appendChild(div);
+                        selectFrag.appendChild(div);
                         menuItems.push({ type: 'divider' });
                     }
 
@@ -2406,53 +2514,37 @@
                         menuItems.pop();
                     }
 
-                    return menuItems;
+                    return { selectFrag, menuItems };
                 }
 
-                let rebuildMenu;
-                let filterDebounceId = 0;
+                const { selectFrag, menuItems } = await buildFullOptions();
+                if (populateRequestId !== categoryDropdownPopulateRequest) return;
 
-                const handleFilterChange = (value) => {
-                    const next = typeof value === 'string' ? value : '';
-                    window.clearTimeout(filterDebounceId);
-                    filterDebounceId = window.setTimeout(() => {
-                        if (typeof rebuildMenu === 'function') {
-                            rebuildMenu(next);
-                        }
-                    }, 90);
-                };
+                const selectedBefore = categorySelect.value;
+                categorySelect.replaceChildren(selectFrag);
 
-                rebuildMenu = async (filterText) => {
-                    categoryDropdownFilter = filterText || '';
-                    const selectedBefore = categorySelect.value;
-                    const menuItems = await buildOptions(categoryDropdownFilter);
-                    const realOptions = Array.from(categorySelect.options || []).filter(opt => !opt.disabled && opt.value);
+                const realOptions = Array.from(categorySelect.options || []).filter(opt => !opt.disabled && opt.value);
+                if (!realOptions.length) {
+                    firstSelectableCategory = null;
+                } else if (!firstSelectableCategory || !realOptions.some(opt => opt.value === firstSelectableCategory)) {
+                    firstSelectableCategory = realOptions[0].value;
+                }
 
-                    if (!firstSelectableCategory && realOptions.length) {
-                        firstSelectableCategory = realOptions[0].value;
-                    }
+                if (!selectedBefore || !setCategorySelectValue(categorySelect, selectedBefore)) {
+                    categorySelect.selectedIndex = 0;
+                }
 
-                    if (selectedBefore && realOptions.some(opt => opt.value === selectedBefore)) {
-                        categorySelect.value = selectedBefore;
-                    } else if (!realOptions.some(opt => opt.value === categorySelect.value)) {
-                        categorySelect.selectedIndex = 0;
-                    }
+                categoryDropdownFilter = '';
+                renderCategoryMenu(menuItems || [], categorySelect.value || '', {
+                    showSearch: true,
+                    filterValue: ''
+                });
 
-                    const { wrapper } = getCategoryDropdownElements();
-                    const shouldFocusSearch = !!(wrapper && wrapper.classList.contains('open'));
-
-                    renderCategoryMenu(menuItems || [], categorySelect.value || '', {
-                        showSearch: true,
-                        filterValue: categoryDropdownFilter,
-                        autoFocusSearch: shouldFocusSearch,
-                        onFilterChange: handleFilterChange
-                    });
-
-                    syncCategorySelectAppearance();
-                    window.__missingCategoryIcons = Array.from(missingCategoryIconNames);
-                };
-
-                await rebuildMenu(categoryDropdownFilter);
+                syncCategorySelectAppearance();
+                if (categorySelect.value) {
+                    updateAttributeFilterUI(categorySelect.value);
+                }
+                window.__missingCategoryIcons = Array.from(missingCategoryIconNames);
                 closeCategoryMenu();
             } catch (err) {
                 console.warn('[populateCategoryDropdown] failed', err);
@@ -3344,8 +3436,8 @@
                         const categorySelect = document.getElementById('categorySelect');
                         const slug = String(item.category || '');
                         if (categorySelect && slug) {
-                            if (categoryDropdownFilter || !Array.from(categorySelect.options).some(option => option.value === slug)) {
-                                categoryDropdownFilter = '';
+                            closeCategoryMenu();
+                            if (!resolveCategorySelectOption(categorySelect, slug)) {
                                 await populateCategoryDropdown();
                                 if (request !== categoryRequest) return;
                             }
@@ -3353,7 +3445,7 @@
                             // event would load the same list again without item data.
                             window.currentModifierCategory = slug;
                             window.OverlayModifiers?.clearManualSelections?.();
-                            categorySelect.value = slug;
+                            setCategorySelectValue(categorySelect, slug);
                             syncCategorySelectAppearance();
                             markModifiersCategory(slug);
                             updateAttributeFilterUI(slug);
@@ -4054,12 +4146,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             
-            // PoE1 Gem Detail handler (for copied gems)
+            // PoE1 Gem Detail handler (for copied gems and leveling gems window)
             if (window.electronAPI && window.electronAPI.onShowPoe1GemDetail && !window.__xilehudPoe1GemBound) {
                 window.__xilehudPoe1GemBound = true;
                 window.electronAPI.onShowPoe1GemDetail((payload) => {
                     try {
+                        if (!featureAvailability.character) {
+                            console.log('[onShowPoe1GemDetail] Character view disabled - skipping gem detail');
+                            return;
+                        }
+                        const gemName = typeof payload === 'string' ? payload : payload?.gemName;
+                        if (!gemName) return;
                         console.log('[onShowPoe1GemDetail] Opening PoE1 Gem:', payload);
+                        closeAllMenus();
+                        setActiveTab('characterTab');
+                        setView('character');
+                        setHeader('Gems');
+                        recordHeaderAction('Gems');
                         
                         // Attempt to show gem detail by name
                         const requestedView = navigation;
@@ -4067,8 +4170,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (navigation !== requestedView) return;
                             if (window.OverlayPoe1Gems && typeof window.OverlayPoe1Gems.showDetailByName === 'function') {
                                 try { 
-                                    window.OverlayPoe1Gems.showDetailByName(payload.gemName); 
-                                    console.log('[onShowPoe1GemDetail] PoE1 Gem detail shown for:', payload.gemName);
+                                    window.OverlayPoe1Gems.showDetailByName(gemName);
+                                    console.log('[onShowPoe1GemDetail] PoE1 Gem detail shown for:', gemName);
                                 } catch (e) {
                                     console.error('[onShowPoe1GemDetail] Error showing PoE1 gem detail:', e);
                                 }
@@ -4312,6 +4415,8 @@ function updateAttributeFilterUI(category) {
         return;
     }
     
+    const availableCategories = getAvailableModifierCategories();
+
     // Create or update buttons
     window.AttributeFilter.createAttributeButtons(
         'attributeFilters',
@@ -4319,11 +4424,10 @@ function updateAttributeFilterUI(category) {
         (newCategory) => {
             // Switch to the new category when attribute is toggled
             const select = document.getElementById('categorySelect');
-            if (select) {
-                select.value = newCategory;
-                switchCategory();
-            }
-        }
+            if (!setCategorySelectValue(select, newCategory)) return;
+            switchCategory();
+        },
+        availableCategories || undefined
     );
 }
 
@@ -4370,17 +4474,16 @@ async function openModifiersCategory(cat){
         return '';
     };
 
-    let optionList = Array.from(select.options || []);
+    let optionList = Array.from(select.options || []).filter(opt => !opt.disabled && opt.value);
     let resolved = attemptResolve(optionList, candidatePool);
     if (!resolved) {
-        const optionCount = optionList.length;
-        if (optionCount <= 1 && typeof populateCategoryDropdown === 'function') {
+        if (optionList.length === 0 && typeof populateCategoryDropdown === 'function') {
             try {
                 await populateCategoryDropdown();
             } catch (err) {
                 console.warn('[openModifiersCategory] populateCategoryDropdown failed during resolution', err);
             }
-            optionList = Array.from(select.options || []);
+            optionList = Array.from(select.options || []).filter(opt => !opt.disabled && opt.value);
             resolved = attemptResolve(optionList, candidatePool);
         }
     }
@@ -4391,7 +4494,8 @@ async function openModifiersCategory(cat){
         return;
     }
 
-    select.value = resolved;
+    closeCategoryMenu();
+    if (!setCategorySelectValue(select, resolved)) return;
     await switchCategory();
 }
 
@@ -4509,7 +4613,7 @@ window.openModifiersCategory = openModifiersCategory;
                                     histTab.click();
                                 }
                             });
-                            window.electronAPI.onInvokeAction?.(async (action)=>{
+                            window.electronAPI.onInvokeAction?.(async (action, gemName)=>{
                                 if (action === 'regex') {
                                     try { if (window.OverlayRegex?.show) { window.OverlayRegex.show(); setHeader('Regex Builder'); } } catch {}
                                 }
@@ -4536,7 +4640,7 @@ window.openModifiersCategory = openModifiersCategory;
                                         setActiveTab('characterTab');
                                         setView('character');
                                         if (overlayVersionMode === 'poe2') {
-                                            await showGems();
+                                            await showGems(gemName);
                                         } else {
                                             if (window.OverlayPoe1Gems?.showList) {
                                                 await window.OverlayPoe1Gems.showList();
@@ -4561,7 +4665,9 @@ window.openModifiersCategory = openModifiersCategory;
                                         return;
                                     }
                                     const select = document.getElementById('categorySelect');
-                                    if (select) { select.value = cat; select.dispatchEvent(new Event('change')); }
+                                    if (setCategorySelectValue(select, cat)) {
+                                        select.dispatchEvent(new Event('change'));
+                                    }
                                 } catch {}
                             });
                             window.electronAPI.onShowDefaultView?.(() => {

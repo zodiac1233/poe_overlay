@@ -2,9 +2,10 @@
  * PoB Integration - Public API
  */
 
-export { decodePobCode, encodePobCode } from './decoder.js';
-export { parsePobCode } from './parser.js';
-export { extractUniqueGems, matchGemsToQuestSteps } from './gemMatcher.js';
+export { decodePobCode, decodeLocalPobCode, encodePobCode, isLocalPobCode } from './decoder.js';
+export { parsePobCode, parseLocalPobSkills } from './parser.js';
+export { extractUniqueGems, enrichGemSocketGroups, enrichSkillSets, matchGemsToQuestSteps } from './gemMatcher.js';
+export { POB_GEM_DATA_VERSION, needsLocalPobGemRepair, repairStoredPobBuildGems } from './buildRepair.js';
 export { findGemQuest, matchPobGemsToQuests, getGemsForQuest, formatGemQuestInfo, matchGemsForStep } from './gemQuestMatcher.js';
 export { calculateTreeProgressionByAct, calculateTreeProgressionFromHistory, getRecommendedActForLevel } from './treeProgression.js';
 export {
@@ -17,7 +18,9 @@ export {
 } from './treeLoader.js';
 export {
   extractWeaponType,
+  hasWrongQuarterstaffProgression,
   getCategoryForWeaponType,
+  buildWeaponBaseProgression,
   processWeaponBases,
   getHighestAvailableBase
 } from './weaponBaseProcessor.js';

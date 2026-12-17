@@ -91,6 +91,145 @@ export const UiohookToKey: Record<number, string> = Object.fromEntries(
   Object.entries(KeyToUiohook).map(([key, code]) => [code, key])
 );
 
+const MODIFIER_NAMES = new Set(['Ctrl', 'Alt', 'Shift']);
+
+const CANONICAL_KEY_BY_LOWER: Record<string, string> = Object.fromEntries(
+  Object.keys(KeyToUiohook)
+    .filter((key) => !MODIFIER_NAMES.has(key))
+    .map((key) => [key.toLowerCase(), key])
+);
+
+const KEY_ALIASES: Record<string, string> = {
+  // Punctuation characters (unshifted and shifted US layout) and common names
+  ';': 'Semicolon',
+  ':': 'Semicolon',
+  '=': 'Equal',
+  '+': 'Equal',
+  'plus': 'Equal',
+  'equals': 'Equal',
+  ',': 'Comma',
+  '<': 'Comma',
+  '-': 'Minus',
+  '_': 'Minus',
+  'dash': 'Minus',
+  'hyphen': 'Minus',
+  '.': 'Period',
+  '>': 'Period',
+  'dot': 'Period',
+  '/': 'Slash',
+  '?': 'Slash',
+  '`': 'Backquote',
+  '~': 'Backquote',
+  'grave': 'Backquote',
+  'tilde': 'Backquote',
+  '[': 'BracketLeft',
+  '{': 'BracketLeft',
+  '\\': 'Backslash',
+  '|': 'Backslash',
+  ']': 'BracketRight',
+  '}': 'BracketRight',
+  "'": 'Quote',
+  '"': 'Quote',
+  'apostrophe': 'Quote',
+
+  // Shifted top-row digits (US layout)
+  '!': '1',
+  '@': '2',
+  '#': '3',
+  '$': '4',
+  '%': '5',
+  '^': '6',
+  '&': '7',
+  '*': '8',
+  '(': '9',
+  ')': '0',
+
+  // Common key aliases
+  ' ': 'Space',
+  'spacebar': 'Space',
+  'esc': 'Escape',
+  'return': 'Enter',
+  'del': 'Delete',
+  'ins': 'Insert',
+  'pgup': 'PageUp',
+  'pgdn': 'PageDown',
+  'pgdown': 'PageDown',
+  'up': 'ArrowUp',
+  'down': 'ArrowDown',
+  'left': 'ArrowLeft',
+  'right': 'ArrowRight',
+};
+
+/**
+ * Normalize a single non-modifier key token to its canonical KeyToUiohook name.
+ */
+export function normalizeKeyName(rawKey: string): string | null {
+  if (!rawKey) {
+    return null;
+  }
+  if (rawKey === ' ') {
+    return 'Space';
+  }
+  const trimmed = rawKey.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (CANONICAL_KEY_BY_LOWER[lower]) {
+    return CANONICAL_KEY_BY_LOWER[lower];
+  }
+  if (KEY_ALIASES[lower]) {
+    return KEY_ALIASES[lower];
+  }
+
+  const keyCodeMatch = /^key([a-z])$/.exec(lower);
+  if (keyCodeMatch) {
+    return keyCodeMatch[1].toUpperCase();
+  }
+  const digitCodeMatch = /^digit([0-9])$/.exec(lower);
+  if (digitCodeMatch) {
+    return digitCodeMatch[1];
+  }
+
+  return null;
+}
+
+function splitHotkeyParts(hotkeyString: string): string[] | null {
+  if (hotkeyString === ' ') {
+    return ['Space'];
+  }
+
+  const trimmed = hotkeyString.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'not set') {
+    return null;
+  }
+
+  if (trimmed === '+') {
+    return ['+'];
+  }
+
+  // Handle "+" as the main key at the end, e.g. "Ctrl++", "Ctrl + +", "Ctrl + Shift + +"
+  const trailingPlusMatch = trimmed.match(/^(.*?)\s*\+\s*\+$/);
+  if (trailingPlusMatch) {
+    const prefix = trailingPlusMatch[1].trim();
+    if (!prefix) {
+      return null;
+    }
+    const prefixParts = prefix.split(/\s*\+\s*/).map(p => p.trim());
+    if (prefixParts.some(p => !p)) {
+      return null;
+    }
+    return [...prefixParts, '+'];
+  }
+
+  const parts = trimmed.split(/\s*\+\s*/).map(p => p.trim());
+  if (parts.some(p => !p)) {
+    return null;
+  }
+  return parts;
+}
+
 /**
  * Represents a parsed hotkey with modifiers and main key
  */
@@ -109,17 +248,20 @@ export interface ParsedHotkey {
  * @returns Parsed hotkey object, or null if invalid
  */
 export function stringToHotkey(hotkeyString: string): ParsedHotkey | null {
-  if (!hotkeyString || hotkeyString === 'Not Set') {
+  if (!hotkeyString) {
     return null;
   }
-  
-  const parts = hotkeyString.split(/\s*\+\s*/).map(p => p.trim());
-  
+
+  const parts = splitHotkeyParts(hotkeyString);
+  if (!parts) {
+    return null;
+  }
+
   let ctrl = false;
   let alt = false;
   let shift = false;
-  let keyName = '';
-  
+  let rawKey = '';
+
   for (const part of parts) {
     const lower = part.toLowerCase();
     if (lower === 'ctrl' || lower === 'control') {
@@ -129,21 +271,58 @@ export function stringToHotkey(hotkeyString: string): ParsedHotkey | null {
     } else if (lower === 'shift') {
       shift = true;
     } else {
-      keyName = part;
+      if (rawKey) {
+        console.warn(`[UIOhook Hotkey] Invalid hotkey with multiple keys: ${hotkeyString}`);
+        return null;
+      }
+      rawKey = part;
     }
   }
-  
-  if (!keyName) {
+
+  if (!rawKey) {
     return null;
   }
-  
+
+  const keyName = normalizeKeyName(rawKey);
+  if (!keyName) {
+    console.warn(`[UIOhook Hotkey] Unknown key: ${rawKey}`);
+    return null;
+  }
+
   const keyCode = KeyToUiohook[keyName];
   if (keyCode === undefined) {
     console.warn(`[UIOhook Hotkey] Unknown key: ${keyName}`);
     return null;
   }
-  
+
   return { ctrl, alt, shift, keyCode, keyName };
+}
+
+/**
+ * Normalize a hotkey string into canonical UIOhook format (e.g. "Ctrl+h" -> "Ctrl + H").
+ * Preserves unknown non-empty strings trimmed, and maps empty / "Not Set" to "Not Set".
+ */
+export function normalizeHotkeyString(hotkeyString: string | null | undefined): string {
+  if (!hotkeyString) {
+    return 'Not Set';
+  }
+  if (hotkeyString === ' ') {
+    return 'Space';
+  }
+  const trimmed = hotkeyString.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'not set') {
+    return 'Not Set';
+  }
+  const parsed = stringToHotkey(hotkeyString);
+  if (!parsed) {
+    return trimmed;
+  }
+  const parts: string[] = [];
+  if (parsed.ctrl) parts.push('Ctrl');
+  if (parsed.alt) parts.push('Alt');
+  if (parsed.shift) parts.push('Shift');
+  parts.push(parsed.keyName);
+  return parts.join(' + ');
 }
 
 /**
@@ -196,9 +375,13 @@ export function hotkeyMatches(
  * @returns True if valid format
  */
 export function isValidHotkeyString(hotkeyString: string): boolean {
-  if (!hotkeyString || hotkeyString === 'Not Set') {
+  if (!hotkeyString) {
     return true; // Empty/not set is valid
   }
-  
+  const trimmed = hotkeyString.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'not set') {
+    return true;
+  }
+
   return stringToHotkey(hotkeyString) !== null;
 }

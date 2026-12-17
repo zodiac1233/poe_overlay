@@ -368,17 +368,11 @@ export class FloatingButton {
 
   togglePin(): void {
     this.isPinned = !this.isPinned;
-    // Persist state
-    this.settingsService.update('floatingButton', c => ({
-      enabled: c?.enabled ?? true,
-      position: c?.position,
-      pinned: this.isPinned,
-    }));
-    // Adjust size without recreating window
+    // Adjust size without recreating window and persist actual post-resize bounds with pin state
     if (this.window && !this.window.isDestroyed()) {
       const { w, h } = this.getTargetSize();
       const bounds = this.window.getBounds();
-      // Keep center when transitioning to pinned
+      // Keep center when transitioning between pinned and unpinned
       const centerX = bounds.x + bounds.width / 2;
       const centerY = bounds.y + bounds.height / 2;
       this.window.setBounds(fitToWorkArea({
@@ -389,7 +383,14 @@ export class FloatingButton {
       }));
       // Also enforce content size explicitly (some platforms keep old content metrics)
       try { this.window.setContentSize(w, h); } catch {}
+      this.savePosition();
       this.updateRendererPin();
+    } else {
+      this.settingsService.update('floatingButton', c => ({
+        enabled: c?.enabled ?? true,
+        position: c?.position,
+        pinned: this.isPinned,
+      }));
     }
   }
 }

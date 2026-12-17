@@ -242,7 +242,7 @@ class OverlayApp {
                     message: 'XileHUD could not save your settings', detail: warning, buttons: ['OK'] })
                     .catch(error => console.error('[Settings] Could not show warning', error));
             });
-            this.featureService = new FeatureService(this.settingsService);
+            this.featureService = new FeatureService(this.settingsService, () => this.overlayVersion);
 
             // Initialize rate limiter persistence
             rateLimiter.setSaveCallback((rules, state, until) => {
@@ -675,6 +675,7 @@ class OverlayApp {
                 }
                 starting = false;
                 this.closeSplash();
+                this.registerSavedGuideHotkeys();
             };
             if (readyEvents && !this.overlayLoaded) {
                 readyEvents.once('overlay-ready', finishStartup);
@@ -983,6 +984,24 @@ class OverlayApp {
             });
         }
         return this.levelingWindow;
+    }
+
+    private registerSavedGuideHotkeys(): void {
+        if (this.levelingOnlyMode || this.levelingWindow || !this.settingsService) return;
+        try {
+            const tools = this.featureService?.getConfig().tools;
+            const poe1 = this.overlayVersion === 'poe1';
+            if (!tools?.enabled || !(poe1 ? tools.subcategories.poe1Leveling : tools.subcategories.poe2Leveling)) return;
+            const saved = this.settingsService.get(poe1 ? 'levelingWindowPoe1' : 'levelingWindowPoe2');
+            if (!saved) return;
+            const bindings = Object.values(saved.hotkeys ?? {});
+            if (Array.isArray(saved.customHotkeys)) bindings.push(...saved.customHotkeys.map(entry => entry?.hotkey));
+            if (!bindings.some(key => typeof key === 'string' && key.trim() && !/^not set$/i.test(key.trim()))) return;
+            // The controller registers shortcuts without opening the guide.
+            this.ensureLevelingWindow();
+        } catch (error) {
+            console.warn('[Hotkey] Failed to register saved guide hotkeys on startup:', error);
+        }
     }
 
     private migrateLegacyFeatureSplashFlag(): void {
@@ -1695,9 +1714,13 @@ class OverlayApp {
                 console.debug('[Hotkey] Item capture', action, text ? 'received' : 'missed');
             }
 
-            if (craft && text && await this.openCapturedCraft(text, capture.signal)) {
-                keepMarker = true;
-                return;
+            if (craft && text) {
+                const opened = await this.openCapturedCraft(text, capture.signal);
+                if (opened === 'disabled') return;
+                if (opened) {
+                    keepMarker = true;
+                    return;
+                }
             }
             // Do not move focus while the simulated keys are still down.
             await capture.released;
@@ -1720,7 +1743,7 @@ class OverlayApp {
         }
     }
 
-    private async openCapturedCraft(rawText: string, signal: AbortSignal): Promise<boolean> {
+    private async openCapturedCraft(rawText: string, signal: AbortSignal): Promise<boolean | 'disabled'> {
         const trimmedText = rawText.trim();
         if (trimmedText === this.lastProcessedItemText) {
             console.log('[Hotkey] Clipboard text matches last processed item; reusing existing overlay state without stealing focus');
@@ -1750,8 +1773,7 @@ class OverlayApp {
 
                 if (!this.isParsedItemAllowed(parsed)) {
                     console.log('[Hotkey] Feature disabled for parsed item.', { category: parsed.category, rarity: parsed.rarity });
-                    this.hideTargetIndicator();
-                    return false;
+                    return 'disabled';
                 }
 
                 // One message per lookup. The renderer routes gems, uniques
@@ -2040,19 +2062,19 @@ class OverlayApp {
 
         const rarity = typeof parsed.rarity === 'string' ? parsed.rarity.toLowerCase() : '';
         if (rarity === 'unique') {
-            return this.featureService.isCategoryEnabled(this.overlayVersion === 'poe1' ? 'Poe1_Uniques' : 'Uniques');
+            return this.featureService.isCategoryEnabled(this.overlayVersion === 'poe1' ? 'Poe1_Uniques' : 'Uniques', this.overlayVersion);
         }
 
         const category = typeof parsed.category === 'string' ? parsed.category : '';
         if (!category || category === 'unknown') return false;
-        if (this.overlayVersion === 'poe1' && category === 'Annoints') return this.featureService.isCategoryEnabled('Anointments');
+        if (this.overlayVersion === 'poe1' && category === 'Annoints') return this.featureService.isCategoryEnabled('Anointments', this.overlayVersion);
         if (category === 'Currency' || category === 'Stackable_Currency') {
             const config = this.featureService.getConfig();
             const crafting = this.overlayVersion === 'poe1' ? config.poe1Crafting : config.crafting;
             return !!(crafting?.enabled && crafting.subcategories?.currency);
         }
 
-        return this.featureService.isCategoryEnabled(category);
+        return this.featureService.isCategoryEnabled(category, this.overlayVersion);
     }
 
     private toggleOverlayWithAllCategory() {
@@ -2229,20 +2251,11 @@ class OverlayApp {
             onShowOverlay: () => this.showConfiguredOverlay(),
             onForceLevelingToPrimary: () => this.forceLevelingToPrimaryMonitor(),
             currentHotkeyLabel: this.getHotkeyKey(),
-            featureVisibility: this.overlayVersion === 'poe2'
-                ? {
-                    modifiers: this.featureService?.isFeatureEnabled('modifiers') ?? false,
-                    merchantHistory: this.featureService?.isFeatureEnabled('merchant') ?? false
-                }
-                : this.levelingOnlyMode
-                    ? {
-                        modifiers: false,
-                        merchantHistory: false
-                    }
-                    : {
-                        modifiers: true, // PoE1 has modifiers feature
-                        merchantHistory: false
-                    }
+            featureVisibility: {
+                modifiers: !this.levelingOnlyMode && !!this.featureService?.isFeatureEnabled(
+                    this.overlayVersion === 'poe1' ? 'poe1Modifiers' : 'modifiers'),
+                merchantHistory: this.overlayVersion === 'poe2' && !!this.featureService?.isFeatureEnabled('merchant')
+            }
         });
     }
 
@@ -2531,45 +2544,22 @@ class OverlayApp {
 
         // Show gem details in main overlay
         ipcMain.on('show-gem-details', (_event, gemName: string) => {
-            console.log('[IPC] Request to show gem details:', gemName);
-            console.log('[IPC] overlayWindow exists:', !!this.overlayWindow);
-            console.log('[IPC] overlayWindow destroyed:', this.overlayWindow?.isDestroyed());
-            console.log('[IPC] overlayLoaded:', this.overlayLoaded);
+            if (!gemName || !this.overlayWindow || this.overlayWindow.isDestroyed() ||
+                !this.featureService?.isCategoryEnabled('Gems', this.overlayVersion)) return;
 
-            if (!gemName) {
-                console.warn('[IPC] Received show-gem-details without a gem name');
-                return;
-            }
-
-            if (this.overlayWindow && !this.overlayWindow.isDestroyed() && this.overlayLoaded) {
-                const detailChannel = this.overlayVersion === 'poe1'
-                    ? 'show-poe1-gem-detail'
-                    : 'show-gem-detail';
-
-                const payload = this.overlayVersion === 'poe1'
-                    ? { gemName }
-                    : gemName;
-
-                // First, send the navigation commands to prepare the loading state
-                console.log('[IPC] Preparing gem navigation sequence');
-                this.safeSendToOverlay('set-active-tab', 'characterTab');
-                this.safeSendToOverlay('invoke-action', 'gems');
-                
-                if (detailChannel === 'show-poe1-gem-detail') {
-                    console.log('[IPC] Forwarding to existing gem-detail handler with payload:', payload);
-                    this.safeSendToOverlay(detailChannel, payload);
-                }
-
-                // Then show the overlay after a small delay to ensure loading state is rendered
-                setTimeout(() => {
-                    console.log('[IPC] Showing overlay after loading state prepared');
-                    this.showOverlay(undefined, { focus: true });
-                }, 50);
+            this.activeCapture?.abort();
+            this.hideTargetIndicator();
+            this.finishGameReturn(false);
+            this.pendingOverlayMessages.clear();
+            if (this.overlayVersion === 'poe1') {
+                this.safeSendToOverlay('show-poe1-gem-detail', { gemName });
             } else {
-                console.log('[IPC] Cannot process show-gem-details - overlay not ready');
+                this.safeSendToOverlay('invoke-action', 'gems', gemName);
             }
+            // showOverlay(undefined) would immediately restore the previous tab.
+            this.bringOverlayToFront({ focus: true });
         });
-        
+
         // Pinned toggle
         ipcMain.on('set-pinned', (_event, pinned: boolean) => {
             this.pinned = !!pinned;

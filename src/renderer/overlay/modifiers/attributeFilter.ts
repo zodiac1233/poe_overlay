@@ -87,13 +87,62 @@ export function buildCategoryName(base: string, attributes: Attribute[]): string
   return `${base}_${sorted.join('_')}`;
 }
 
+const ATTRIBUTE_LABELS: Record<Attribute, string> = {
+  str: 'STR',
+  dex: 'DEX',
+  int: 'INT'
+};
+
+interface AttributeButtonState {
+  isActive: boolean;
+  targetCategory: string | null;
+  isUnavailable: boolean;
+  title: string;
+}
+
+function buildAvailableCategoryMap(availableCategories?: Iterable<string>): Map<string, string> | null {
+  if (availableCategories == null) return null;
+  const map = new Map<string, string>();
+  for (const cat of availableCategories) {
+    if (typeof cat === 'string' && cat) {
+      map.set(cat.toLowerCase(), cat);
+    }
+  }
+  return map;
+}
+
+function formatComboLabel(category: string): string {
+  const base = extractBaseCategory(category).replace(/_/g, ' ');
+  const attrs = extractAttributes(category).map(attr => ATTRIBUTE_LABELS[attr]);
+  return attrs.length ? `${base} (${attrs.join('/')})` : base;
+}
+
+function getAttributeButtonState(
+  currentCategory: string,
+  attr: Attribute,
+  selectedAttrs: Set<Attribute>,
+  availableMap: Map<string, string> | null
+): AttributeButtonState {
+  const isActive = selectedAttrs.has(attr);
+  const rawTarget = toggleAttribute(currentCategory, attr);
+  const targetCategory = rawTarget && availableMap
+    ? availableMap.get(rawTarget.toLowerCase()) ?? null
+    : rawTarget;
+  const isUnavailable = Boolean(rawTarget && availableMap && !targetCategory);
+  const title = isUnavailable && rawTarget
+    ? `${ATTRIBUTE_LABELS[attr]} unavailable (no ${formatComboLabel(rawTarget)} modifier pool)`
+    : `${ATTRIBUTE_LABELS[attr]} requirement gear`;
+  return { isActive, targetCategory, isUnavailable, title };
+}
+
 /**
  * Toggle an attribute in the current selection
- * Returns new category name or null if invalid
+ * Returns new category name or null if invalid or missing from availableCategories
  */
 export function toggleAttribute(
   currentCategory: string,
-  attribute: Attribute
+  attribute: Attribute,
+  availableCategories?: Iterable<string>
 ): string | null {
   const base = extractBaseCategory(currentCategory);
   const current = new Set(extractAttributes(currentCategory));
@@ -114,15 +163,26 @@ export function toggleAttribute(
     }
   }
   
-  return buildCategoryName(base, Array.from(current));
+  const candidate = buildCategoryName(base, Array.from(current));
+  const availableMap = buildAvailableCategoryMap(availableCategories);
+  if (!availableMap) {
+    return candidate;
+  }
+  return availableMap.get(candidate.toLowerCase()) ?? null;
 }
 
 /**
  * Get all valid attribute combinations for a base category
  */
-export function getValidAttributeCombinations(base: string): string[] {
+export function getValidAttributeCombinations(
+  base: string,
+  availableCategories?: Iterable<string>
+): string[] {
   if (!ATTRIBUTE_SUPPORTED_BASES.has(base)) {
-    return [base];
+    const availableMap = buildAvailableCategoryMap(availableCategories);
+    if (!availableMap) return [base];
+    const match = availableMap.get(base.toLowerCase());
+    return match ? [match] : [];
   }
   
   const combinations: string[] = [];
@@ -144,7 +204,13 @@ export function getValidAttributeCombinations(base: string): string[] {
   // Triple attributes
   combinations.push(buildCategoryName(base, ['str', 'dex', 'int']));
   
-  return combinations;
+  const availableMap = buildAvailableCategoryMap(availableCategories);
+  if (!availableMap) {
+    return combinations;
+  }
+  return combinations
+    .map(combo => availableMap.get(combo.toLowerCase()))
+    .filter((combo): combo is string => Boolean(combo));
 }
 
 /**
@@ -153,7 +219,8 @@ export function getValidAttributeCombinations(base: string): string[] {
 export function createAttributeButtons(
   containerId: string,
   currentCategory: string,
-  onAttributeToggle: (newCategory: string) => void
+  onAttributeToggle: (newCategory: string) => void,
+  availableCategories?: Iterable<string>
 ): void {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -165,26 +232,28 @@ export function createAttributeButtons(
   }
   
   const selectedAttrs = new Set(extractAttributes(currentCategory));
+  const availableMap = buildAvailableCategoryMap(availableCategories);
   container.style.display = 'flex';
   
   const attributes: Attribute[] = ['str', 'dex', 'int'];
-  const labels: Record<Attribute, string> = {
-    str: 'STR',
-    dex: 'DEX',
-    int: 'INT'
-  };
   
   container.innerHTML = attributes.map(attr => {
-    const isActive = selectedAttrs.has(attr);
-    const activeClass = isActive ? 'active' : '';
+    const state = getAttributeButtonState(currentCategory, attr, selectedAttrs, availableMap);
+    const classes = ['attr-filter-btn'];
+    if (state.isActive) classes.push('active');
+    if (state.isUnavailable) classes.push('disabled');
+    const disabledAttr = state.isUnavailable ? 'disabled aria-disabled="true"' : 'aria-disabled="false"';
+    const disabledStyle = state.isUnavailable ? 'style="opacity: 0.45; cursor: not-allowed;"' : '';
     return `
       <button 
-        class="attr-filter-btn ${activeClass}" 
+        class="${classes.join(' ')}"
         data-attr="${attr}"
-        title="${labels[attr]} requirement gear"
+        title="${state.title}"
         type="button"
+        ${disabledAttr}
+        ${disabledStyle}
       >
-        ${labels[attr]}
+        ${ATTRIBUTE_LABELS[attr]}
       </button>
     `;
   }).join('');
@@ -192,8 +261,9 @@ export function createAttributeButtons(
   // Add click handlers
   container.querySelectorAll('.attr-filter-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if ((btn as HTMLButtonElement).disabled) return;
       const attr = btn.getAttribute('data-attr') as Attribute;
-      const newCategory = toggleAttribute(currentCategory, attr);
+      const newCategory = toggleAttribute(currentCategory, attr, availableCategories);
       if (newCategory) {
         onAttributeToggle(newCategory);
       }
@@ -206,7 +276,8 @@ export function createAttributeButtons(
  */
 export function updateAttributeButtons(
   containerId: string,
-  currentCategory: string
+  currentCategory: string,
+  availableCategories?: Iterable<string>
 ): void {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -218,13 +289,18 @@ export function updateAttributeButtons(
   
   container.style.display = 'flex';
   const selectedAttrs = new Set(extractAttributes(currentCategory));
+  const availableMap = buildAvailableCategoryMap(availableCategories);
   
   container.querySelectorAll('.attr-filter-btn').forEach(btn => {
-    const attr = btn.getAttribute('data-attr') as Attribute;
-    if (selectedAttrs.has(attr)) {
-      btn.classList.add('active');
-    } else {
-      btn.classList.remove('active');
-    }
+    const buttonEl = btn as HTMLButtonElement;
+    const attr = buttonEl.getAttribute('data-attr') as Attribute;
+    const state = getAttributeButtonState(currentCategory, attr, selectedAttrs, availableMap);
+    buttonEl.classList.toggle('active', state.isActive);
+    buttonEl.classList.toggle('disabled', state.isUnavailable);
+    buttonEl.disabled = state.isUnavailable;
+    buttonEl.setAttribute('aria-disabled', state.isUnavailable ? 'true' : 'false');
+    buttonEl.title = state.title;
+    buttonEl.style.opacity = state.isUnavailable ? '0.45' : '';
+    buttonEl.style.cursor = state.isUnavailable ? 'not-allowed' : '';
   });
 }

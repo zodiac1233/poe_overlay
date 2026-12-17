@@ -115,6 +115,7 @@ export interface UserSettings {
       showOptional?: boolean;
       groupByZone?: boolean;
       showTreeNodeDetails?: boolean;
+      autoDetectZones?: boolean;
       autoDetectLevelingSets?: boolean; // Auto-detect tree/gems/gear sets based on act/level (default: true)
     };
     hotkeys?: {

@@ -90,6 +90,11 @@ test('startup keeps healthy snapshots separate from cleanup copies, broken files
     assert.equal(fs.readdirSync(backups).length,2);
   }
   fs.writeFileSync(live,good);
+  const unchanged=await backupMerchantHistories(dir,1);
+  assert.equal(unchanged.success,true);
+  assert.equal(unchanged.totalBackups,0);
+  assert.equal(unchanged.cleanedOldBackups,0);
+  fs.writeFileSync(live,JSON.stringify({entries:[{id:2}]}));
   const saved=await backupMerchantHistories(dir,1);
   assert.equal(saved.totalBackups,1);
   assert.equal(saved.cleanedOldBackups,1);
