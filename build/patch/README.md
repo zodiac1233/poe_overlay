@@ -14,6 +14,12 @@ node build/patch/paired.cjs /path/to/previous/win-unpacked
 
 The script adds the standard elevation helper, runs the patch tests against a copy of the old release, builds the internal worker, wraps the new release with NSIS, verifies the update metadata and builds the standalone patch with the final Setup SHA-256. Distribute only XileHUD-Patch-...exe and XileHUD-Setup-...exe. XileHUD-fast-...exe is private to Setup. Rebuild the standalone patch if Setup is subsequently signed or otherwise changed. Include the Go license with binary distributions.
 
+## Restart behavior
+
+The standalone patch checks the installed process windows before shutdown. A hidden or minimized overlay and guide return to the tray without a splash or a wait for a visible window. For paired Setup the internal worker returns 3 for this successful background case, 0 for a normal restart, 2 for full Setup fallback and 1 for failure. The public installer's success code stays 0. Full Setup checks the same window titles before closing a running app. Install Now passes the current state to Setup in the child environment.
+
+The restart arguments apply to one launch. XileHUD requests a silent Windows notification with its new version after initialization. A silent install on quit does not relaunch the app. On Windows, check both modes with the overlay visible and hidden, then open XileHUD from the tray.
+
 ## Recovery and testing
 
 The patch verifies every packaged file before it asks the app to close. It stages changed files and backups on the same volume, marks the transaction pending, replaces the app archive last, and updates the Windows Apps entry. A failure restores the previous content. Rerun the same patch after an interrupted transaction. The user's settings and history stay outside the transaction. The previous uninstaller stays installed. A later automatic update may need a full download if its cached installer and block map disagree.

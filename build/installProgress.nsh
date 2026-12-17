@@ -9,6 +9,22 @@
   !include "getProcessInfo.nsh"
   Var pid
   Var xileBanner
+  Var xileTray
+  Var xilePrevious
+
+  ; Full installs use the existing per-user process check. Only the overlay
+  ; and guide count, even if a floating button or a dialog remains on screen.
+  !macro xileCheckWindow title
+    FindWindow $R5 "" "${title}"
+    ${If} $R5 != 0
+      System::Call 'user32::IsWindowVisible(p R5) i.R6'
+      System::Call 'user32::IsIconic(p R5) i.R7'
+      ${If} $R6 != 0
+      ${AndIf} $R7 == 0
+        StrCpy $xileTray 0
+      ${EndIf}
+    ${EndIf}
+  !macroend
 
   ; Return as soon as the process exits. Keep a grace period for slow exits.
   !macro waitForXileHUD deadline
@@ -28,6 +44,11 @@
   !macroend
 
   !macro customCheckAppRunning
+    ReadRegStr $xilePrevious SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion"
+    ${If} ${isUpdated}
+      ReadEnvStr $xileTray XILEHUD_UPDATE_TRAY
+    ${EndIf}
+    ClearErrors
     ${IfNot} ${Silent}
       StrCpy $xileBanner 1
     ${EndIf}
@@ -46,8 +67,15 @@
           ExecWait '"$PLUGINSDIR\xile-patch.exe" --setup "$INSTDIR"' $R0
           ${IfNot} ${Errors}
             ${If} $R0 == 0
+            ${OrIf} $R0 == 3
+              ; Exit 3 is a successful patch of a hidden or minimized app.
+              StrCpy $xileTray $R0
               Call XileFinishProgress
-              ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" ""
+              ${If} $xileTray == 3
+                ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated --xilehud-update-tray"
+              ${Else}
+                ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated"
+              ${EndIf}
               !insertmacro quitSuccess
             ${ElseIf} $R0 != 2
               ; The worker reported a failure. Leave any recovery data intact.
@@ -76,6 +104,12 @@
           Quit
         ${EndIf}
         xileClose:
+        ${If} $xileTray == ""
+          StrCpy $xileTray 1
+          !insertmacro xileCheckWindow "XileHUD Overlay"
+          !insertmacro xileCheckWindow "PoE1 Leveling Guide"
+          !insertmacro xileCheckWindow "PoE2 Leveling Guide"
+        ${EndIf}
         DetailPrint 'Closing ${PRODUCT_NAME}...'
         ReadEnvStr $R1 USERNAME
         nsExec::Exec 'taskkill /im "${APP_EXECUTABLE_FILENAME}" /fi "PID ne $pid" /fi "USERNAME eq $R1"'
@@ -123,6 +157,25 @@
   !macro customInstall
     ${IfNot} ${Silent}
       Call XileFinishProgress
+    ${EndIf}
+    ; Match one-click Setup's restart policy. A silent install on exit stays
+    ; closed. A fresh install keeps the default start without an update notice.
+    ${IfNot} ${Silent}
+    ${OrIf} ${isForceRun}
+      StrCpy $R1 ""
+      ${If} $xilePrevious != ""
+      ${AndIf} $xilePrevious != "${VERSION}"
+        StrCpy $R1 "--updated"
+      ${ElseIf} ${isUpdated}
+        StrCpy $R1 "--updated"
+      ${EndIf}
+      ${If} $xileTray == 1
+        StrCpy $R1 "$R1 --xilehud-update-tray"
+      ${EndIf}
+      ${If} $R1 != ""
+        ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "$R1"
+        !insertmacro quitSuccess
+      ${EndIf}
     ${EndIf}
   !macroend
 !endif

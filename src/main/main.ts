@@ -96,10 +96,13 @@ try {
 
 // Early minimal splash: show as soon as 'ready' fires so users get instant feedback even if
 // Windows Defender / extraction delays block JS event loop for a while after.
+// Launch arguments belong to this update only. Never change normal startup preferences.
+const justUpdated = process.argv.includes('--updated');
+const resumeInTray = process.argv.includes('--xilehud-update-tray');
 let earlySplash: BrowserWindow | null = null;
 app.once('ready', () => {
     try {
-        if (earlySplash) return;
+        if (resumeInTray || earlySplash) return;
         const { width, height } = screen.getPrimaryDisplay().workAreaSize;
         earlySplash = new BrowserWindow({
             width: 360,
@@ -666,7 +669,7 @@ class OverlayApp {
                 readyEvents?.removeListener('overlay-ready', finishStartup);
                 const focused = BrowserWindow.getFocusedWindow();
                 // A shortcut or tray action during startup may already have chosen a window.
-                if (!this.startupWindowChosen && !this.activeCapture && !this.levelingWindow && (!focused || focused === this.splashWindow)) {
+                if (!(resumeInTray && this.tray) && !this.startupWindowChosen && !this.activeCapture && !this.levelingWindow && (!focused || focused === this.splashWindow)) {
                     if (this.levelingOnlyMode) {
                         this.ensureLevelingWindow().show();
                     } else {
@@ -675,7 +678,20 @@ class OverlayApp {
                 }
                 starting = false;
                 this.closeSplash();
+                if (resumeInTray && this.levelingOnlyMode) this.ensureLevelingWindow();
                 this.registerSavedGuideHotkeys();
+                if (justUpdated) {
+                    try {
+                        this.tray?.displayBalloon({
+                            title: 'XileHUD updated to ' + getOverlayAppVersion(),
+                            content: resumeInTray && !this.startupWindowChosen
+                                ? 'XileHUD is running in the system tray.' : 'The update is complete.',
+                            noSound: true
+                        });
+                    } catch (error) {
+                        console.warn('[AutoUpdater] Could not show update notification', error);
+                    }
+                }
             };
             if (readyEvents && !this.overlayLoaded) {
                 readyEvents.once('overlay-ready', finishStartup);
@@ -691,6 +707,7 @@ class OverlayApp {
     }
 
     private showSplash(initial: string) {
+        if (resumeInTray) return;
         try {
             if (this.splashWindow && !this.splashWindow.isDestroyed()) {
                 this.updateSplash(initial);
@@ -1136,7 +1153,7 @@ class OverlayApp {
         };
 
         if (await showRestartDialog(dialogOptions)) {
-            app.relaunch();
+            app.relaunch({ args: process.argv.slice(1).filter(arg => arg !== '--updated' && arg !== '--xilehud-update-tray') });
             app.quit();
         }
     }
@@ -2357,10 +2374,19 @@ class OverlayApp {
         // Shared by the overlay, guide and settings. Register once per app.
         ipcMain.on('settings-install-update-now', () => {
             if (!this.updateDownloaded) return;
+            // The updater starts Setup as a child, then exits before Setup can
+            // inspect our windows. Pass the state only to that launch.
+            const overlay = this.overlayWindow;
+            const visible = overlay && !overlay.isDestroyed() && overlay.isVisible() && !overlay.isMinimized();
+            const previous = process.env.XILEHUD_UPDATE_TRAY;
             try {
+                process.env.XILEHUD_UPDATE_TRAY = visible || this.levelingWindow?.isShownOnDesktop() ? '0' : '1';
                 autoUpdater?.quitAndInstall(false, true);
             } catch (error) {
                 console.error('[Settings] Install update failed:', error);
+            } finally {
+                if (previous === undefined) delete process.env.XILEHUD_UPDATE_TRAY;
+                else process.env.XILEHUD_UPDATE_TRAY = previous;
             }
         });
 

@@ -66,12 +66,53 @@ func closeHandles(list []windows.Handle) {
 		windows.CloseHandle(h)
 	}
 }
-func stopApp(exe string, legacy bool) error {
+
+// Only the overlay and guide determine whether to open the UI on restart.
+// A floating shortcut, settings dialog or marker can remain visible in tray mode.
+func inTray(list []windows.Handle) bool {
+	if len(list) == 0 {
+		return false
+	}
+	ids := make(map[uint32]bool)
+	for _, h := range list {
+		if pid, err := windows.GetProcessId(h); err == nil {
+			ids[pid] = true
+		}
+	}
+	iconic, caption := user32.NewProc("IsIconic"), user32.NewProc("GetWindowTextW")
+	visible := false
+	cb := windows.NewCallback(func(hwnd, unused uintptr) uintptr {
+		window := windows.HWND(hwnd)
+		if !windows.IsWindowVisible(window) {
+			return 1
+		}
+		var pid uint32
+		windows.GetWindowThreadProcessId(window, &pid)
+		if !ids[pid] {
+			return 1
+		}
+		if minimized, _, _ := iconic.Call(hwnd); minimized != 0 {
+			return 1
+		}
+		var title [128]uint16
+		caption.Call(hwnd, uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
+		switch windows.UTF16ToString(title[:]) {
+		case "XileHUD Overlay", "PoE1 Leveling Guide", "PoE2 Leveling Guide":
+			visible = true
+			return 0
+		}
+		return 1
+	})
+	return windows.EnumWindows(cb, nil) == nil && !visible && len(ids) > 0
+}
+
+func stopApp(exe string, legacy bool, tray *bool) error {
 	list, err := running(exe)
 	defer closeHandles(list)
 	if err != nil || len(list) == 0 {
 		return err
 	}
+	*tray = inTray(list)
 	if legacy {
 		// 0.7.15 hides the overlay on WM_CLOSE. Give it a chance to exit first.
 		ids := make(map[uint32]bool)
@@ -134,8 +175,12 @@ func stopApp(exe string, legacy bool) error {
 
 // Keep the progress panel up until Electron shows its splash. Don't wait
 // indefinitely for a window on a system configured to start in the tray.
-func reopen(app string, ui *feedback) error {
-	cmd := exec.Command(app)
+func reopen(app string, ui *feedback, tray bool) error {
+	if tray {
+		ui.report("Updated. Returning XileHUD to the tray", 100)
+		return launch(app, "--updated", "--xilehud-update-tray")
+	}
+	cmd := exec.Command(app, "--updated")
 	cmd.Dir = filepath.Dir(app)
 	if err := cmd.Start(); err != nil {
 		return err
@@ -179,7 +224,7 @@ func reopen(app string, ui *feedback) error {
 	return nil
 }
 
-func install(p patch, dest string, ui *feedback) error {
+func install(p patch, dest string, ui *feedback, tray *bool) error {
 	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\`+p.GUID, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return incompatible
@@ -218,7 +263,7 @@ func install(p patch, dest string, ui *feedback) error {
 			return e
 		}
 		return key2.SetStringValue("DisplayVersion", v)
-	}, func() error { return stopApp(app, p.From == "0.7.15") }, ui.report}
+	}, func() error { return stopApp(app, p.From == "0.7.15", tray) }, ui.report}
 	changed, err := p.apply(i)
 	if err != nil {
 		return err
@@ -230,7 +275,7 @@ func install(p patch, dest string, ui *feedback) error {
 			message("XileHUD "+p.To+" is already installed.", 0x40)
 			return nil
 		}
-		if err = reopen(app, ui); err != nil {
+		if err = reopen(app, ui, *tray); err != nil {
 			return fmt.Errorf("Installed %s. Start XileHUD manually. %w", p.To, err)
 		}
 	}
@@ -250,6 +295,7 @@ func run() int {
 		return 1
 	}
 	var dest string
+	var tray bool
 	if setupHash == "" {
 		if len(os.Args) != 3 || os.Args[1] != "--setup" || os.Args[2] == "" {
 			return 2
@@ -265,12 +311,16 @@ func run() int {
 			message("Another installer is running. Try again when it finishes.", 0x30)
 			return 1
 		}
-		err = install(p, dest, ui)
+		err = install(p, dest, ui, &tray)
 		windows.CloseHandle(lock)
 	} else {
-		err = install(p, dest, ui)
+		err = install(p, dest, ui, &tray)
 	}
 	if err == nil {
+		// Internal Setup worker only. The public installer still returns zero.
+		if dest != "" && tray {
+			return 3
+		}
 		return 0
 	}
 	if errors.Is(err, incompatible) {

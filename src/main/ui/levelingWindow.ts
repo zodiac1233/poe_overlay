@@ -197,6 +197,10 @@ export class LevelingWindow {
     return !!this.window && !this.window.isDestroyed() && this.window.isVisible();
   }
 
+  isShownOnDesktop(): boolean {
+    return this.isVisible() && !this.window!.isMinimized();
+  }
+
   toggleWideMode(): void {
     this.isWideMode = !this.isWideMode;
     this.settingsService.update(this.getLevelingWindowKey(), (c) => ({
