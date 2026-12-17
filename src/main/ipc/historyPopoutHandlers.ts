@@ -68,13 +68,6 @@ export function registerHistoryPopoutIpc(deps: HistoryPopoutDeps) {
       trackOverlayWindow('history', win);
       loadingWin = win;
       pendingPayload = payload || {};
-      win.webContents.on('did-fail-load', (_e2, code, desc) => {
-        console.warn('[History] Popout failed to load', code, desc);
-        if (loadingWin === win) {
-          loadingWin = null;
-          pendingPayload = null;
-        }
-      });
       win.on('closed', () => {
         if (historyPopoutWindowRef.current === win) {
           historyPopoutWindowRef.current = null;
@@ -87,20 +80,19 @@ export function registerHistoryPopoutIpc(deps: HistoryPopoutDeps) {
       });
       historyPopoutWindowRef.current = win;
 
-      win.webContents.once('did-finish-load', () => {
-        try {
-          if (loadingWin !== win) return;
-          const initialPayload = pendingPayload;
-          loadingWin = null;
-          pendingPayload = null;
-          if (!isWindowUsable(win) || initialPayload == null) return;
-          win.webContents.send('update-history-popout', initialPayload);
-        } catch (err: any) {
-          console.warn('[History] Failed to update popout', err);
-        }
-      });
-
-      void win.loadURL(dataUrl);
+      try {
+        await win.loadURL(dataUrl);
+        if (loadingWin !== win || !isWindowUsable(win)) return { ok: false, error: 'closed' };
+        // Updates while loading replace the initial payload.
+        const initialPayload = pendingPayload;
+        loadingWin = null;
+        pendingPayload = null;
+        win.webContents.send('update-history-popout', initialPayload);
+      } catch (error) {
+        // A failed load must not leave a blank window available for reuse.
+        if (!win.isDestroyed()) win.destroy();
+        throw error;
+      }
       return { ok: true, exists: false };
     } catch (e: any) {
       return { ok: false, error: e?.message || 'failed' };

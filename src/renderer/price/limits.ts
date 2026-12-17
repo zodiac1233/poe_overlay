@@ -7,7 +7,7 @@ function age(ms: number) {
   return Math.floor(ms / 1000 / unit) + (unit === 1 ? 's' : unit === 60 ? 'm' : 'h') + ' ago';
 }
 
-export function searchLimits(search: HTMLButtonElement, state: () => { busy: boolean; due: number; retryAt: number }) {
+export function searchLimits(search: HTMLButtonElement, state: () => { busy: boolean; due: number; retryAt: number; deferredUntil: number }) {
   // A disabled button doesn't reliably receive mouse events in Chromium.
   const control = document.getElementById('searchControl')!;
   const tip = document.getElementById('tradeLimits')!;
@@ -56,12 +56,16 @@ export function searchLimits(search: HTMLButtonElement, state: () => { busy: boo
     tip.hidden = false;
     search.setAttribute('aria-describedby', tip.id);
     const now = Date.now();
-    const { busy, due, retryAt } = state();
+    const { busy, due, retryAt, deferredUntil } = state();
     const wait = Math.max(retryAt, limits.readyAt);
     const remaining = (until: number) => Math.ceil((until - now) / 1000) + 's';
-    status.textContent = due > now ? 'Queued · ' + remaining(due)
-      : busy && retryAt <= now ? 'Searching…'
+    const active = limits.pending;
+    status.textContent = active ? (active.endpoint === 'search' ? 'Searching' : 'Fetching listings') +
+      ' · ' + (Math.max(0, now - active.startedAt) / 1000).toFixed(1) + 's'
       : wait > now ? 'Cooldown · ' + remaining(wait)
+      : deferredUntil > now ? 'Auto delay · ' + remaining(deferredUntil)
+      : due > now ? 'Queued · ' + remaining(due)
+      : busy ? 'Searching…'
       : limits.autoAt > now ? 'Auto delay · ' + remaining(limits.autoAt)
       : 'Ready';
     status.classList.toggle('waiting', wait > now || due > now || limits.autoAt > now);

@@ -119,6 +119,7 @@ export interface PriceViewport {
 
 export type TradeLimit = { rule: string; seconds: number; used: number; limit: number };
 export type TradeLimits = {
+  pending?: { endpoint: 'search' | 'fetch'; startedAt: number };
   windows: Array<{ endpoint: 'search' | 'fetch'; observedAt: number; rules: TradeLimit[] }>;
   readyAt: number;
   autoAt: number;
@@ -189,6 +190,7 @@ export type PriceResponse = {
   retryAt?: number;
   readyAt?: number;
   deferred?: boolean;
+  manualAt?: number;
   rates?: LocalRates;
 };
 export type PricePreferences = Pick<PriceContext, 'league' | 'status' | 'signedInMode' | 'side' | 'tolerance'> & PriceSettings;

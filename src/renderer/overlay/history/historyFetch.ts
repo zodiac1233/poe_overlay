@@ -9,13 +9,14 @@
  * - Trigger UI updates
  */
 
-import { historyState, keyForRow, canonicalTs } from './historyData';
+import { mergeSales } from '../../../shared/historySales';
+import { historyState, pendingHistoryDelete, saveHistory } from './historyData';
 import { refreshResults } from './historyResults';
-import { addToTotals, recomputeTotalsFromEntries } from './historyTotals';
+import { recomputeTotalsFromEntries } from './historyTotals';
 import { nextAllowedRefreshAt, updateHistoryRefreshButton, setRateLimitInfo, parseRateLimitHeaders } from './historyRateLimit';
 import { currentLogin, setHistoryAccess, updateSessionUI } from './sessionManager';
 import { formatLeagueLabel } from './historyLeague';
-import { escapeHtml, normalizeCurrency } from '../utils';
+import { escapeHtml } from '../utils';
 import { POE1_LEAGUE_ENDED, POE2_LEAGUE_ENDED, LEAGUE_ENDED_MESSAGE, LEAGUE_ENDED_TOOLTIP } from '../../../shared/leagueStatus';
 
 // Tab activation, manual refresh and the timer can all overlap. Each league
@@ -59,38 +60,15 @@ async function handleRateLimitedResponse(
   renderListCallback: (renderDetailCallback: (idx: number) => void) => void,
   renderDetailCallback: (idx: number) => void
 ): Promise<void> {
-  // Treat rate-limit responses as a refresh attempt for timestamp purposes
-  historyState.lastRefreshAt = Date.now();
+  // A failed attempt must not change the displayed last successful sync.
+  if (res.headers) setRateLimitInfo(res.headers);
+  const retry = Number(res.retryAfter);
+  const headers = { ...res.headers };
+  if (retry > 0 && !headers['retry-after']) headers['retry-after'] = String(Math.ceil(retry));
+  historyState.rateLimitUntil = Math.max(historyState.rateLimitUntil || 0,
+    parseRateLimitHeaders(headers, 429), retry > 0 ? Date.now() + retry * 1000 : 0);
 
-  const retryAfter = Number((res as any)?.retryAfter || 0) || 0;
-  if (retryAfter > 0) {
-    const until = Date.now() + (retryAfter * 1000);
-    historyState.rateLimitUntil = Math.max(historyState.rateLimitUntil || 0, until);
-  }
-
-  const info = document.getElementById("historyInfoBadge");
-  if (info) {
-    (info as HTMLElement).style.display = "";
-    const until = nextAllowedRefreshAt();
-    const login = currentLogin();
-    const store = historyState.store;
-    const tick = () => {
-      if (currentLogin() !== login || historyState.store !== store) return;
-      const ms = Math.max(0, until - Date.now());
-      const s = Math.ceil(ms / 1000);
-      const mins = Math.floor(s / 60);
-      const secs = s % 60;
-      if (mins > 0) {
-        (info as HTMLElement).textContent = `Rate limited • ${mins}m ${secs}s`;
-      } else {
-        (info as HTMLElement).textContent = `Rate limited • ${s}s`;
-      }
-      if (ms > 0) setTimeout(tick, 1000);
-      else (info as HTMLElement).style.display = "none";
-    };
-    tick();
-  }
-
+  historyState.lastResponseStatus = 429;
   try { updateHistoryRefreshButton(); } catch {}
 
   if (!historyState.store.entries?.length) {
@@ -123,6 +101,8 @@ export async function refreshHistory(
 ): Promise<boolean | void> {
   // PoE1 merchant history is now enabled - removed PoE1 mode check
   
+  if (historyState.store.unreadable) return;
+
   // Defensive: log the types we were passed (helps diagnose minified t() errors)
   try {
     const rlType = typeof renderListCallback;
@@ -210,6 +190,8 @@ export async function refreshHistory(
   pendingRefreshes.set(store, login);
   try {
     const res = await (window as any).electronAPI.poeFetchHistory(league);
+    const deletion = pendingHistoryDelete(store);
+    if (deletion) await deletion;
     // Changing leagues while a request is in flight must never mix two histories.
     if (!isCurrent() || (res?.league && res.league !== league)) return;
     
@@ -234,12 +216,7 @@ export async function refreshHistory(
       
       // Save the name of the league that ended
       historyState.store.endedLeague = historyState.league;
-      try {
-        await (window as any).electronAPI.historySave(historyState.store, historyState.league);
-        console.log(`[History] League "${historyState.league}" ended - saved to prevent future fetches`);
-      } catch (e) {
-        console.warn('[History] Failed to save endedLeague:', e);
-      }
+      const saved = await saveHistory(store, league);
       if (!isCurrent()) return;
       
       // Show cached data if available
@@ -255,7 +232,7 @@ export async function refreshHistory(
       const info = document.getElementById("historyInfoBadge");
       if (info) {
         (info as HTMLElement).style.display = "";
-        (info as HTMLElement).textContent = LEAGUE_ENDED_MESSAGE;
+        (info as HTMLElement).textContent = saved ? LEAGUE_ENDED_MESSAGE : 'League ended. Could not save history.';
         (info as HTMLElement).title = LEAGUE_ENDED_TOOLTIP;
         // Keep the badge visible permanently for ended leagues
       }
@@ -266,7 +243,10 @@ export async function refreshHistory(
     
     // ========== Handle Fetch Failure ==========
     if (!(res as any)?.ok) {
-      historyState.lastRefreshAt = Date.now();
+      if (res?.status !== 401) {
+        historyState.rateLimitUntil = Math.max(historyState.rateLimitUntil || 0,
+          Date.now() + 30_000, parseRateLimitHeaders(res?.headers ?? {}, res?.status));
+      }
       
       // Only a current 401 invalidates the login. A failed request, a busy
       // site or an unexpected page shouldn't make a signed-in user log in again.
@@ -321,162 +301,24 @@ export async function refreshHistory(
       historyState.store.lastFetchAt = now;
 
       // Save timestamp even when no data returned (critical for rate limiting!)
-      try {
-        await (window as any).electronAPI.historySave(historyState.store, historyState.league);
-      } catch (e) {
-        console.warn('[History] Failed to save timestamp after empty response:', e);
-      }
-
+      const saved = await saveHistory(store, league);
       if (!isCurrent()) return;
       if (!hasExistingEntries) {
         histList.innerHTML = `<div class="no-mods" style="padding:8px;">No merchant trades yet in ${escapeHtml(leagueLabel)}. Use the league button above to change leagues.</div>`;
       } else {
         refreshResults(renderListCallback, renderDetailCallback, historyState.selectedIndex, true);
-        showInfoBadge('No new trades. Showing saved history.');
+        if (saved) showInfoBadge('No new trades. Showing saved history.');
       }
+      if (!saved) showInfoBadge('Could not save history.', 8000);
 
       try { updateHistoryRefreshButton(); } catch {}
       return;
     }
     
     // ========== Normalize and Merge Data ==========
-    const normalized = rows.map((r: any) => {
-      // Extract item_id from various possible locations
-      let itemId = r.item_id || r.itemId;
-      
-      // If not at root, check inside item.id (this is where GGG puts it)
-      if (!itemId) {
-        const item = r.item || (r.data && r.data.item);
-        if (item && typeof item === 'object' && item.id) {
-          itemId = item.id;
-        }
-      }
-      
-      return {
-        time: r.time || r.listedAt || r.date,
-        item_id: itemId,
-        price: r.price || (r.amount ? { amount: r.amount, currency: r.currency } : undefined),
-        item: r.item || (r.data && r.data.item) || r,
-        note: r.note || (r.price && r.price.raw),
-        ts: canonicalTs(r)
-      };
-    });
-    
-    // Helper: Check if an entry has complete item data
-    const isCompleteEntry = (r: any): boolean => {
-      const item = r.item;
-      if (!item || item === null) return false;
-      if (typeof item === 'object' && !item.name && !item.typeLine && !item.baseType) {
-        return false;
-      }
-      return true;
-    };
-    
-    // Helper: Generate unique key using item_id + time (most reliable)
-    // For old entries without item_id at root level, try to extract from item.id
-    const getEntryKey = (r: any): string => {
-      let itemId = r.item_id || r.itemId || '';
-      const time = r.time || r.ts || '';
-      
-      // For old entries, item_id might be inside item.id
-      if (!itemId && r.item && typeof r.item === 'object') {
-        itemId = r.item.id || '';
-      }
-      
-      // item_id + time is the most reliable key (even incomplete entries have this)
-      if (itemId && time) {
-        return `${itemId}##${time}`;
-      }
-      
-      // Fallback for very old data without item_id: use item name
-      const item = r.item;
-      let itemName = '';
-      if (item && typeof item === 'object') {
-        itemName = item.name || item.typeLine || item.baseType || '';
-      }
-      
-      if (itemName && time) {
-        return `${itemName}##${time}`;
-      }
-      
-      // Last resort: just time (should never happen with GGG API data)
-      return `##${time}`;
-    };
-    
-    // Counters and flags
-    let newCount = 0;
-    let replacedCount = 0;
-    let incompleteCount = 0;
-    let backfilledCount = 0;
-    let needsPersist = false;
-    
-    // Build map of existing entries by their unique key (item_id + time)
-    // Also backfill item_id for old entries that have it in item.id but not at root
-    const existingEntriesMap = new Map<string, any>();
-    for (const entry of (historyState.store.entries || [])) {
-      // Backfill item_id from item.id if missing at root level (for old data compatibility)
-      const entryAny = entry as any;
-      if (!entryAny.item_id && entryAny.item && typeof entryAny.item === 'object' && entryAny.item.id) {
-        entryAny.item_id = entryAny.item.id;
-        backfilledCount++;
-        needsPersist = true;
-      }
-      
-      const key = getEntryKey(entry);
-      existingEntriesMap.set(key, entry);
-    }
-    
-    if (backfilledCount > 0) {
-      console.log(`[History] 🔧 Backfilled item_id for ${backfilledCount} old ${backfilledCount === 1 ? 'entry' : 'entries'}`);
-    }
+    const { newCount, replacedCount, incompleteCount, backfilledCount } = mergeSales(store.entries, rows);
+    let needsPersist = newCount + replacedCount + backfilledCount > 0;
 
-    // Process each normalized entry
-    for (const entry of normalized) {
-      const key = getEntryKey(entry);
-      const existingEntry = existingEntriesMap.get(key);
-      const isComplete = isCompleteEntry(entry);
-      
-      if (!isComplete) {
-        incompleteCount++;
-      }
-      
-      if (!existingEntry) {
-        // New entry (complete or incomplete) - add it
-        historyState.store.entries.push(entry);
-        addToTotals(historyState.store, entry.price);
-        newCount++;
-        needsPersist = true;
-      } else {
-        // Entry already exists - check if we should replace it
-        const existingIsComplete = isCompleteEntry(existingEntry);
-        
-        if (!existingIsComplete && isComplete) {
-          // Replace incomplete entry with complete one
-          console.log(`[History] Replacing incomplete entry with complete data for ${key}`);
-          
-          // Remove old totals
-          const oldPrice = existingEntry.price || (existingEntry.amount ? { amount: existingEntry.amount, currency: existingEntry.currency } : undefined);
-          if (oldPrice && oldPrice.currency && oldPrice.amount) {
-            const cur = normalizeCurrency(oldPrice.currency);
-            historyState.store.totals[cur] = Math.max(0, (historyState.store.totals[cur] || 0) - oldPrice.amount);
-          }
-          
-          // Replace entry
-          const index = historyState.store.entries.indexOf(existingEntry);
-          if (index !== -1) {
-            historyState.store.entries[index] = entry;
-          }
-          
-          // Add new totals
-          addToTotals(historyState.store, entry.price);
-          
-          replacedCount++;
-          needsPersist = true;
-        }
-        // If both are complete or both are incomplete, keep existing (no change)
-      }
-    }
-    
     // Log summary
     if (incompleteCount > 0) {
       console.warn(`[History] Received ${incompleteCount} incomplete ${incompleteCount === 1 ? 'entry' : 'entries'} (item: null). Keeping for price data - will be replaced when complete data arrives.`);
@@ -508,12 +350,10 @@ export async function refreshHistory(
     historyState.store.lastFetchAt = refreshTs;
     refreshResults(renderListCallback, renderDetailCallback);
 
-    if (needsPersist) {
-      try {
-        await (window as any).electronAPI.historySave(historyState.store, historyState.league);
-      } catch {}
+    if (needsPersist && !await saveHistory(store, league) && isCurrent()) {
+      showInfoBadge('Could not save history. New trades are in memory only.', 8000);
     }
-    
+
     try {
       updateHistoryRefreshButton();
     } catch {}

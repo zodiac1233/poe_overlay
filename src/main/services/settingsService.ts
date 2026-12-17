@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { writeJsonAtomic } from './atomicJson.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { FeatureConfig } from '../features/featureTypes.js';
@@ -243,6 +245,7 @@ export interface UserSettings {
   // Rate limit persistence
   rateLimitRules?: string; // Last known rate limit rules (e.g., "5:60:60,10:600:120")
   rateLimitState?: string; // Last known rate limit state (e.g., "0:60:55,3:600:510")
+  rateLimitUntil?: number; // Absolute deadline, including Retry-After and IP limits
   rateLimitTimestamp?: number; // Timestamp when rate limit info was saved (ms since epoch)
   // Client.txt path settings for zone auto-detection - separate for POE1 and POE2
   clientTxtPathPoe1?: string; // POE1 Client.txt path
@@ -270,6 +273,7 @@ export interface UserSettings {
 export class SettingsService {
   private settings: UserSettings = {};
   private configPath: string;
+  private readOnly = false;
 
   constructor(configDir: string) {
     this.configPath = path.join(configDir, 'settings.json');
@@ -277,27 +281,48 @@ export class SettingsService {
   }
 
   private load(): void {
+    let raw: string;
     try {
-      if (fs.existsSync(this.configPath)) {
-        const raw = fs.readFileSync(this.configPath, 'utf8');
-        this.settings = JSON.parse(raw);
+      raw = fs.readFileSync(this.configPath, 'utf8');
+    } catch (error: any) {
+      if (error.code === 'ENOENT') return;
+      // Startup immediately writes migrations. Never overwrite a profile we couldn't read.
+      this.readOnly = true;
+      console.warn('Settings unavailable. Changes will only last until restart.');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('Expected a settings object.');
+      this.settings = parsed;
+    } catch {
+      const backup = this.configPath + '.' + randomUUID() + '.bak';
+      try {
+        fs.copyFileSync(this.configPath, backup, fs.constants.COPYFILE_EXCL);
+        console.warn('Saved a backup of malformed settings before using defaults.');
+      } catch {
+        this.readOnly = true;
+        console.warn('Could not back up settings. Changes will only last until restart.');
       }
-    } catch (error) {
-      console.warn('Failed to load settings:', error);
-      this.settings = {};
     }
   }
 
   private save(): void {
+    if (this.readOnly) return;
     try {
-      const dir = path.dirname(this.configPath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      fs.writeFileSync(this.configPath, JSON.stringify(this.settings, null, 2));
+      writeJsonAtomic(this.configPath, this.settings);
     } catch (error) {
       console.error('Failed to save settings:', error);
     }
+  }
+
+  // Commit related fields together. Undefined clears a saved preference.
+  setMany(values: Partial<UserSettings>): void {
+    Object.assign(this.settings, values);
+    for (const key of Object.keys(values) as (keyof UserSettings)[]) {
+      if (values[key] === undefined) delete this.settings[key];
+    }
+    this.save();
   }
 
   get<K extends keyof UserSettings>(key: K): UserSettings[K] {
@@ -310,9 +335,7 @@ export class SettingsService {
   }
 
   update<K extends keyof UserSettings>(key: K, updater: (current: UserSettings[K]) => UserSettings[K]): void {
-    const before = this.settings[key];
     this.settings[key] = updater(this.settings[key]);
-    const after = this.settings[key];
     this.save();
   }
 

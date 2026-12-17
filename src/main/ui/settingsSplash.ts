@@ -48,6 +48,7 @@ function getAppVersion(): string {
 }
 
 export interface SettingsSplashParams {
+  downloadedVersion?: () => string | undefined;
   settingsService: SettingsService;
   featureService: any; // FeatureService
   currentHotkey: string;
@@ -245,6 +246,14 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
     priceHotkey,
     priceReady
   );
+  const downloadError = () => {
+    if (!window.isDestroyed()) window.webContents.send('settings-update-failed');
+  };
+  autoUpdater?.on('error', downloadError);
+  window.once('closed', () => autoUpdater?.removeListener('error', downloadError));
+  window.webContents.once('did-finish-load', () => {
+    if (!window.isDestroyed() && params.downloadedVersion?.()) window.webContents.send('settings-update-downloaded');
+  });
   window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 
     // Show when ready
@@ -262,7 +271,7 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
 
     // The main process broadcasts completed downloads to all open windows.
     window.webContents.ipc.on('settings-check-updates', async (event) => {
-      const result = await checkSettingsUpdate(appVersion, app.isPackaged ? autoUpdater : null);
+      const result = await checkSettingsUpdate(appVersion, app.isPackaged ? autoUpdater : null, params.downloadedVersion?.());
       if (!event.sender.isDestroyed()) event.reply('settings-update-result', result);
     });
 
@@ -1818,6 +1827,13 @@ function buildSettingsSplashHtml(
         }
       });
       
+      ipcRenderer.on('settings-update-failed', () => {
+        const status = document.getElementById('updateStatus');
+        if (status && status.textContent.includes('Downloading')) {
+          status.className = 'update-status error';
+          status.textContent = 'Download failed. Try again or use GitHub Releases.';
+        }
+      });
       // Listen for update downloaded notification
       ipcRenderer.on('settings-update-downloaded', (event, info) => {
         const updateStatus = document.getElementById('updateStatus');

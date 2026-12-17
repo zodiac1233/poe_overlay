@@ -651,7 +651,9 @@ export function renderHistoryDetail(idx: number): void {
       
       // Delete the entry
       const nextRow = historyState.displayItems[historyState.selectedIndex]?.parentGroupIndex ?? historyState.selectedIndex;
+      const store = historyState.store;
       const success = await deleteHistoryEntry(btnIdx);
+      if (historyState.store !== store) return;
       
       if (success) {
         // Recompute totals

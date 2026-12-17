@@ -579,7 +579,12 @@
           "description": "Give the Smithing Tools to Renly and speak to Leitis",
           "reward": "Salvaging Bench",
           "checkable": true,
-          "zoneId": "g1_town"
+          "zoneId": "g1_town",
+          "zoneReward": {
+            "label": "Salvaging Bench",
+            "hint": "Give the Smithing Tools to Renly on your first character.",
+            "visitOnly": true
+          }
         },
         {
           "id": "poe2_a1_town6_2",
@@ -1398,7 +1403,13 @@
           "description": "Give the Corpse-snake Venom to Servi and drink one draught",
           "hint": "Choose 25% increased Stun Threshold, 30% increased Elemental Ailment Threshold or 25% increased Mana Regeneration Rate.",
           "checkable": true,
-          "zoneId": "g3_town"
+          "zoneId": "g3_town",
+          "zoneReward": {
+            "label": "Venom Draught",
+            "hint": "Give the Corpse-snake Venom to Servi and drink one draught.",
+            "visitOnly": true
+          },
+          "reward": "Venom Draught"
         },
         {
           "id": "poe2_a3_core_servi",
@@ -1686,7 +1697,12 @@
           "zone": "Molten Vault",
           "description": "Open the sluice gate, defeat Mektul and take the Hammer of Kamasa",
           "checkable": true,
-          "zoneId": "g3_9"
+          "zoneId": "g3_9",
+          "zoneReward": {
+            "label": "Forgemaster's Bench",
+            "hint": "Defeat Mektul and take the Hammer of Kamasa.",
+            "visitOnly": true
+          }
         },
         {
           "id": "poe2_a3_vault_return",
@@ -1704,7 +1720,12 @@
           "description": "Give the Hammer of Kamasa to Oswald",
           "reward": "Forgemaster's Bench",
           "checkable": true,
-          "zoneId": "g3_town"
+          "zoneId": "g3_town",
+          "zoneReward": {
+            "label": "Forgemaster's Bench",
+            "hint": "Give the Hammer of Kamasa to Oswald.",
+            "visitOnly": true
+          }
         },
         {
           "id": "poe2_a3_return_city",
@@ -2261,14 +2282,19 @@
           "hint": "Tawhoa offers Dexterity or Lightning Resistance, Tasalio offers Intelligence or Cold Resistance, and Ngamahu offers Strength or Fire Resistance.",
           "checkable": true,
           "zoneId": "g4_4_2",
-          "reward": "Three tattoos"
+          "reward": "Three tattoos",
+          "zoneReward": {
+            "label": "Three tattoos",
+            "hint": "Choose one tattoo from each of the three ancestors.",
+            "visitOnly": true
+          }
         },
         {
           "id": "poe2_a4_halls_3",
           "zoneReward": {
             "id": "a4-ancestors",
             "passives": 2,
-            "hint": "Choose three tattoos. Take Yama's Silver Coin to Navali in the Trial of the Ancestors."
+            "hint": "Take Yama's Silver Coin to Navali in the Trial of the Ancestors."
           },
           "type": "kill_boss",
           "zone": "Halls of the Dead",
@@ -2718,7 +2744,8 @@
           "hint": "The Den of Pleasure is also accessible here. This route visits it from the Undercroft.",
           "checkable": true,
           "zoneId": "g5_10",
-          "nextZoneId": "g5_11"
+          "nextZoneId": "g5_11",
+          "sideZoneId": "g5_4"
         },
         {
           "id": "poe2_a5_templar_busts",
@@ -2776,7 +2803,8 @@
           "description": "Defeat Armando, the Showman and use the Book of Specialisation",
           "reward": "+2 Weapon Set Passive Skill Points",
           "checkable": true,
-          "zoneId": "g5_4"
+          "zoneId": "g5_4",
+          "catchUp": "a5-den"
         },
         {
           "id": "poe2_a5_den_return",
@@ -2785,7 +2813,8 @@
           "description": "Return to the Undercroft",
           "checkable": true,
           "zoneId": "g5_4",
-          "nextZoneId": "g5_12"
+          "nextZoneId": "g5_12",
+          "catchUp": "a5-den"
         },
         {
           "id": "poe2_a5_undercroft_cradle",
@@ -2794,7 +2823,8 @@
           "description": "Find the exit to the Cradle of the Nine",
           "checkable": true,
           "zoneId": "g5_12",
-          "nextZoneId": "g5_13"
+          "nextZoneId": "g5_13",
+          "catchUp": "a5-den"
         },
         {
           "id": "poe2_a5_cradle_cedrus",

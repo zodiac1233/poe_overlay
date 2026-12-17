@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 // PoE1 Divination Cards module
 import { applyFilterChipChrome, type ChipChrome, escapeHtml } from "../../../utils";
@@ -60,6 +61,7 @@ function setCharacterTabActive(): void {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   (window as any).__lastPanel = 'poe1-divination-cards';
   setCharacterTabActive();
   const panel = ensurePanel();
@@ -68,12 +70,14 @@ export async function show(): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getPoe1DivinationCards?.();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { 
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Divination Cards. ${catalogHelp(data?.error)}</div>`;
       return; 
     }
     render(data.items || []);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Divination Cards. ${catalogHelp(e)}</div>`;
   }
 }

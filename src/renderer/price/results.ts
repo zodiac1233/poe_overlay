@@ -4,7 +4,7 @@ import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
 import { element, implicitBadge } from './filters';
 import { runeIcons } from './runeArt';
-import { money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
+import { comparable, money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
 import { currencyId } from '../../shared/historyPrices';
 
 const info = document.getElementById('resultInfo')!;
@@ -323,7 +323,7 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
     const available = page.filter(offer => offer.price?.amount).length;
     const note = (result.progress ? result.progress + ' · ' : '') + (!result.rates ? 'Checking exchange rates…' :
       !unit ? 'Asking prices · Hover to compare, click for details.' :
-      !available ? 'No recent rates for this league. Showing asking prices.' :
+      !available || !comparable(page) ? 'No recent rates for this league. Showing asking prices.' :
       'Sorted by ' + formatCurrencyLabel(unit) + ' value · ' + (available < page.length ?
         available + ' of ' + page.length + ' priced locally' : 'Local rates'));
     const offers = page.map(({ row }) => {

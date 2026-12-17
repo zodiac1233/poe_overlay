@@ -81,6 +81,10 @@ export class CampaignZones {
     const label = normalize(name);
     const matches = this.byName.get(label);
     if (!matches) return null;
+    // The client can confirm a precise area code without the guide's qualifier.
+    // Preserve the previous variant only for the same display name.
+    if (previous && / \((?:blocked|hostile)\)$/i.test(previous.zoneName) &&
+        normalize(previous.zoneName.replace(/ \([^)]+\)$/, '')) === label) return previous;
     if (matches.length === 1) return matches[0];
     if (previous && matches.includes(previous)) return previous;
     // The guide still shows the old act when the first area of the next act

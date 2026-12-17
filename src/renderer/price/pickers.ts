@@ -106,10 +106,17 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
   const tools = element('div', '', 'tools');
   tools.append(query, active);
   head.append(element('p', 'Choose modifiers to replace automatic modifier picks. P3+ accepts P1 through P3. Any allows unknown tiers.'), keep, tools);
+  // A programmatic click can leave the search field focused. Electron 28
+  // can crash if the dialog closes and the filter rows rebuild in that state.
+  const applyRules = (next?: PickRules) => {
+    query.blur();
+    dialog.close();
+    commit(next);
+  };
   const defaults = element('button', 'Restore defaults');
-  defaults.onclick = () => { dialog.close(); commit(); };
+  defaults.onclick = () => applyRules();
   const save = element('button', 'Save and apply', 'primary');
-  save.onclick = () => { dialog.close(); commit({ properties: properties.checked, thresholds: rules }); };
+  save.onclick = () => applyRules({ properties: properties.checked, thresholds: rules });
   footer.prepend(defaults);
   footer.append(save);
   const here = new Set(item.filters.flatMap(f => f.rules?.map(r => r.id) ?? []));

@@ -10,6 +10,16 @@ import * as path from 'path';
 import { shell, BrowserWindow } from 'electron';
 import { canonicalTs } from '../../shared/historyTimestamp.js';
 
+import { cleanItemText, resolveItemRarity } from '../../shared/historyItem.js';
+import { currencyId } from '../../shared/historyPrices.js';
+
+function escapeCsv(value: unknown): string {
+  let str = String(value ?? '');
+  // Keep text literal when opened in a spreadsheet, including after whitespace.
+  if (typeof value !== 'number' && /^\s*[=+@-]/.test(str)) str = "'" + str;
+  return /[\r\n,"]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
+}
+
 export interface HistoryEntry {
   time?: number | string;
   listedAt?: number | string;
@@ -75,22 +85,13 @@ export class MerchantHistoryExportService {
         const dateStr = timestamp ? new Date(timestamp).toISOString() : '';
         
         const item = entry.item || (entry.data && entry.data.item);
-        const itemName = item?.name || '';
-        const itemType = item?.typeLine || item?.baseType || '';
-        const rarity = item?.rarity || '';
-        
-        const priceAmount = entry.price?.amount || entry.amount || '';
-        const priceCurrency = entry.price?.currency || entry.currency || '';
+        const itemName = cleanItemText(item?.name);
+        const itemType = cleanItemText(item?.typeLine) || cleanItemText(item?.baseType);
+        const rarity = item ? resolveItemRarity(item).label : '';
+        const priceAmount = entry.price?.amount ?? entry.amount ?? '';
+        const rawCurrency = entry.price?.currency || entry.currency || '';
+        const priceCurrency = currencyId(rawCurrency) || rawCurrency;
         const note = entry.note || '';
-
-        // Escape CSV values
-        const escapeCsv = (val: any): string => {
-          const str = String(val || '');
-          if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-            return `"${str.replace(/"/g, '""')}"`;
-          }
-          return str;
-        };
 
         csvLines.push([
           escapeCsv(dateStr),

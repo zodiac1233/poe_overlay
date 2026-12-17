@@ -57,6 +57,14 @@ export class HistoryAutoRefresh {
     }
   }
 
+  // A manual refresh starts a full interval. The short initial delay only
+  // applies when starting a new session.
+  reschedule(): void {
+    if (this.initialTimeout) clearTimeout(this.initialTimeout);
+    this.initialTimeout = null;
+    this.scheduleNextRun();
+  }
+
   private scheduleNextRun(): void {
     if (!this.refreshCallback) return;
 
@@ -101,7 +109,7 @@ export class HistoryAutoRefresh {
    * Check if auto-refresh is currently running
    */
   isRunning(): boolean {
-    return this.initialTimeout !== null || this.scheduledTimeout !== null;
+    return this.refreshCallback !== null;
   }
 
   /**

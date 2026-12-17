@@ -2790,7 +2790,7 @@ function receiveTracking(status, live) {
   let end = first;
   while (end < steps.length && zonesMatch(steps[end].zoneId, source)) end++;
   const visit = steps.slice(first, end);
-  const exit = visit.find(s => s.nextZoneId && !state.completedSteps.has(s.id)) || visit.find(s => s.nextZoneId);
+  const exits = visit.filter(s => s.nextZoneId || s.alternativeNextZoneId);
 
   // A side trip (including any of the three dreams) doesn't finish the hub.
   // Check the full list here so hiding optional tasks doesn't change detection.
@@ -2802,17 +2802,23 @@ function receiveTracking(status, live) {
   }
 
   if (state.autoDetectMode === 'strict' && !zonesMatch(previous, source)) return;
+  // Only bypass explicitly marked catch-up visits, and only at the
+  // destination immediately after them. Never grant a reward by travelling.
+  let after = end;
+  while (steps[after]?.catchUp && (steps[after].catchUp === true || collectedRewards.has(steps[after].catchUp))) after++;
+  const bypass = after > end && zonesMatch((steps[after] || acts[state.currentActIndex + 1]?.steps[0])?.zoneId, zoneId);
   if (state.autoDetectMode !== 'trust') {
     // Hiding optional visits can remove a whole section of the route.
     // Keep both the actual exit and the next visible destination valid.
     const nextVisible = !state.showOptional && (steps[end] || visibleActSteps(acts[state.currentActIndex + 1] || { steps: [] })[0]);
-    if (!zonesMatch(exit?.nextZoneId, zoneId) && !zonesMatch(exit?.alternativeNextZoneId, zoneId) &&
-        !zonesMatch(nextVisible?.zoneId, zoneId)) return;
-  } else if (!exit && overlayVersion === 'poe2') {
+    if (!exits.some(s => zonesMatch(s.nextZoneId, zoneId) || zonesMatch(s.alternativeNextZoneId, zoneId)) &&
+        !bypass && !zonesMatch(nextVisible?.zoneId, zoneId)) return;
+  } else if (!exits.length && overlayVersion === 'poe2') {
     // Leaving the Refuge cannot confirm that the final reward was claimed.
     return;
   }
 
+  if (bypass) visit.push(...steps.slice(end, after));
   visit.forEach(step => state.completedSteps.add(step.id));
   ipcRenderer.invoke('save-leveling-progress', Array.from(state.completedSteps));
   checkActCompletionAndAdvance();

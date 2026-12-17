@@ -80,6 +80,7 @@ export class PriceWindow {
   private dispose?: (restore: boolean) => void;
 
   get open() { return !!this.win && !this.win.isDestroyed(); }
+  get visible() { return this.open && !!this.win?.isVisible(); }
   get focused() { return this.open && !!this.win?.isFocused(); }
   close(restore = false) { this.dispose?.(restore); }
 

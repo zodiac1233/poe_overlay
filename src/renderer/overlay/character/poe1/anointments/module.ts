@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome } from "../../../utils";
 import { bindImageFallback } from "../../../crafting/utils/imageFallback";
@@ -468,6 +469,7 @@ export async function reload(): Promise<void> {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   (window as any).__lastPanel = "poe1-anointments";
   setCharacterTabActive();
   const panel = ensurePanel();
@@ -476,6 +478,7 @@ export async function show(): Promise<void> {
   setTimeout(() => { panel.scrollTop = 0; }, 10);
   try {
     const payload = await (window as any).electronAPI.getPoe1Anointments?.();
+    if (!isCurrentPanel()) return;
     if (!payload || payload.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Anointments. ${catalogHelp(payload?.error)}</div>`;
       return;
@@ -488,6 +491,7 @@ export async function show(): Promise<void> {
     render();
     applyFilter();
   } catch (err: any) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Anointments. ${catalogHelp(err)}</div>`;
   }
 }

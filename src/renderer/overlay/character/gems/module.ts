@@ -501,7 +501,7 @@ async function loadPanel(panel: HTMLElement, message: string): Promise<void> {
 	panel.replaceChildren(loader);
 	try {
 		const groups = await fetchGems();
-		if (!loader.isConnected) return;
+		if (!loader.isConnected || panel.style.display === 'none') return;
 		state.groups = groups;
 		state.selectedTags.clear();
 		computeTagMetadata(groups);

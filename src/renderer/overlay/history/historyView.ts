@@ -4,6 +4,11 @@
  */
 
 // View generation tracking prevents async operations from updating DOM after view switch
+// The overlay disables background throttling for scheduled syncs, so the
+// browser Page Visibility API alone cannot identify a hidden window.
+let windowVisible = true;
+export function setHistoryWindowVisible(visible: boolean) { windowVisible = visible; }
+
 let _viewGeneration = 0;
 let _activeGeneration = 0;
 
@@ -11,6 +16,7 @@ let _activeGeneration = 0;
  * Check if history view is currently visible
  */
 export function historyVisible(): boolean {
+  if (!windowVisible) return false;
   try {
     if (!document.body.classList.contains('view-history')) return false;
     const wrap = document.getElementById('historyContainer');

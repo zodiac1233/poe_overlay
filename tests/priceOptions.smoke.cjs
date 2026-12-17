@@ -3,6 +3,7 @@
 const { app, BrowserWindow, screen, session, protocol } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const batchLimits = require('./priceLimitFixture.cjs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -145,12 +146,12 @@ async function main() {
           ...sale(['divine','exalted','chaos','regal'].indexOf(id), game), id
         }));
         if (currency === 'chaos') result[0].item.corrupted = true;
-        return Response.json({result});
+        return Response.json({result},{headers:batchLimits.fetch});
       }
       if (mode === 'blocked') return new Response('', {status: 429, headers: {'Retry-After':'2'}});
       if (mode === 'slow') return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(Error())));
       const post = opts.method === 'POST';
-      const headers = mode === 'paced' ? {
+      const headers = mode === 'batch' ? batchLimits.search : mode === 'paced' ? {
         'X-Rate-Limit-Rules':'ip,account',
         'X-Rate-Limit-IP':post ? '8:10:15,30:60:90' : '12:10:15',
         'X-Rate-Limit-IP-State':post ? '9:60:0,6:10:0' : '4:10:0',
@@ -322,6 +323,7 @@ Adds 16 to 23 Fire Damage (fractured)
     total.value = '299';
     total.dispatchEvent(new Event('input'));
   })()`);
+  const beforePreset = await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)");
   await click('#baseItem');
   assert.equal(await js("document.querySelector('#range').value"), '2');
   assert.equal(await js("document.querySelector('#base').value"), 'base');
@@ -339,7 +341,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('#range').value"), '10');
   assert.equal(await js("document.querySelector('#base').value"), 'category');
   assert.equal(await js("document.querySelector('[data-key=p-dps] input[type=number]').value"), '299');
-  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 2);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)"), beforePreset);
   await click('.more-toggle');
   assert.deepEqual(await js("Array.from(document.querySelectorAll('#rows [data-key^=p-open] b'), b=>b.textContent)"), ['2','2']);
   await click('[data-key=p-open-prefix] input');
@@ -506,7 +508,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('[data-currency=divine]');
   await click('[data-currency=chaos]');
   assert.equal(await limitHover(),true,'pending auto-search opens immediately');
-  assert.match(await js("document.querySelector('#limitStatus').textContent"),/Queued/);
+  assert.match(await js("document.querySelector('#limitStatus').textContent"),/Cooldown/, 'the actual fetch limit takes precedence over a queued edit');
   await limitHover(false);
   await click('#preferences');
   // The previous Save can dispatch its close event after this dialog reopens.
@@ -706,13 +708,22 @@ Adds 16 to 23 Fire Damage (fractured)
   await see("!document.querySelector('.tier-picker')");
   assert.equal(await js(cell + ".querySelector('input:last-child').value"), '258');
   await click('#search');
+  // The previous fixture has no headers. A manual batch must not silently
+  // replay when its first request was blocked by that temporary guard.
+  await see("!!document.querySelector('.offer') || document.querySelector('#results').textContent.includes('cooling down')");
+  if (calls.length === start) {
+    await see("!document.querySelector('#search').disabled");
+    await click('#search');
+  }
   await until(() => calls.length === start+4, 'complete two searches for three currencies', 12000);
   await see("document.querySelectorAll('.offer').length===3");
   await see("document.querySelector('.offer.corrupted .listing-state img')?.alt==='Corrupted'");
   const posts = calls.slice(start).filter(c=>c.body);
   assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['exalted_divine','chaos']);
   assert.ok(posts.every(c=>!c.body.query.filters.misc_filters?.filters.corrupted));
-  assert.ok(posts.every((c,i)=>!i || c.time-posts[i-1].time>=1480));
+  const gap = posts[1].time - calls[start+1].time;
+  console.log('Combined price lookup, first fetch to second search (mocked):', gap, 'ms');
+  assert.ok(gap < 1000, 'healthy budgets should not force a pause between currencies');
   await see("document.querySelector('.offer').textContent.includes('70 Exalted')");
   await shot('price-multi',1536,960);
   await close();

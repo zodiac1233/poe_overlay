@@ -37,8 +37,11 @@ export class PriceShortcut {
   ) {}
 
   private press = () => {
-    if (!this.panelFocused() && !this.gameActive()) return;
-    if (Date.now() - this.lastTrigger < 300) return;
+    // ItemCapture serializes presses in PoE. Only debounce closing the
+    // focused panel, so the original key repeat cannot dismiss it.
+    if (this.panelFocused()) {
+      if (Date.now() - this.lastTrigger < 300) return;
+    } else if (!this.gameActive()) return;
     this.lastTrigger = Date.now();
     this.toggle();
   };

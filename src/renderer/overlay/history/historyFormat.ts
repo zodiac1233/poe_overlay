@@ -1,3 +1,5 @@
+import { cleanItemText } from '../../../shared/historyItem';
+export { cleanItemText, resolveItemRarity } from '../../../shared/historyItem';
 import { modText } from '../shared/gameText';
 import { normalizeCurrency } from '../utils';
 
@@ -51,20 +53,6 @@ const POSSESSIVE_WORDS: Record<string, string> = {
 
 const MINOR_WORDS = new Set(['of', 'the', 'to', 'in', 'on', 'and']);
 
-// Numeric frame types are still present on older sales.
-const FRAME_TYPES = ['Normal', 'Magic', 'Rare', 'Unique', 'Gem', 'Currency', 'Divination Card', 'Quest', 'Prophecy', 'Foil', 'Foil'];
-const FRAMES = new Map(FRAME_TYPES.map(label => {
-  const key = label.toLowerCase().replace(/ /g, '');
-  return [key, { label, token: key === 'divinationcard' ? 'divination' : key }];
-}));
-FRAMES.set('divination', FRAMES.get('divinationcard')!);
-FRAMES.set('supporterfoil', FRAMES.get('foil')!);
-
-/** Clean an item name, base type, or property label for user display. */
-export function cleanItemText(raw: unknown): string {
-  return modText(raw).trim();
-}
-
 // A field containing only grammar tags is empty after formatting. Try the
 // next label so a nameless ring and a belt never group under the same name.
 export function itemLabel(item: any): string {
@@ -95,13 +83,6 @@ export function formatCurrencyLabel(raw: unknown): string {
       return w.charAt(0).toUpperCase() + w.slice(1);
     })
     .join(' ');
-}
-
-/** Resolve human-readable rarity/frame label and safe CSS token from item fields. */
-export function resolveItemRarity(item: any): { label: string; token: string } {
-  const frame = item?.rarity || item?.frameTypeId || FRAME_TYPES[item?.frameType] || 'Normal';
-  const key = String(frame).toLowerCase().replace(/[^a-z0-9]/g, '');
-  return FRAMES.get(key) ?? { label: cleanItemText(frame), token: 'normal' };
 }
 
 export const modifierFields = [

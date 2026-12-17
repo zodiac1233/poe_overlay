@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome } from '../../../utils';
 import { bindImageFallback } from '../../utils/imageFallback';
@@ -135,6 +136,7 @@ function formatTagLabel(tag: string): string {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   (window as any).__lastPanel = 'poe1_runegrafts';
@@ -143,12 +145,14 @@ export async function show(): Promise<void> {
   setTimeout(() => { panel.scrollTop = 0; }, 10);
   try {
     const data = await (window as any).electronAPI?.getPoe1Runegrafts?.();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Runegrafts. ${catalogHelp(data?.error)}</div>`;
       return;
     }
     render(Array.isArray(data.items) ? data.items : []);
   } catch (error) {
+    if (!isCurrentPanel()) return;
     console.error('[PoE1 Runegrafts] Load error:', error);
     panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Runegrafts. ${catalogHelp()}</div>`;
   }

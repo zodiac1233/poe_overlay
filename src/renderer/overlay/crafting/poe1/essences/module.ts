@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 // PoE1 Essences module
 import { applyFilterChipChrome, type ChipChrome } from "../../../utils";
@@ -58,6 +59,7 @@ function setCraftingTabActive(): void {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display='';
@@ -65,12 +67,14 @@ export async function show(): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getPoe1Essences();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { 
       panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Essences. ${catalogHelp(data?.error)}</div>`;
       return; 
     }
     render(data.items || []);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     console.error('[PoE1 Essences] Load error:', e);
     panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Essences. ${catalogHelp()}</div>`;
   }

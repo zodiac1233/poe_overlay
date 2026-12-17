@@ -705,6 +705,9 @@
 
     let lastContext = loadLastContext();
     let activeView = 'modifiers';
+    let categoryRequest = 0;
+    let pendingCategory = '';
+    let navigation = 0;
 
     function saveLastContext() {
         try {
@@ -993,6 +996,13 @@
             console.log(`[View] Requested "${view}" but feature disabled, falling back to "${targetView}"`);
         }
         view = targetView;
+        navigation++;
+        const data = document.documentElement.dataset;
+        data.panelLoad = String(Number(data.panelLoad || 0) + 1);
+        if (view !== 'modifiers') {
+            categoryRequest++;
+            pendingCategory = '';
+        }
         const content = document.getElementById('content');
         const crafting = document.getElementById('craftingPanel');
         const history = document.getElementById('historyContainer');
@@ -1106,7 +1116,9 @@
                 if (!featureAvailability.modifiers) return false;
                 const category = action.slice('modifiers:'.length);
                 if (!category) return false;
+                const requestedView = navigation;
                 await populateCategoryDropdown();
+                if (requestedView !== navigation) return true;
                 const select = document.getElementById('categorySelect');
                 if (!select) return false;
                 const option = Array.from(select.options || []).find(opt => opt.value === category);
@@ -1124,21 +1136,21 @@
                 setActiveTab('craftingTab');
                 closeAllMenus();
                 setView('crafting');
-                if (key === 'liquid-emotions') { await showLiquidEmotions(); setHeader('Liquid Emotions'); recordHeaderAction('Liquid Emotions'); return true; }
-                if (key === 'essences') { await showEssences(); setHeader('Essences'); recordHeaderAction('Essences'); return true; }
-                if (key === 'omens') { await showOmens(); setHeader('Omens'); recordHeaderAction('Omens'); return true; }
-                if (key === 'currency') { await showCurrency(); setHeader('Currency'); recordHeaderAction('Currency'); return true; }
-                if (key === 'catalysts') { await showCatalysts(); setHeader('Catalysts'); recordHeaderAction('Catalysts'); return true; }
-                if (key === 'augments') { await showAugments(); setHeader('Augments'); recordHeaderAction('Augments'); return true; }
+                if (key === 'liquid-emotions') { setHeader('Liquid Emotions'); recordHeaderAction('Liquid Emotions'); await showLiquidEmotions(); return true; }
+                if (key === 'essences') { setHeader('Essences'); recordHeaderAction('Essences'); await showEssences(); return true; }
+                if (key === 'omens') { setHeader('Omens'); recordHeaderAction('Omens'); await showOmens(); return true; }
+                if (key === 'currency') { setHeader('Currency'); recordHeaderAction('Currency'); await showCurrency(); return true; }
+                if (key === 'catalysts') { setHeader('Catalysts'); recordHeaderAction('Catalysts'); await showCatalysts(); return true; }
+                if (key === 'augments') { setHeader('Augments'); recordHeaderAction('Augments'); await showAugments(); return true; }
                 // PoE1 Crafting actions
-                if (key === 'poe1-runegrafts') { await showPoe1Runegrafts(); setHeader('Runegrafts'); recordHeaderAction('Runegrafts'); return true; }
-                if (key === 'poe1-horticrafting') { await showPoe1Horticrafting(); setHeader('Horticrafting'); recordHeaderAction('Horticrafting'); return true; }
-                if (key === 'poe1-bestiary') { await showPoe1Bestiary(); setHeader('Bestiary'); recordHeaderAction('Bestiary'); return true; }
-                if (key === 'poe1-scarabs') { await showPoe1Scarabs(); setHeader('Threads & Scarabs'); recordHeaderAction('Threads & Scarabs'); return true; }
-                if (key === 'poe1-currency') { await showPoe1Currency(); setHeader('Currency'); recordHeaderAction('PoE1 Currency'); return true; }
-                if (key === 'poe1-essences') { await showPoe1Essences(); setHeader('Essences'); recordHeaderAction('PoE1 Essences'); return true; }
-                if (key === 'poe1-fossils') { await showPoe1Fossils(); setHeader('Fossils'); recordHeaderAction('PoE1 Fossils'); return true; }
-                if (key === 'poe1-embers') { await showPoe1Embers(); setHeader('Allflame Embers'); recordHeaderAction('PoE1 Allflames'); return true; }
+                if (key === 'poe1-runegrafts') { setHeader('Runegrafts'); recordHeaderAction('Runegrafts'); await showPoe1Runegrafts(); return true; }
+                if (key === 'poe1-horticrafting') { setHeader('Horticrafting'); recordHeaderAction('Horticrafting'); await showPoe1Horticrafting(); return true; }
+                if (key === 'poe1-bestiary') { setHeader('Bestiary'); recordHeaderAction('Bestiary'); await showPoe1Bestiary(); return true; }
+                if (key === 'poe1-scarabs') { setHeader('Threads & Scarabs'); recordHeaderAction('Threads & Scarabs'); await showPoe1Scarabs(); return true; }
+                if (key === 'poe1-currency') { setHeader('Currency'); recordHeaderAction('PoE1 Currency'); await showPoe1Currency(); return true; }
+                if (key === 'poe1-essences') { setHeader('Essences'); recordHeaderAction('PoE1 Essences'); await showPoe1Essences(); return true; }
+                if (key === 'poe1-fossils') { setHeader('Fossils'); recordHeaderAction('PoE1 Fossils'); await showPoe1Fossils(); return true; }
+                if (key === 'poe1-embers') { setHeader('Allflame Embers'); recordHeaderAction('PoE1 Allflames'); await showPoe1Embers(); return true; }
                 return false;
             }
 
@@ -1150,97 +1162,97 @@
                 if (key === 'gems') {
                     setActiveTab('characterTab');
                     setView('character');
-                    await showGems();
                     setHeader('Gems');
                     recordHeaderAction('Gems');
+                    await showGems();
                     return true;
                 }
                 if (key === 'keystones') {
                     setActiveTab('characterTab');
                     setView('character');
-                    await showKeystones();
                     setHeader('Keystones');
                     recordHeaderAction('Keystones');
+                    await showKeystones();
                     return true;
                 }
                 if (key === 'asc-passives') {
                     setActiveTab('characterTab');
                     setView('character');
-                    await showAscendancyPassives();
                     setHeader('Ascendancy Passives');
                     recordHeaderAction('Ascendancy Passives');
+                    await showAscendancyPassives();
                     return true;
                 }
                 if (key === 'atlas-nodes') {
                     setActiveTab('characterTab');
                     setView('character');
-                    await showAtlasNodes();
                     setHeader('Atlas Nodes');
                     recordHeaderAction('Atlas Nodes');
+                    await showAtlasNodes();
                     return true;
                 }
                 if (key === 'quest-passives') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayQuestPassives?.show) { try { await window.OverlayQuestPassives.show(); } catch {} }
                     setHeader('Quest Passives');
                     recordHeaderAction('Quest Passives');
+                    if (window.OverlayQuestPassives?.show) { try { await window.OverlayQuestPassives.show(); } catch {} }
                     return true;
                 }
                 if (key === 'annoints') {
                     setActiveTab('characterTab');
                     setView('character');
-                    await showAnnoints();
                     setHeader('Anoints');
                     recordHeaderAction('Anoints');
+                    await showAnnoints();
                     return true;
                 }
                 if (key === 'glossar') {
                     setActiveTab('characterTab');
                     setView('character');
-                    try { await showGlossar(); } catch {}
                     setHeader('Glossary');
                     recordHeaderAction('Glossary');
+                    try { await showGlossar(); } catch {}
                     return true;
                 }
                 if (key === 'poe1-divination-cards') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayPoe1DivinationCards?.show) { try { await window.OverlayPoe1DivinationCards.show(); } catch {} }
                     setHeader('Divination Cards');
                     recordHeaderAction('Divination Cards');
+                    if (window.OverlayPoe1DivinationCards?.show) { try { await window.OverlayPoe1DivinationCards.show(); } catch {} }
                     return true;
                 }
                 if (key === 'poe1-asc-notables') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayPoe1AscendancyNotables?.show) { try { await window.OverlayPoe1AscendancyNotables.show(); } catch {} }
                     setHeader('Ascendancy Notables');
                     recordHeaderAction('Ascendancy Notables');
+                    if (window.OverlayPoe1AscendancyNotables?.show) { try { await window.OverlayPoe1AscendancyNotables.show(); } catch {} }
                     return true;
                 }
                 if (key === 'poe1-anointments') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayPoe1Anointments?.show) { try { await window.OverlayPoe1Anointments.show(); } catch {} }
                     setHeader('Anointments');
                     recordHeaderAction('Anointments');
+                    if (window.OverlayPoe1Anointments?.show) { try { await window.OverlayPoe1Anointments.show(); } catch {} }
                     return true;
                 }
                 if (key === 'poe1-tattoos') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayPoe1Tattoos?.show) { try { await window.OverlayPoe1Tattoos.show(); } catch {} }
                     setHeader('Tattoos');
                     recordHeaderAction('Tattoos');
+                    if (window.OverlayPoe1Tattoos?.show) { try { await window.OverlayPoe1Tattoos.show(); } catch {} }
                     return true;
                 }
                 if (key === 'poe1-gems-list') {
                     setActiveTab('characterTab');
                     setView('character');
-                    if (window.OverlayPoe1Gems?.showList) { try { await window.OverlayPoe1Gems.showList(); } catch {} }
                     setHeader('Gems');
                     recordHeaderAction('Gems');
+                    if (window.OverlayPoe1Gems?.showList) { try { await window.OverlayPoe1Gems.showList(); } catch {} }
                     return true;
                 }
                 return false;
@@ -1253,9 +1265,9 @@
                 if (menuItem && window.getComputedStyle(menuItem).display === 'none') return false;
                 setActiveTab('itemsTab');
                 setView('crafting');
-                if (key === 'uniques') { await showUniques(); setHeader('Uniques'); recordHeaderAction('Uniques'); return true; }
-                if (key === 'bases') { await showBases(); setHeader('Bases'); recordHeaderAction('Bases'); return true; }
-                if (key === 'keepers') { await showKeepers(); setHeader('Keepers'); recordHeaderAction('Keepers'); return true; }
+                if (key === 'uniques') { setHeader('Uniques'); recordHeaderAction('Uniques'); await showUniques(); return true; }
+                if (key === 'bases') { setHeader('Bases'); recordHeaderAction('Bases'); await showBases(); return true; }
+                if (key === 'keepers') { setHeader('Keepers'); recordHeaderAction('Keepers'); await showKeepers(); return true; }
                 return false;
             }
 
@@ -1274,9 +1286,9 @@
                 setActiveTab('toolsTab');
                 closeAllMenus();
                 setView('crafting');
-                if (window.OverlayRegex?.show) { try { await window.OverlayRegex.show(); } catch {} }
                 setHeader('Regex Builder');
                 recordHeaderAction('Regex Builder');
+                if (window.OverlayRegex?.show) { try { await window.OverlayRegex.show(); } catch {} }
                 return true;
             }
 
@@ -3245,9 +3257,9 @@
                                 () => !!(window.OverlayPoe1Anointments && typeof window.OverlayPoe1Anointments.show === 'function'),
                                 async () => {
                                     try {
-                                        await window.OverlayPoe1Anointments.show();
                                         setHeader('Anointments');
                                         recordHeaderAction('Anointments');
+                                        await window.OverlayPoe1Anointments.show();
                                     } catch {}
                                 }
                             );
@@ -3317,9 +3329,9 @@
                                 () => !!(window.OverlayPoe1DivinationCards && typeof window.OverlayPoe1DivinationCards.show === 'function'),
                                 async () => {
                                     try {
-                                        await window.OverlayPoe1DivinationCards.show();
                                         setHeader('Divination Cards');
                                         recordHeaderAction('Divination Cards');
+                                        await window.OverlayPoe1DivinationCards.show();
                                     } catch {}
                                 }
                             );
@@ -3378,6 +3390,8 @@
                     const category = window.currentModifierCategory;
                     setHeader('Modifiers', category ? formatCategoryLabel(category) : '');
                     if (category) markModifiersCategory(category);
+                    // A catalog switch may have cancelled the previous request.
+                    if (category && !window.originalData && !pendingCategory) switchCategory();
                 });
             }
 
@@ -3410,8 +3424,7 @@
                         if (!handled) {
                             console.warn('[CraftingMenu] No handler resolved for crafting action', action);
                         }
-                        // Ensure craftingTab remains visually active after menu closes
-                        setActiveTab('craftingTab');
+
                     });
                 });
             }
@@ -3905,57 +3918,57 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Switch to character view using single source of truth
                 setView('character');
                 if (action === 'quest-passives') {
-                    if (window.OverlayQuestPassives?.show) { try { await window.OverlayQuestPassives.show(); } catch {} }
                     setHeader('Quest Passives');
                     recordHeaderAction('Quest Passives');
+                    if (window.OverlayQuestPassives?.show) { try { await window.OverlayQuestPassives.show(); } catch {} }
                     
                 } else if (action === 'annoints') {
-                    await showAnnoints();
                     setHeader('Anoints');
                     recordHeaderAction('Anoints');
+                    await showAnnoints();
                     
                 } else if (action === 'keystones') {
-                    await showKeystones();
                     setHeader('Keystones');
                     recordHeaderAction('Keystones');
+                    await showKeystones();
                     
                 } else if (action === 'asc-passives') {
-                    await showAscendancyPassives();
                     setHeader('Ascendancy Passives');
                     recordHeaderAction('Ascendancy Passives');
+                    await showAscendancyPassives();
                     
                 } else if (action === 'atlas-nodes') {
-                    await showAtlasNodes();
                     setHeader('Atlas Nodes');
                     recordHeaderAction('Atlas Nodes');
+                    await showAtlasNodes();
                 } else if (action === 'gems') {
-                    await showGems();
                     setHeader('Gems');
                     recordHeaderAction('Gems');
+                    await showGems();
                 } else if (action === 'poe1-divination-cards') {
-                    if (window.OverlayPoe1DivinationCards?.show) { try { await window.OverlayPoe1DivinationCards.show(); } catch {} }
                     setHeader('Divination Cards');
                     recordHeaderAction('Divination Cards');
+                    if (window.OverlayPoe1DivinationCards?.show) { try { await window.OverlayPoe1DivinationCards.show(); } catch {} }
                 } else if (action === 'poe1-asc-notables') {
-                    if (window.OverlayPoe1AscendancyNotables?.show) { try { await window.OverlayPoe1AscendancyNotables.show(); } catch {} }
                     setHeader('Ascendancy Notables');
                     recordHeaderAction('Ascendancy Notables');
+                    if (window.OverlayPoe1AscendancyNotables?.show) { try { await window.OverlayPoe1AscendancyNotables.show(); } catch {} }
                 } else if (action === 'poe1-anointments') {
-                    if (window.OverlayPoe1Anointments?.show) { try { await window.OverlayPoe1Anointments.show(); } catch {} }
                     setHeader('Anointments');
                     recordHeaderAction('Anointments');
+                    if (window.OverlayPoe1Anointments?.show) { try { await window.OverlayPoe1Anointments.show(); } catch {} }
                 } else if (action === 'poe1-tattoos') {
-                    if (window.OverlayPoe1Tattoos?.show) { try { await window.OverlayPoe1Tattoos.show(); } catch {} }
                     setHeader('Tattoos');
                     recordHeaderAction('Tattoos');
+                    if (window.OverlayPoe1Tattoos?.show) { try { await window.OverlayPoe1Tattoos.show(); } catch {} }
                 } else if (action === 'poe1-gems-list') {
-                    if (window.OverlayPoe1Gems?.showList) { try { await window.OverlayPoe1Gems.showList(); } catch {} }
                     setHeader('Gems');
                     recordHeaderAction('Gems');
+                    if (window.OverlayPoe1Gems?.showList) { try { await window.OverlayPoe1Gems.showList(); } catch {} }
                 } else if (action === 'glossar') {
-                    try { await showGlossar(); } catch {}
                     setHeader('Glossary');
                     recordHeaderAction('Glossary');
+                    try { await showGlossar(); } catch {}
                 }
             });
         });
@@ -3986,7 +3999,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         // Reset scroll containers to top to avoid random offset
                         // Removed forced scroll reset to keep current position
                         // Attempt to render / show uniques panel if not yet loaded
+                        const requestedView = navigation;
                         const ensure = (attempts=5) => {
+                            if (navigation !== requestedView) return;
                             if (window.OverlayUniques && typeof window.OverlayUniques.show === 'function') {
                                 try { showUniques(); } catch {}
                                 // Removed auto highlight to prevent unintended scroll movement
@@ -4013,7 +4028,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         recordHeaderAction('Uniques');
                         
                         // Attempt to render / show PoE1 uniques panel
+                        const requestedView = navigation;
                         const ensure = (attempts=5) => {
+                            if (navigation !== requestedView) return;
                             if (window.OverlayPoe1Uniques && typeof window.OverlayPoe1Uniques.show === 'function') {
                                 try { 
                                     window.OverlayPoe1Uniques.show(); 
@@ -4045,7 +4062,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         console.log('[onShowPoe1GemDetail] Opening PoE1 Gem:', payload);
                         
                         // Attempt to show gem detail by name
+                        const requestedView = navigation;
                         const ensure = (attempts=5) => {
+                            if (navigation !== requestedView) return;
                             if (window.OverlayPoe1Gems && typeof window.OverlayPoe1Gems.showDetailByName === 'function') {
                                 try { 
                                     window.OverlayPoe1Gems.showDetailByName(payload.gemName); 
@@ -4079,19 +4098,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (itemsMenu) itemsMenu.style.display = 'none';
         setView('crafting');
         if (action === 'uniques') {
-            await showUniques();
             setHeader('Uniques');
             recordHeaderAction('Uniques');
+            await showUniques();
             markItemsAction('uniques');
         } else if (action === 'bases') {
-            await showBases();
             setHeader('Bases');
             recordHeaderAction('Bases');
+            await showBases();
             markItemsAction('bases');
         } else if (action === 'keepers') {
-            await showKeepers();
             setHeader('Keepers');
             recordHeaderAction('Keepers');
+            await showKeepers();
             markItemsAction('keepers');
         }
     }
@@ -4146,9 +4165,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (action === 'regex') {
                     // Regex tool occupies crafting panel style container for now
                     setView('crafting');
-                    if (window.OverlayRegex?.show) { try { await window.OverlayRegex.show(); } catch {} }
                     setHeader('Regex Builder');
                     recordHeaderAction('Regex Builder');
+                    if (window.OverlayRegex?.show) { try { await window.OverlayRegex.show(); } catch {} }
                 } else if (action === 'poe1-regex') {
                     setView('crafting');
                     if (window.OverlayRegexPoe1?.show) { try { window.OverlayRegexPoe1.show(); } catch {} }
@@ -4204,8 +4223,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Manual selections and clipboard items share a request sequence. Only
 // coalesce duplicate requests while the same category is still loading.
-let categoryRequest = 0;
-let pendingCategory = '';
 
 async function switchCategory(){
     const select = document.getElementById('categorySelect');
@@ -4538,9 +4555,9 @@ window.openModifiersCategory = openModifiersCategory;
                                         closeAllMenus();
                                         setActiveTab('craftingTab');
                                         setView('crafting');
-                                        try { await showAugments(); } catch {}
                                         setHeader('Augments');
                                         recordHeaderAction('Augments');
+                                        try { await showAugments(); } catch {}
                                         return;
                                     }
                                     const select = document.getElementById('categorySelect');

@@ -17,7 +17,7 @@ import {
   keyForRow 
 } from './historyData';
 import { 
-  historyVisible, 
+  historyVisible, setHistoryWindowVisible,
   onEnterView as viewOnEnter, 
   onLeaveView as viewOnLeave 
 } from './historyView';
@@ -50,7 +50,7 @@ import {
 } from './historyFetch';
 import { 
   nextAllowedRefreshAt, 
-  updateHistoryRefreshButton, 
+  updateHistoryRefreshButton, stopRefreshCountdown,
   parseRateLimitHeaders,
   setRateLimitInfo 
 } from './historyRateLimit';
@@ -224,6 +224,7 @@ export function onEnterView(): void {
 }
 
 export function onLeaveView(): void {
+  stopRefreshCountdown();
   stopCombined();
   viewOnLeave();
 }
@@ -247,18 +248,18 @@ async function ensureHistoryAutoRefresh(): Promise<void> {
   }
 }
 
-async function loadLeagueHistory(): Promise<void> {
-  await initHistoryFromLocal(() => {
+async function loadLeagueHistory() {
+  return initHistoryFromLocal(() => {
     recomputeTotalsFromEntries(historyState.store);
     refreshResults(renderHistoryList, renderHistoryDetail);
   });
 }
 
 async function refreshSelectedLeague(league: string): Promise<void> {
-  await loadLeagueHistory();
-  if (historyState.league !== league) return;
+  const loaded = await loadLeagueHistory();
+  if (!loaded || historyState.store !== loaded || historyState.league !== league) return;
   await performFullRefresh();
-  if (historyState.league === league) await ensureHistoryAutoRefresh();
+  if (historyState.store === loaded && historyState.league === league) await ensureHistoryAutoRefresh();
 }
 
 // Initialize on load
@@ -266,6 +267,11 @@ async function refreshSelectedLeague(league: string): Promise<void> {
   console.log('[History] Module init starting - current overlayMode:', (window as any).__overlayVersionMode);
 
   const api = (window as any).electronAPI;
+  api?.onHistoryWindowVisible?.((visible: boolean) => {
+    setHistoryWindowVisible(visible);
+    if (!visible) stopRefreshCountdown();
+    else if (historyVisible()) onEnterView();
+  });
   try {
     const features = await api?.getEnabledFeatures?.();
     if (features?.merchant === false) return;
@@ -334,8 +340,6 @@ async function refreshSelectedLeague(league: string): Promise<void> {
     try {
       attachRefreshButtonLogic(async () => {
         await performFullRefresh();
-      }, async () => {
-        await performGuardedRefresh('auto-refresh');
       });
     } catch (e) { console.warn('[History] Attach refresh button failed:', e); }
   }, 300);
@@ -358,11 +362,14 @@ async function refreshSelectedLeague(league: string): Promise<void> {
               (info as HTMLElement).style.display = 'none';
             }, 5000);
           }
-          
-          await loadLeagueHistory();
+          // The main process already sent history-cleaned for this success.
         }
-        
-        // Mark as done
+        if (!result?.success) {
+          // A partial cleanup can change some leagues without sending that event.
+          if (result?.totalRemoved > 0 || result?.totalMerged > 0) await loadLeagueHistory();
+          return;
+        }
+        // Retry failures at the next startup, never in a tight loop.
         await (window as any).electronAPI?.setSetting?.('historyAutoCleanupDone', true);
       }
     } catch (e) {

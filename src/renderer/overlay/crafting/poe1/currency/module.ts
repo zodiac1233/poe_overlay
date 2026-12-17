@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 import { attachCurrencyQuote } from "../../../shared/currencyQuote";
 // PoE1 Currency module
@@ -60,6 +61,7 @@ function setCraftingTabActive(): void {
 }
 
 export async function show(initialSearch = ''): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display='';
@@ -67,12 +69,14 @@ export async function show(initialSearch = ''): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getPoe1Currency();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { 
       panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Currency. ${catalogHelp(data?.error)}</div>`;
       return; 
     }
     render(data.items || [], initialSearch);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     console.error('[PoE1 Currency] Load error:', e);
     panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Currency. ${catalogHelp()}</div>`;
   }

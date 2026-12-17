@@ -4,7 +4,7 @@ import { gameText } from '../../shared/gameText.js';
 import type { StatMatch } from './catalog.js';
 
 type Resolve = (label: string, source: ModSource) => StatMatch | undefined;
-type Family = PickOption & { choices: TierChoice[]; template: string; key: string; names: Set<string> };
+type Family = PickOption & { effect: string; choices: TierChoice[]; template: string; key: string; names: Set<string> };
 
 const range = /\(([+-]?\d+(?:\.\d+)?)[–-]([+-]?\d+(?:\.\d+)?)\)/g;
 const clean = (s: string) => s.replace(/[‘’]/g, "'").toLowerCase().trim();
@@ -21,7 +21,8 @@ function lines(text: string, level: number) {
 
 export function tierIndex(sections: ModifierData[], resolve: Resolve) {
   const byKey = new Map<string, Family[]>();
-  const options = new Map<string, PickOption>();
+  const options = new Map<string, Family>();
+  const effectOf = (parts: string[]) => parts.map(keyOf).sort().join('/');
   for (const section of sections) {
     if (!/^(prefix|suffix)$/i.test(section.side)) continue;
     const side = section.side[0].toUpperCase();
@@ -46,14 +47,23 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
           const rest = templates.filter((_, n) => n !== part);
           const label = templates[part] + (rest.length ? ' · Hybrid with ' + rest.join(' / ') : '');
           const id = [domain, side, (mod as { family?: string }).family || mod.family_name || templates.join('/'), part, a.id].join(':');
-          let f = families.get(id);
+          const effect = effectOf(templates);
+          const familyKey = id + ':' + effect;
+          let f = families.get(familyKey);
           if (!f) {
             const key = keyOf(low);
-            f = { id, label, key, template: a.template, domain, side, count: tiers.length, choices: [], names: new Set() };
-            families.set(id, f);
+            f = { id, label, effect, key, template: a.template, domain, side, count: tiers.length, choices: [], names: new Set() };
+            families.set(familyKey, f);
             if (!byKey.has(key)) byKey.set(key, []);
             byKey.get(key)!.push(f);
-            options.set(id, { id, label, domain, side, count: tiers.length });
+            // Existing settings refer to the last displayed variant. Retain
+            // its ID and qualify only the previously hidden variants.
+            const former = options.get(id);
+            if (former && former.effect !== effect) {
+              former.id = id + ':' + former.effect;
+              options.set(former.id, former);
+            }
+            options.set(id, f);
           }
           if (t.tier_name) f.names.add(clean(t.tier_name));
           if (a.value == null || b.value == null) continue;
@@ -63,12 +73,17 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
     }
   }
 
-  function attach(row: PriceFilter, match: StatMatch, text: string) {
+  function attach(row: PriceFilter, match: StatMatch, text: string, siblings?: string[]) {
     if (!['explicit', 'fractured', 'crafted', 'desecrated'].includes(row.source)) return;
     const domain = row.source === 'crafted' ? 'master' : row.source === 'desecrated' ? 'desecrated' : 'normal';
     const candidates = (byKey.get(keyOf(text)) ?? []).filter(f =>
       (!row.side || f.side === row.side[0]) && f.template === match.template);
-    const named = row.affix ? candidates.filter(f => f.names.has(clean(row.affix!))) : [];
+    let named = row.affix ? candidates.filter(f => f.names.has(clean(row.affix!))) : [];
+    if (siblings && named.length > 1) {
+      const effect = effectOf(siblings);
+      const exact = named.filter(f => f.effect === effect);
+      if (exact.length) named = exact;
+    }
     // A plain copy may identify a Bloodmark-only effect without an affix name.
     const possible = row.affix ? named : candidates;
     if (possible.length && possible.every(f => f.domain === 'bloodmark')) row.bloodforged = true;
@@ -89,7 +104,7 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
     }
     if (groups.length) row.tierGroups = groups;
   }
-  return { options: [...options.values()], attach };
+  return { options: [...options.values()].map(({ id, label, domain, side, count }) => ({ id, label, domain, side, count })), attach };
 }
 
 export function copiedRange(row: PriceFilter, block: number) {

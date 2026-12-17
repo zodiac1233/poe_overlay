@@ -69,3 +69,17 @@ test('if foreground events fail, the shortcut is not held globally', () => {
   assert.equal(simulate.set('Ctrl+D'), false);
   assert.equal(taken, false);
 });
+
+test('Ctrl+E forwards quick in-game retries to the shared capture guard', () => {
+  let press, calls = 0;
+  const shortcut = new PriceShortcut({
+    register(key, handler) { assert.equal(key, 'Ctrl+E'); press = handler; return true; },
+    unregister() { press = undefined; }
+  }, () => false, () => calls++, () => true, () => () => {});
+  assert.equal(bindingError('Ctrl+E', 'Ctrl+Q'), undefined);
+  assert.equal(shortcut.set('Ctrl+E'), true);
+  press();
+  press();
+  assert.equal(calls, 2);
+  shortcut.dispose();
+});

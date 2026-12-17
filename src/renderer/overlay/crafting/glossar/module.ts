@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 // Glossar (Keywords) panel module
 import { applyFilterChipChrome, type ChipChrome } from "../../utils";
@@ -25,6 +26,7 @@ function ensurePanel(): HTMLElement {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   const tabMod=document.getElementById('tabModifier') as HTMLElement;
   const tabHist=document.getElementById('tabHistory') as HTMLElement;
   const craftingTab=document.getElementById('craftingTab') as HTMLElement;
@@ -50,9 +52,11 @@ export async function show(): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getKeywords();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Glossary. ${catalogHelp(data?.error)}</div>`; return; }
     render((data.entries||data.keywords||data.items||[]) as GlossEntry[]);
   } catch {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Glossary. ${catalogHelp()}</div>`;
   }
 }

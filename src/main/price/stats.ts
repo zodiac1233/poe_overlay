@@ -11,22 +11,28 @@ const percent = (n: number) => 1 + n / 100;
 // Use the same exact patterns for previews and for grouping rolls under
 // their final properties. A conditional or global modifier must stay separate.
 const increased = /^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$/i;
-const added = /^([+-]?\d+) to (?:maximum )?(armour|evasion rating|energy shield|(?:runic )?ward|spirit)$/i;
-const damage = /^Adds (\d+) to (\d+) (Physical|Fire|Cold|Lightning|Chaos) damage$/i;
+const added = /^([+-]?\d+(?:\.\d+)?) to (?:maximum )?(armour|evasion rating|energy shield|(?:runic )?ward|spirit)$/i;
+const damage = /^Adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (Physical|Fire|Cold|Lightning|Chaos) damage$/i;
 
 function defenceKeys(stat: string): Defence[] {
   const keys = stat.replace('evasion rating', 'evasion').split(/, (?:and )?| and /);
   return keys.every(k => defences.has(k)) ? keys.map(k => defences.get(k)!) : [];
 }
 
+export function elementalResistance(label: string) {
+  const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning) Resistances?$/i);
+  return res ? Number(res[1]) * (/all/i.test(res[2]) ? 3 : / and /i.test(res[2]) ? 2 : 1) : undefined;
+}
+
 export function localProperties(label: string): string[] {
   const flat = added.exec(label);
-  if (flat) return defenceKeys(flat[2].toLowerCase());
+  if (flat) return flat[2].toLowerCase() === 'spirit' ? ['spirit'] : defenceKeys(flat[2].toLowerCase());
   const element = damage.exec(label)?.[3].toLowerCase();
   if (element) return [element === 'physical' ? 'pdps' : element === 'chaos' ? 'dps' : 'edps'];
   const stat = increased.exec(label)?.[3].toLowerCase();
   if (!stat) return [];
   if (stat === 'physical damage') return ['pdps'];
+  if (stat === 'spirit') return ['spirit'];
   if (stat === 'attack speed') return ['aps'];
   if (stat === 'critical hit chance' || stat === 'critical strike chance') return ['crit'];
   return defenceKeys(stat);
@@ -71,6 +77,7 @@ function localBonuses(lines: string[]) {
 export function damageRolls(affixes: string[]) {
   const { inc, ranges } = localBonuses(affixes);
   return {
+    chaos: ranges.Chaos.some(Boolean),
     physical: inc.phys !== 0 || ranges.Physical.some(Boolean),
     elemental: [ranges.Fire, ranges.Cold, ranges.Lightning].some(pair => pair.some(Boolean))
   };

@@ -239,8 +239,12 @@ const maxAge = 60_000;
 export class PriceMarket {
   private cache = new Map<string, Cached>();
   private readyAt = { search: 0, fetch: 0 };
+  // Keep the short guard for in-flight requests and missing headers separate
+  // from actual restrictions. A successful response can release only the guard.
+  private unconfirmedAt = { search: 0, fetch: 0 };
   private paceAt = { search: 0, fetch: 0 };
   private active?: AbortController;
+  private pending?: NonNullable<TradeLimits['pending']> & Pick<SearchRequest, 'game' | 'signedInMode'>;
   // Keep the last server observations separate from cached listing pages.
   private observations = new Map<Endpoint, TradeLimits['windows'][number] & Pick<SearchRequest, 'game' | 'signedInMode'>>();
   onLimitsChanged?: () => void;
@@ -253,7 +257,12 @@ export class PriceMarket {
         windows.push({ endpoint, observedAt: entry.observedAt, rules: entry.rules });
       }
     }
-    return { windows, readyAt: this.nextSearchAt(), autoAt: this.nextSearchAt(true) };
+    const snapshot: TradeLimits = { windows, readyAt: this.nextSearchAt(), autoAt: this.nextSearchAt(true) };
+    if (this.pending?.game === game && this.pending.signedInMode === signedInMode) {
+      const { endpoint, startedAt } = this.pending;
+      snapshot.pending = { endpoint, startedAt };
+    }
+    return snapshot;
   }
 
   constructor(private transport: Transport, private now: () => number = Date.now) {}
@@ -261,6 +270,13 @@ export class PriceMarket {
   cancel() {
     this.active?.abort();
     this.active = undefined;
+    this.clearPending();
+  }
+
+  private clearPending() {
+    if (!this.pending) return;
+    this.pending = undefined;
+    this.onLimitsChanged?.();
   }
 
   clearSession() {
@@ -272,6 +288,7 @@ export class PriceMarket {
 
   nextSearchAt(automatic = false) {
     return Math.max(this.readyAt.search, this.readyAt.fetch,
+      this.unconfirmedAt.search, this.unconfirmedAt.fetch,
       automatic ? this.paceAt.search : 0, automatic ? this.paceAt.fetch : 0);
   }
 
@@ -288,6 +305,7 @@ export class PriceMarket {
 
   private updateLimits(endpoint: Endpoint, headers: Headers, status: number, request: SearchRequest, signal: AbortSignal) {
     const rules: TradeLimit[] = [];
+    let autoDelay = 0;
     const now = this.now();
     const retry = headers.get('retry-after');
     if (retry || status === 429) {
@@ -311,16 +329,23 @@ export class PriceMarket {
         if (used >= count || penalty > 0) {
           const delay = penalty > 0 ? penalty : window;
           this.readyAt[endpoint] = Math.max(this.readyAt[endpoint], now + delay * 1000);
-        } else {
-          // Spread the remaining automated searches over a complete window.
-          // Respect the tightest rule across IP, account and other budgets.
-          const spacing = Math.ceil(window * 1000 / (count - used + 1));
-          this.paceAt[endpoint] = Math.max(this.paceAt[endpoint], now + spacing);
+        } else if (used >= count * 0.75 && count - used <= 2) {
+          // Reserve the last couple of slots in a busy window for manual use.
+          // A long window with hundreds of requests left is not a per-call delay.
+          // This is a local estimate, never a server cooldown. Bound long
+          // windows by two average request intervals without issuing probes.
+          const cap = Math.max(30_000, Math.ceil(window * 2000 / count));
+          autoDelay = Math.max(autoDelay, Math.min(cap, Math.ceil(window * 1000 / (count - used + 1))));
         }
       }
     }
-    // Late headers still constrain pacing, but cannot repopulate a cleared session.
+    // Late penalties still apply. Only the current response can release a
+    // pending guard or replace the previous estimate of available capacity.
     if (rules.length && !signal.aborted) {
+      if (!retry && ((status >= 200 && status < 300) || status === 400 || status === 422)) {
+        this.unconfirmedAt[endpoint] = 0;
+        this.paceAt[endpoint] = autoDelay ? now + autoDelay : 0;
+      }
       const { game, signedInMode } = request;
       this.observations.set(endpoint, { endpoint, game, signedInMode, observedAt: now, rules });
     }
@@ -331,7 +356,10 @@ export class PriceMarket {
     signal.throwIfAborted();
     if (this.readyAt[endpoint] > this.now()) throw new MarketError('Trade is cooling down.');
     // Keep rapid changes from becoming a burst even before headers arrive.
-    this.readyAt[endpoint] = this.now() + 1500;
+    const startedAt = this.now();
+    this.pending = { endpoint, startedAt, game: request.game, signedInMode: request.signedInMode };
+    this.unconfirmedAt[endpoint] = startedAt + 1500;
+    this.onLimitsChanged?.();
     const post = endpoint === 'search';
     const response = await this.transport(url, {
       signal, method: post ? 'POST' : 'GET', redirect: 'error', cache: 'no-store',
@@ -355,14 +383,14 @@ export class PriceMarket {
   }
 
   async search(request: SearchRequest, automatic = false): Promise<PriceResponse> {
-    this.cancel();
     const previous = this.cached(request);
-    if (previous) return { ...previous.result, cached: true, readyAt: this.nextSearchAt(true) };
+    if (previous) return { ...previous.result, cached: true, readyAt: this.nextSearchAt(true), manualAt: this.nextSearchAt(false) };
     const available = this.nextSearchAt(automatic);
     if (available > this.now()) return {
       rows: [], total: 0, checkedAt: this.now(), inexact: false, message: 'Trade is cooling down.',
-      retryAt: available, deferred: true
+      retryAt: available, manualAt: this.nextSearchAt(false), deferred: true
     };
+    this.cancel();
     const controller = this.active = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
     const urls = tradeUrls(request);
@@ -389,7 +417,7 @@ export class PriceMarket {
         if (this.now() - cached.result.checkedAt >= maxAge || this.cache.size >= 12) this.cache.delete(key);
       }
       this.cache.set(JSON.stringify(request), { id, result });
-      return { ...result, readyAt: this.nextSearchAt(true) };
+      return { ...result, readyAt: this.nextSearchAt(true), manualAt: this.nextSearchAt(false) };
     } catch (error) {
       const ready = this.nextSearchAt();
       const message = error instanceof MarketError ? error.message : controller.signal.aborted
@@ -399,7 +427,10 @@ export class PriceMarket {
         retryAt: ready > this.now() ? ready : undefined };
     } finally {
       clearTimeout(timeout);
-      if (this.active === controller) this.active = undefined;
+      if (this.active === controller) {
+        this.active = undefined;
+        this.clearPending();
+      }
     }
   }
 }

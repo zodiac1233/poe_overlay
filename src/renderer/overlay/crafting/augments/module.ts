@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { withoutArmourReferences, withoutFiringVerbs } from "../../shared/effectText";
 import { gameText } from "../../shared/gameText";
 import { catalogHelp } from "../../shared/catalogError";
@@ -112,6 +113,7 @@ function deriveTags(e: Augment): string[] {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display = "";
@@ -120,12 +122,14 @@ export async function show(): Promise<void> {
   try {
     const api = (window as any).electronAPI;
     const data = await (api.getAugments ? api.getAugments() : api.getSocketables());
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Augments. ${catalogHelp()}</div>`;
       return;
     }
     render(data.augments || data.socketables || []);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Augments. ${catalogHelp()}</div>`;
   }
 }

@@ -19,6 +19,7 @@ function loadWindowApi() {
       getClientRect: user.func('int __stdcall GetClientRect(uintptr_t, void *)'),
       clientToScreen: user.func('int __stdcall ClientToScreen(uintptr_t, void *)'),
       processId: user.func('uint32_t __stdcall GetWindowThreadProcessId(uintptr_t, void *)'),
+      asyncKeyState: user.func('int16_t __stdcall GetAsyncKeyState(int)'),
       sequence: user.func('uint32_t __stdcall GetClipboardSequenceNumber()'),
       find: user.func('uintptr_t __stdcall FindWindowW(const char16_t *, const char16_t *)'),
       koffi, user,
@@ -63,6 +64,14 @@ export function disableWindowTransitions(win: BrowserWindow): void {
 // the counter isn't available on this desktop.
 export function clipboardSequence(): number {
   try { return api?.sequence() ?? 0; } catch { return 0; }
+}
+
+// Only sample the two copy modifiers during an explicit item lookup. The
+// foreground shortcut can arrive before the hook reports the first key-down.
+export function copyModifierDown(key: 'control' | 'alt'): boolean | undefined {
+  if (!api) return;
+  try { return (api.asyncKeyState(key === 'control' ? 0x11 : 0x12) & 0x8000) !== 0; }
+  catch { return; }
 }
 
 const GAME_CLASS = 'POEWindowClass';

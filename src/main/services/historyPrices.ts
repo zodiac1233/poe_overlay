@@ -136,7 +136,29 @@ export class HistoryPrices {
     this.file = join(dir, 'merchant-prices-v1.json');
   }
 
-  read(game: OverlayVersion, league: string, query: PriceQuery, online: Access): Promise<PriceResult> {
+  private loading?: Promise<Cache>;
+
+  async read(game: OverlayVersion, league: string, query: PriceQuery, online: Access): Promise<PriceResult> {
+    // A slow backfill must not block a usable Price Check quote. Keep all
+    // writes and provider refreshes serialized, including background refresh.
+    if (online === 'snapshot' && league && Array.isArray(query)) {
+      const cache = await (this.loading ??= this.load());
+      const watch = game === 'poe1';
+      const book = cache.books[(watch ? 'watch/' : 'scout/') + league];
+      if (book && query.length) {
+        const view = lookup(book, query, Date.now(), watch);
+        if (query.every(([key]) => Object.values(view.prices[key] ?? {}).some(value => value > 0))) {
+          if (book.catalogHour < Math.floor(Date.now() / HOUR_MS)) {
+            void this.enqueue(game, league, query, online).catch(() => {});
+          }
+          return { prices: view.prices, daily: view.daily, more: false };
+        }
+      }
+    }
+    return this.enqueue(game, league, query, online);
+  }
+
+  private enqueue(game: OverlayVersion, league: string, query: PriceQuery, online: Access) {
     const work = this.tail.then(() => this.run(game, league, query, online));
     this.tail = work.then(() => {}, () => {});
     return work;
@@ -189,7 +211,7 @@ export class HistoryPrices {
     }
     if (!wanted.length) return { prices: {}, more: false };
 
-    const cache = await this.load();
+    const cache = await (this.loading ??= this.load());
     const name = (watch ? 'watch/' : 'scout/') + league;
     const book = cache.books[name] ??= newBook();
     const blockedUntil = () => Math.max(cache.blockedUntil, cache.providerUntil[game] ?? 0, book.unavailableUntil ?? 0);

@@ -50,6 +50,48 @@ let currentOverlayVersionMode: OverlayVersionMode = 'poe2';
 let myModsFeatureEnabled: boolean = false;
 let myModsFeatureLoaded: boolean = false; // Track if we've loaded the setting
 
+let watchingMyMods = false;
+
+function updateMyModsButton(hasSources: boolean) {
+  const btn = document.getElementById('toggleMyMods') as HTMLButtonElement | null;
+  if (!btn) return;
+  btn.dataset.hasSources = String(hasSources);
+  btn.disabled = !myModsFeatureEnabled || !hasSources;
+  btn.style.opacity = btn.disabled ? '0.45' : '1';
+  btn.style.cursor = btn.disabled ? 'not-allowed' : 'pointer';
+  btn.title = !myModsFeatureEnabled ? 'Please activate the My Mods feature in settings' :
+    !hasSources ? 'Copy an item or manually select mods to use this feature' :
+    'Show only modifiers currently on your item';
+  if (btn.disabled && btn.classList.contains('active')) {
+    btn.classList.remove('active');
+    btn.style.background = 'var(--bg-tertiary)';
+    btn.style.color = 'var(--text-primary)';
+  }
+}
+
+function watchMyMods(hasSources: boolean) {
+  updateMyModsButton(hasSources);
+  if (watchingMyMods) return;
+  const api = (window as any).electronAPI;
+  if (!api) return;
+  watchingMyMods = true;
+  // Filters are rebuilt on every category change. Subscribe once, always targeting the live button.
+  const apply = (enabled: boolean) => {
+    myModsFeatureLoaded = true;
+    myModsFeatureEnabled = !!enabled;
+    const btn = document.getElementById('toggleMyMods');
+    if (!btn) return;
+    const wasActive = btn.classList.contains('active');
+    updateMyModsButton(btn.dataset.hasSources === 'true');
+    const data = (window as any).originalData;
+    if (!enabled && wasActive && data) renderFilteredContent(data);
+  };
+  api.onMyModsEnabledChanged?.(apply);
+  Promise.resolve(api.getMyModsEnabled?.()).catch(() => false).then(enabled => {
+    if (!myModsFeatureLoaded) apply(enabled);
+  });
+}
+
 // Homogenize state: 'none' (off) | 'include' (on) for PoE2 quick select
 let homogenizeMode: 'none' | 'include' = 'none';
 let lastManualTagFilterMode: 'and' | 'or' = 'and';
@@ -2164,83 +2206,10 @@ export function renderFilteredContent(data: any){
       // My Mods toggle
       const myModsToggle = document.getElementById('toggleMyMods');
       if (myModsToggle) {
-        // Check if My Mods feature is enabled
-        let isMyModsFeatureEnabled = false;
-        
-        const updateMyModsButtonState = () => {
-          if (!isMyModsFeatureEnabled) {
-            (myModsToggle as HTMLButtonElement).disabled = true;
-            myModsToggle.style.opacity = '0.45';
-            myModsToggle.style.cursor = 'not-allowed';
-            myModsToggle.title = 'Please activate the My Mods feature in settings';
-            // Remove active state if feature is disabled
-            if (myModsToggle.classList.contains('active')) {
-              myModsToggle.classList.remove('active');
-              myModsToggle.style.background = 'var(--bg-tertiary)';
-              myModsToggle.style.color = 'var(--text-primary)';
-            }
-          } else if (!hasMyModSources) {
-            (myModsToggle as HTMLButtonElement).disabled = true;
-            myModsToggle.style.opacity = '0.45';
-            myModsToggle.style.cursor = 'not-allowed';
-            myModsToggle.title = 'Copy an item or manually select mods to use this feature';
-          } else {
-            (myModsToggle as HTMLButtonElement).disabled = false;
-            myModsToggle.style.opacity = '1';
-            myModsToggle.style.cursor = 'pointer';
-            myModsToggle.title = 'Show only modifiers currently on your item';
-          }
-        };
-        
-        // Fetch initial setting state
-        try {
-          const settingPromise = (window as any).electronAPI?.getMyModsEnabled?.();
-          if (settingPromise && typeof settingPromise.then === 'function') {
-            settingPromise.then((enabled: boolean) => {
-              isMyModsFeatureEnabled = Boolean(enabled);
-              myModsFeatureEnabled = isMyModsFeatureEnabled; // Update global state
-              myModsFeatureLoaded = true; // Mark as loaded
-              updateMyModsButtonState();
-            }).catch((e: any) => {
-              console.warn('[Modifiers] Failed to get My Mods enabled setting:', e);
-              isMyModsFeatureEnabled = false;
-              myModsFeatureEnabled = false; // Update global state
-              myModsFeatureLoaded = true; // Mark as loaded even on error
-              updateMyModsButtonState();
-            });
-          } else {
-            isMyModsFeatureEnabled = false;
-            myModsFeatureEnabled = false; // Update global state
-            myModsFeatureLoaded = true; // Mark as loaded
-            updateMyModsButtonState();
-          }
-        } catch (e) {
-          console.warn('[Modifiers] Failed to get My Mods enabled setting:', e);
-          isMyModsFeatureEnabled = false;
-          myModsFeatureEnabled = false; // Update global state
-          myModsFeatureLoaded = true; // Mark as loaded even on error
-          updateMyModsButtonState();
-        }
-        
-        // Listen for setting changes
-        try {
-          (window as any).electronAPI?.onMyModsEnabledChanged?.((enabled: boolean) => {
-            isMyModsFeatureEnabled = Boolean(enabled);
-            myModsFeatureEnabled = isMyModsFeatureEnabled; // Update global state
-            myModsFeatureLoaded = true; // Mark as loaded
-            updateMyModsButtonState();
-            // Re-render if it was active and now disabled
-            if (!enabled && myModsToggle.classList.contains('active')) {
-              if ((window as any).originalData) renderFilteredContent((window as any).originalData);
-            }
-          });
-        } catch (e) {
-          console.warn('[Modifiers] Failed to listen for My Mods setting changes:', e);
-        }
-        
+        watchMyMods(hasMyModSources);
         myModsToggle.addEventListener('click', () => {
           if ((myModsToggle as HTMLButtonElement).disabled) return;
-          if (!isMyModsFeatureEnabled) return; // Extra safety check
+          if (!myModsFeatureEnabled) return; // Extra safety check
           
           const isActive = myModsToggle.classList.contains('active');
           myModsToggle.classList.toggle('active', !isActive);
@@ -2423,42 +2392,7 @@ export function renderFilteredContent(data: any){
       el.style.cursor = 'pointer';
     });
     
-    // Update My Mods button state on every render
-    const myModsBtn = document.getElementById('toggleMyMods') as HTMLButtonElement | null;
-    if (myModsBtn) {
-      const isActive = myModsBtn.classList.contains('active');
-      
-      // Check if feature is disabled
-      if (myModsFeatureLoaded && !myModsFeatureEnabled) {
-        // Feature is disabled - keep button disabled
-        myModsBtn.disabled = true;
-        myModsBtn.style.opacity = '0.45';
-        myModsBtn.style.cursor = 'not-allowed';
-        myModsBtn.title = 'Please activate the My Mods feature in settings';
-        if (isActive) {
-          myModsBtn.classList.remove('active');
-          myModsBtn.style.background = 'var(--bg-tertiary)';
-          myModsBtn.style.color = 'var(--text-primary)';
-        }
-      } else if (!hasMyModSources) {
-        // Feature enabled (or not loaded yet) but no clipboard item parsed yet
-        myModsBtn.disabled = true;
-        myModsBtn.style.opacity = '0.45';
-        myModsBtn.style.cursor = 'not-allowed';
-        myModsBtn.title = 'Copy an item or manually select mods to use this feature';
-        if (isActive) {
-          myModsBtn.classList.remove('active');
-          myModsBtn.style.background = 'var(--bg-tertiary)';
-          myModsBtn.style.color = 'var(--text-primary)';
-        }
-      } else {
-        // Feature enabled (or not loaded yet) AND we have an item -> allow clicking
-        myModsBtn.disabled = false;
-        myModsBtn.style.opacity = '1';
-        myModsBtn.style.cursor = 'pointer';
-        myModsBtn.title = 'Show only modifiers currently on your item';
-      }
-    }
+    updateMyModsButton(hasMyModSources);
 
     // Update Homogenize button state on every render (PoE2 only)
     if (currentOverlayVersionMode === 'poe2') {

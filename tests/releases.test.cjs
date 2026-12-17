@@ -95,3 +95,17 @@ test('a build ahead of GitHub is distinguished from matching the public release'
   assert.match(held.message, /not yet available/);
   assert.equal(api.mock.callCount(), 2);
 });
+
+test('download failures are observed and an already staged installer avoids a new check',async()=>{
+  let calls=0;
+  const updater={checkForUpdates:async()=>{
+    calls++;
+    return {isUpdateAvailable:true,updateInfo:{version:'0.7.15'},downloadPromise:Promise.reject(Error('offline'))};
+  }};
+  await checkSettingsUpdate('0.7.14',updater);
+  await new Promise(resolve=>setImmediate(resolve));
+  const done=await checkSettingsUpdate('0.7.14',updater,'0.7.15');
+  assert.equal(done.downloaded,true);
+  assert.equal(done.version,'0.7.15');
+  assert.equal(calls,1);
+});

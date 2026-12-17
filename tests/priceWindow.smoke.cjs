@@ -266,6 +266,9 @@ async function main() {
   assert.equal(props.dps.min, 252);
   assert.equal(props.pdps, undefined, 'base damage alone must not activate a physical filter');
   assert.doesNotMatch(requests[0].options.body, /Dusk Flight|~price/);
+  // The mock has no budget headers. Let the short unconfirmed-request
+  // guard expire before clicking the same selection again.
+  await until(() => js("!document.querySelector('#search').disabled"), 'search enabled');
   await click('#search');
   await until(() => js("document.querySelector('#resultInfo').textContent.includes('Cached')"), 'cache hit');
   assert.equal(requests.length, 2);

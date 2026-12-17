@@ -1,3 +1,4 @@
+import { copyModifierDown } from '../ui/windowsOverlay.js';
 import type { UiohookKeyboardEvent, UiohookMouseEvent } from 'uiohook-napi';
 
 type Logger = (message: string, details?: unknown) => void;
@@ -11,7 +12,9 @@ type HoldDurations = {
 
 type TriggerCopyOptions = {
     includeAlt?: boolean;
+    focused?: () => boolean;
     /** Start waiting for the game's response while we finish releasing keys. */
+    beforeKeyDown?: () => void;
     onCopySent?: () => void;
     logger?: Logger;
     hold?: Partial<HoldDurations>;
@@ -188,27 +191,30 @@ export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Pro
     const modifiersPressedByUs: number[] = [];
     const includeAlt = options.includeAlt ?? true;
 
-    try {
-        const ctrlAlreadyDown = controlVariants.some((code) => pressedPhysicalKeys.has(code));
-        if (!ctrlAlreadyDown) {
-            uIOhook.keyToggle(control, 'down');
-            modifiersPressedByUs.push(control);
-            await sleep(timings.modifierDownDelay);
-        }
+    const ensurePressed = (key: number, variants: number[], name: 'control' | 'alt') => {
+        if (modifiersPressedByUs.includes(key)) return false;
+        if (copyModifierDown(name) ?? variants.some(code => pressedPhysicalKeys.has(code))) return false;
+        uIOhook.keyToggle(key, 'down');
+        modifiersPressedByUs.push(key);
+        return true;
+    };
 
-        const altAlreadyDown = altVariants.some((code) => pressedPhysicalKeys.has(code));
-        if (includeAlt && !altAlreadyDown) {
-            uIOhook.keyToggle(alt, 'down');
-            modifiersPressedByUs.push(alt);
-            await sleep(timings.modifierDownDelay);
-        }
+    try {
+        if (options.focused && !options.focused()) return false;
+        if (ensurePressed(control, controlVariants, 'control')) await sleep(timings.modifierDownDelay);
+        if (includeAlt && ensurePressed(alt, altVariants, 'alt')) await sleep(timings.modifierDownDelay);
 
         const cPhysicallyDown = pressedPhysicalKeys.has(c);
-
         if (cPhysicallyDown) {
             uIOhook.keyToggle(c, 'up');
             await sleep(timings.modifierDownDelay);
         }
+        // A quick tap can release Ctrl during the Alt delay. Recheck just
+        // before C without another await or a second copy attempt.
+        if (options.focused && !options.focused()) return false;
+        ensurePressed(control, controlVariants, 'control');
+        if (includeAlt) ensurePressed(alt, altVariants, 'alt');
+        options.beforeKeyDown?.();
         uIOhook.keyToggle(c, 'down');
         try {
             options.onCopySent?.();
@@ -219,20 +225,16 @@ export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Pro
 
         await sleep(timings.unwindDelay);
 
-        for (let i = modifiersPressedByUs.length - 1; i >= 0; i--) {
-            const key = modifiersPressedByUs[i];
-            uIOhook.keyToggle(key, 'up');
-            if (i > 0) await sleep(timings.modifierDownDelay);
-        }
-
         return true;
     } catch (err) {
         options.logger?.('[Hotkey] uIOhook trigger failed', err);
-        // Attempt to release any modifiers we pressed if an error occurs
-        for (const key of modifiersPressedByUs.reverse()) {
-            try { uIOhook.keyToggle(key, 'up'); } catch { /* noop */ }
-        }
         return false;
+    } finally {
+        for (let i = modifiersPressedByUs.length - 1; i >= 0; i--) {
+            try { uIOhook.keyToggle(modifiersPressedByUs[i], 'up'); }
+            catch (err) { options.logger?.('[Hotkey] Could not release copy modifier', err); }
+            if (i > 0) await sleep(timings.modifierDownDelay);
+        }
     }
 }
 

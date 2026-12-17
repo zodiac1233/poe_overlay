@@ -73,6 +73,11 @@ class PriceCatalog {
     const input: { rows: Entry[]; names: Record<string, string[]>; augments?: PriceCatalog['augments'] } =
       JSON.parse(brotliDecompressSync(readFileSync(join(root, 'price', game + '.json.br'))).toString());
     this.names = input.names;
+    if (game === 'poe2') {
+      // A clipboard shield can come from any of these catalogue groups.
+      this.names.Shields = [...new Set(['Shields', 'Targes', 'Tower_Shields', 'Crest_Shields']
+        .flatMap(key => input.names[key] ?? []))];
+    }
     this.augments = input.augments ?? [];
     for (const entry of input.rows) {
       for (const matcher of entry[6]) {
@@ -133,15 +138,16 @@ class PriceCatalog {
       // Flat damage uses the midpoint. Some single effects repeat the same
       // roll across lines. Do not average unrelated values into one stat.
       const values = indices.map(i => Number(roll.tokens[i]));
-      const pair = indices.length === 2 && /# (?:to|-) #/i.test(matcher[0]);
-      if (indices.length > 1) {
-        const repeat = matcher[0].includes('\n') && values.every(v => v === values[0]);
-        if (!pair && !repeat) continue;
-      }
-      const value = values.length ? average(values) : (usesOption ? undefined : constant ?? undefined);
+      const pair = indices.length === 2 && /#%? (?:to|-) #%?/i.test(matcher[0]);
+      const multiline = matcher[0].includes('\n');
+      if (indices.length > 1 && !pair && !multiline) continue;
+      // Distinct multiline rolls have one Trade ID but no verified scalar.
+      // Allow presence checks without inventing a threshold.
+      const presence = multiline && !pair && values.some(v => v !== values[0]);
+      const value = presence ? undefined : values.length ? average(values) : (usesOption ? undefined : constant ?? undefined);
       if (value !== undefined && !Number.isFinite(value)) continue;
       let bounds: Range | undefined;
-      if (indices.length && indices.every(i => roll.ranges.has(i))) {
+      if (!presence && indices.length && indices.every(i => roll.ranges.has(i))) {
         const limits = indices.map(i => roll.ranges.get(i)!);
         bounds = { min: average(limits.map(pair => Math.min(...pair))), max: average(limits.map(pair => Math.max(...pair))) };
       }

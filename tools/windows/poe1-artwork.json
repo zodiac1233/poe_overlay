@@ -1,0 +1,2090 @@
+[
+  {
+    "path": "poe1/daggers/carving_knife.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger3.png",
+    "sha256": "9edb70ce1fd8fc2b196bf4eec78be13bccfacbca86d7b53fd1c59677f048f8c7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/boot_knife.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger5.png",
+    "sha256": "7831d351132cf772b255165e15a259ecb9fa519f79e28fc678fd5dd5d1fdc619",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/copper_kris.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger6.png",
+    "sha256": "2fc71501d3f789546ca55d0e81df8dc630d83b87503ff575654897ad1056cac8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/skean.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger7.png",
+    "sha256": "d1d4a41f73baf3a31c66280feb79d6fb7b43137d02870636cbe7ba460121b63b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/imp_dagger.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger8.png",
+    "sha256": "38ba01afcc4926d65f56394690fcd017dde572a590fc1157dd01680dabeedaa8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/butcher_knife.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger3.png",
+    "sha256": "9edb70ce1fd8fc2b196bf4eec78be13bccfacbca86d7b53fd1c59677f048f8c7",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/boot_blade.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger5.png",
+    "sha256": "7831d351132cf772b255165e15a259ecb9fa519f79e28fc678fd5dd5d1fdc619",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/golden_kris.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger6.png",
+    "sha256": "2fc71501d3f789546ca55d0e81df8dc630d83b87503ff575654897ad1056cac8",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/royal_skean.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger7.png",
+    "sha256": "d1d4a41f73baf3a31c66280feb79d6fb7b43137d02870636cbe7ba460121b63b",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/fiend_dagger.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger8.png",
+    "sha256": "38ba01afcc4926d65f56394690fcd017dde572a590fc1157dd01680dabeedaa8",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/slaughter_knife.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger3.png",
+    "sha256": "9edb70ce1fd8fc2b196bf4eec78be13bccfacbca86d7b53fd1c59677f048f8c7",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/ezomyte_dagger.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger5.png",
+    "sha256": "7831d351132cf772b255165e15a259ecb9fa519f79e28fc678fd5dd5d1fdc619",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/platinum_kris.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger6.png",
+    "sha256": "2fc71501d3f789546ca55d0e81df8dc630d83b87503ff575654897ad1056cac8",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/imperial_skean.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger7.png",
+    "sha256": "d1d4a41f73baf3a31c66280feb79d6fb7b43137d02870636cbe7ba460121b63b",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/demon_dagger.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/Dagger8.png",
+    "sha256": "38ba01afcc4926d65f56394690fcd017dde572a590fc1157dd01680dabeedaa8",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/flickerflame_blade.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/HeistRuneDagger.png",
+    "sha256": "242b9cff6181a3a153687d03a574e25a49b1b160b18c0574d1ec87d0c1b27016",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/daggers/flashfire_blade.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/HeistRuneDagger.png",
+    "sha256": "242b9cff6181a3a153687d03a574e25a49b1b160b18c0574d1ec87d0c1b27016",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/daggers/infernal_blade.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Daggers/HeistRuneDagger.png",
+    "sha256": "242b9cff6181a3a153687d03a574e25a49b1b160b18c0574d1ec87d0c1b27016",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/one_hand_swords/ghostflame_blade.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/OneHandSwords/OneHandSword3.png",
+    "sha256": "b291fa243ded7544f0513248fb41d3f7b4174dbc8d5da0b21eac179099662571",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/boots/two_toned_boots_fire_cold.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Boots/TwoTonedBoots2B.png",
+    "sha256": "cca3a09a0ec8962a925a9fd4d10972320f2455ca7722d487cb1c1d6dbd72d054",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/boots/two_toned_boots_fire_lightning.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Boots/TwoTonedBoots3B.png",
+    "sha256": "a5e0f8bd0deefdbac2f7a16f5f24571a0e00b64ac898be8a942b11f610ee730c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/pearlescent_amulet.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/PearlescentAmulet.png",
+    "sha256": "6a5bf07060c82f5b684b24c2b02474cd59f7041a56edd90a36da667de0add9ca",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/chieftain_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite4.png",
+    "sha256": "b2309f7fcf70aa1de9b9aab47687030395b9f0fcfdee4ed7f9bcc711aae2aef7",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/gargantuan_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite6.png",
+    "sha256": "22fdb4ca2b922d4d252582e67434611c7a53cd4fbd5a8f06404b3a0eff08fca9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/goliath_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite1.png",
+    "sha256": "c2238de07828781b7ae114a4854b665324005355ff510d635566e2167bd766d7",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/rhoa_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack6.png",
+    "sha256": "2a528290eb6bd88a465d1355e393f5d5987a2630bd9ecfa71374c8ac82e695cb",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/blood_viper_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanSnakeFangWhite.png",
+    "sha256": "e26d0b022e424a419434bbe13f3ce1b1fb50eea8bdee08101e794b9bdca35b47",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/chimeral_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite7.png",
+    "sha256": "968748c73eb0f03e92657284d212890fe5763132471a16be005ae965db130bf6",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/squid_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman2.png",
+    "sha256": "010bda03c92faf45dd789376f2c8cc2e5af9ce9f504bb78ea295b16cd98a1d5d",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/sand_spitter_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman3.png",
+    "sha256": "1706f977c71d5e6003b51ec108beb567f04d3414499e48929818216a5101ca0a",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/shield_crab_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanCrabClawWhite.png",
+    "sha256": "2ab61088e923eae5c8150530bb1244994192501cdd566cd92f1ccae21de0e7c6",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/goatman_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite2.png",
+    "sha256": "fb9cf21758d9c8412469fa55a045dc4f2b6dffe87bd597f43170fe4e717c092f",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/devourer_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite8.png",
+    "sha256": "36233675efa8358df385c642c83df33c16fd0f4db393d67806976b89bc009552",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/plagued_arachnid_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite3.png",
+    "sha256": "731c6905e8da656b9b539362f7a94f059880242eaf37b0a7eaf5f7b84ddceb66",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/watcher_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman.png",
+    "sha256": "0e4c7bc6a3b17f9df50ae18c0334cbca10b43c1add206b002df2d4af3ecc29e2",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/savage_crab_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWhite5.png",
+    "sha256": "56e35a1724a6d3048568e5f9286bfdf61247ab9fd0b373672a963a20b66040d6",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/flame_hellion_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack7.png",
+    "sha256": "9f4cc08b6f2d5ad030f6504c6d3363c6ad326afa527a97cded84b0ebc75406d3",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/frost_hellion_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack7.png",
+    "sha256": "9f4cc08b6f2d5ad030f6504c6d3363c6ad326afa527a97cded84b0ebc75406d3",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/lynx_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack7.png",
+    "sha256": "9f4cc08b6f2d5ad030f6504c6d3363c6ad326afa527a97cded84b0ebc75406d3",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/ape_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanMonkeyHandBlack.png",
+    "sha256": "ca0e0aa0db5d389c936e30e38fa7d3c70e80cf34874c980d3a0bb6782df61015",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/wolf_alpha_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanWolfFangBlack.png",
+    "sha256": "b3656399d7055d6f42ada7a84c83099bd0a8007129773f357ffcdccf712a9b9c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/magma_hound_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanDogSkullBlack.png",
+    "sha256": "3ae126774cf37577298ec3c06fb5fb32d7f8040fed0192ff9ecf0d43caaa0177",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/pitbull_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/DireClawTalisman.png",
+    "sha256": "dc3372d09a0496225d513591ef55eb0dcb0bbc89508f5754ca2cc547bcaea22c",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/ursa_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack4.png",
+    "sha256": "3580853c990a21e5b045687086c4d2a410c50c45d34d68f44a4352c697f8d108",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/taurus_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman7.png",
+    "sha256": "c71270351984fd476343c59bc617252a395ec29744162012e81b6fa857f0b243",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/retch_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman7.png",
+    "sha256": "c71270351984fd476343c59bc617252a395ec29744162012e81b6fa857f0b243",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/cobra_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/NewTalisman7.png",
+    "sha256": "c71270351984fd476343c59bc617252a395ec29744162012e81b6fa857f0b243",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/carrion_queen_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/FishTalisman.png",
+    "sha256": "e2655cc4fc6d58e2ee76d77fa912315556bc893377069ce88724062cf4753121",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/scrabbler_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack5.png",
+    "sha256": "061402256043c9a1e0253f2dd74fe52b822d32585b067b9911ff8bbd788e8a69",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/black_widow_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanBlack3.png",
+    "sha256": "3aece0a05627c3bcd0c620c2a1dc3cc49edb454a6ca37b0784daf9853ab6932c",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/scorpion_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/Talisman16.png",
+    "sha256": "4c5f83456b37be19ac72b5f09394839abcc9505268672059c00c5a1d4f90c8a0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/tiger_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed4.png",
+    "sha256": "a9b1cc1ca4b934cb07652284eed3ff7f7ca098e65f8e3d6b8159a682f0002b3e",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/vulture_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed1.png",
+    "sha256": "ee1c3eaa089b024e1b5db9db287dadf940b6682c4ab5a099fe1646b2e5520e66",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/rhex_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed3.png",
+    "sha256": "1c3a44cad2562798d78165714377d94c150949b715958dd02b3e1fddc40a74a5",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/hybrid_arachnid_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanSpiderLegsRed.png",
+    "sha256": "4eac62b8b09ef88201ba248e9122957712b841246dc1a7a3a3011542daac44ec",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/octopus_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed6.png",
+    "sha256": "0bbeabd0c285d37cec5c4135bcf9e14c1e838c575855dcf395a69bcb5a587037",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/spider_crab_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed8.png",
+    "sha256": "85cfdadf23cb6871f6fdac0122d148c5caabc3b2c604365950e7ba635a8a5c11",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/great_maw_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRed7.png",
+    "sha256": "9105cf00d30976cae6a1c482db5b4c406e28dce7f39103d0f230156c94658b56",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/croaker_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/MonkeyPawTalisman.png",
+    "sha256": "0d15ae0901b34f1e6b05cc40f42692a463b2623a238cf6b9c4785716a3d9f40d",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/amulets/craicic_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanCrabBossSpecial.png",
+    "sha256": "789c16499a2f80e89d4bea51c4312cca0e48b9004d439473bd06827e69fb1bdc",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/fenumal_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanSpiderBossSpecial.png",
+    "sha256": "6119c0c5c4079d2ebb98e578eeb881ef50074523d199db856d15df68807757f4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/saqawine_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanRhexBossSpecial.png",
+    "sha256": "9d374b7b2f8843aa2d4f2395a308833db08588215d8f16e759e198f1414ece1f",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/amulets/farric_talisman.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TalismanTigerBossSpecial.png",
+    "sha256": "3d67e90c754a375725883bcb7533e8eb30bf1c52c4621e9d726cecc4fd01e01d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/rings/two_stone_ring_cold_lightning.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/TopazSapphire.png",
+    "sha256": "9ae979d50af5560e1b59956211f1a09e596999409ad58685721500582729354b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/rings/two_stone_ring_fire_cold.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/SapphireRuby.png",
+    "sha256": "bb38600e61339e71911ed333b6d89a58f9a5ac223af2c1f0643c07730475fdce",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/belts/cord_belt.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Belts/SoulcordBelt.png",
+    "sha256": "743feee7f76abfc31bae96a675fcfd7d56946f2e5b295c5b6a59604d0440efbf",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/divination-cards/the_everlasting.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/lucky_bastion.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/the_miracle.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/apocalypse.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/the_slumbering_beast.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/the_forbidden_fruit.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/the_silly_boy.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/reflection_of_the_heart.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/pearls_before_swine.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/energy_sword.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/divination-cards/divine_shard.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Divination/InventoryIcon.webp",
+    "sha256": "9b04f4e06b2bb3b2a59b2ae894f5cc47c7aef5f8eff7991e8f9820db6b906ed9",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/currency/mavens_chisel_of_threads.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/MavenChisel3.png",
+    "sha256": "3be7ef5e770952e512430f5bf6d4958c893028a5958f785e487de3d624393927",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/originators_exalted_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/SecretsoftheAtlas/OriginatorsExaltedOrb.png",
+    "sha256": "690541bfad18c1b36929a7da502f53a9df31cd72217d9d31a842dcc71ffe7a07",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/primordial_exalted_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Strongholds/PrimordialExaltedOrb.png",
+    "sha256": "cea3ae39f031d8a1c24a1944cf0fdd5bdcd58febf30419eae554619de814b1a4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/frayed_thread.png",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/FrayedThread.png",
+    "sha256": "5e7a3d5ce366454438c602c2ca80f150d746d7dd6e26c0b3b7b283a71d41be55",
+    "kind": "original png"
+  },
+  {
+    "path": "poe1/currency/royal_visage.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Maps/UberVaalComplete.png",
+    "sha256": "15026c5b78722ce00d559d04c6fe582ade7a9f1595f6a68ad790201193c86255",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/divine_vessel.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Maps/SinFlaskEmpty.png",
+    "sha256": "7eaa8a338bdc5b0879b7888975b710d5f1f0969a2a009a6e87c88003ec5e66c8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/flesh_of_xesht.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Chayula/CoreBreachCurrency.png",
+    "sha256": "d401f01464c3b02458eafd03259757e4dd99975cc72bf2299cd6f438d57fb4fe",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/refracting_fog.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium.png",
+    "sha256": "330463bfc87399f8428ee4014f1f61986735bf81b408c94fd2e17ed3b07e7e70",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/volatile_vaal_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/VolatileVaalOrb.png",
+    "sha256": "4e95f6fbbe333537b6c9b25d8716a9fdd30b2e9b38ede6fe012ed6c834609eeb",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/scrying_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/ScryingOrb.png",
+    "sha256": "b04e4c352a80e3ababda0b49a2a5719e387702491fe7dc7a4cf2cff9e4893df5",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/crystallised_rancour.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Harvest/FaridunLifeforce.png",
+    "sha256": "5f5639a174ee2dfccc31f0bec5bd8e98d9022bfebac25ed0e2a324116072473d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/turbulent_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/TurbulentCatalyst.png",
+    "sha256": "4415f568753c1b88354470b7a9983e3f2af3a34541e91f2f5c90215eaedb50ec",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/imbued_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/ImbuedCatalyst.png",
+    "sha256": "721a6d62669e47d9f0455ffa51271127434e3b39b44126ba22b446ffe26ce90a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/abrasive_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/AbrasiveCatalyst.png",
+    "sha256": "b1e76f3d4081002f883d269bc0d1b4cbe90b020af3a54be9852cef0c9ae730b9",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/tempering_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/TemperingCatalyst.png",
+    "sha256": "a77471bd14ad1e14272c621613d0d581f2456daa1d1762bafab512ccc48c166b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/fertile_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/FertileCatalyst.png",
+    "sha256": "b1e9321d09576988e131f202b23017cf8955e1a0d6c036b4260b2c76fe2aff60",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/prismatic_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/PrismaticCatalyst.png",
+    "sha256": "12ddc86341b70a6db8ad14a0c376362f94fe406bd8dec83d954dce1686a506da",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/intrinsic_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/IntrinsicCatalyst.png",
+    "sha256": "f8480bf46661b64b1f3fd738a43178b4c7e872266a1e78063858a9a3fd318164",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/noxious_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/ChaosPhysicalCatalyst.png",
+    "sha256": "365ce617d57e2d80ce68ca6287cf2b9bedfcf03ab96435f7163570dd8a026552",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/accelerating_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/SpeedModifierCatalyst.png",
+    "sha256": "99f4d34e311f6390e95e60ce704e0c6d1bf2ffb5872418b45bd8109d04a6c46b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/unstable_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/CriticalModifierCatalyst.png",
+    "sha256": "db14aea1fa80646dedaaff012bc395f72a0214817f80fccd6f78bbbc68aaf6b4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/tainted_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/TaintedCatalyst.png",
+    "sha256": "a362488003187e40acf51236307d0ad57907cb82f8c850d9eae677263ce82883",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/sinistral_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/QualityPrefixCatalyst.png",
+    "sha256": "7f816ee79f6775e9241c3f185009d3438414dd80f5e250d82d350452a7de250a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/dextral_catalyst.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Catalysts/QualitySuffixCatalyst.png",
+    "sha256": "f9e5e4260fdce608c993bf399160f6ba6a82a828cd17d127223c2f6988779281",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/memory_of_trauma.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/MemoryIncarnationofFear.png",
+    "sha256": "6e638ee526191f68a60d1936ee621c5ff59b54e1322e42c7c1061a34c69af467",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/memory_of_reverence.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/MemoryIncarnationofDread.png",
+    "sha256": "004313f4bf84f0c53d2a42542e376dd52daf98d5f088a983d602b3b7a14dff96",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/memory_of_loneliness.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/MemoryIncarnationofNeglect.png",
+    "sha256": "c632ccbbacbeef58ae4d942fb14ac07ae5621fab18a7a9d02b4f667f9342f104",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/soul_core_of_intellect.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Soulcores/SoulCoreGenericIntelligence.png",
+    "sha256": "815226654451107f3b5cab6ad1df229d3c9bd478c2f06420591a8c63af1f8702",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/soul_core_of_might.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Soulcores/SoulCoreGenericStrength.png",
+    "sha256": "96bffb7fd483e4793fa19cd4c8aa1e6c4ff6bd9bc7a3535daa58a405e732db28",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/soul_core_of_finesse.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Soulcores/SoulCoreGenericDexterity.png",
+    "sha256": "0e2eea121828191e440bb2a9efd74d8d3fa750a1dc75c343ccb58ea1b5dd0204",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/soul_core_of_instability.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Soulcores/SoulCoreGeneric.png",
+    "sha256": "1e598a35008d9697b6cf89c68e2cb67d8c9533bf5bb7207fa67e2d4784562324",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/lightless_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionAbyss.png",
+    "sha256": "a58419c0640aa032ebe3d74a96759031ecc580914bbebb3c368beb130dbfba33",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/grasping_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionBreach.png",
+    "sha256": "fb416a1196f5193e433a77d574c544ecb68c5493fce9b85f6679833ffec69b7b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/nameless_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionRitual.png",
+    "sha256": "6bbb554d289235fbc5eeebbdb053369c4fa09b9b37f417c2517618187a9f2da4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/fungal_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionBlight.png",
+    "sha256": "1e268c0368e2d1b87b8f545dd0bcbfb95854a56590e784439eab96d8052c8870",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/chaotic_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionUltimatum.png",
+    "sha256": "a021123b0a5cf861e1f66e9a9657dbdf6a61b1502716d669aa1c9e46c7e1472d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/timeless_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionLegion.png",
+    "sha256": "b9a07219b1f9e42fbeab53175ddec62a41e4ef9e2fee9aa92271ac85e0fdbf64",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/runic_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionExpedition.png",
+    "sha256": "f276621de9f3d9b442521a62a5d333a94037f03488ce2abf6755f89b60b41b99",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/immortal_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionBetrayal.png",
+    "sha256": "79351edf7dbf682a1838edf388e2c1eae8b779477f05cefa1193766d02b8579d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/feral_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionBestiary.png",
+    "sha256": "a3084360cf255cfed460aeac60fb356754121bfc354a2b3d3fa983d246488a2c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/royal_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionIncursion.png",
+    "sha256": "b93946ce9c5f554ce694c834f34c3db314bec5b862d47de636b417e0ab488e55",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/cryptic_astrolabe.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Atlas/AtlasMissionMystery.png",
+    "sha256": "54ffd681d71e84907bf1af107c3093caf688528d6c9d66bf4dc2f6d3f4ad6af3",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/karui_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/KaruiEnshroudingCrystal.png",
+    "sha256": "c95e5a4ea81b6100e59799e665e8606234155aa4f0ed9c4a956c524308e07a97",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/imperial_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/ImperialEnshroudingCrystal.png",
+    "sha256": "b82545f9b18ce89cca2e826461a4ade18e096b6e5073f5aba2f477aaae34e366",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/vaal_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/VaalEnshroudingCrystal.png",
+    "sha256": "e55cd3b80a1392c881e3e69bbab69cc876a7bb422af36436e09c064a53f84c2c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/templar_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/TemplarEnshroudingCrystal.png",
+    "sha256": "470d693d9d5aba37fa2acfe67d0ee3bde414f869bd2d16b0eb1bfb4e05ef1b1c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/maraketh_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/MarakethEnshroudingCrystal.png",
+    "sha256": "91fe29ff6891a2855c8abe28ada07c7feba5a37bb6c649a2acfc6bd8695c7f3c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/afarud_enshrouding_crystal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Legion/AfarudEnshroudingCrystal.png",
+    "sha256": "713c100b325b90fbacf8bdf599406481e3086057eb878bfb038d0d0247427aec",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/fine_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbCurrency.png",
+    "sha256": "dd72965b6393187fe7bc629ebbf7d0ddea02605c81548d894a415fa138c2b1e1",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/singular_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbUniques.png",
+    "sha256": "e289205f51c84a687a6cf5e88425efeae33c75fa979e160b2b76265c209790cb",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/thaumaturges_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbGems.png",
+    "sha256": "2f840646bc2787c7eed54d4d63fbfedc19e90a32b711dcaeb7e1b85a4fa21181",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/blacksmiths_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbWeapons.png",
+    "sha256": "55d6c5a5920726e4fa049c13e44d607d8d44f3154b239c36d05aa5334ec6dbbc",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/armoursmiths_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbArmour.png",
+    "sha256": "139db5212c5640572ea90a87db3c66ec2b0c6c2f0018b3bf0ee115589d5fd509",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/cartographers_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbMaps.png",
+    "sha256": "30254395b2453aff66f1f3c5d34980a30f95b3459d4aefd948d6c448127d9e7b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/jewellers_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbTrinkets.png",
+    "sha256": "f070e136926126ec03e69a437ab067da450c5636b6000ee58c49a3648d53b5b0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/abyssal_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbAbyss.png",
+    "sha256": "29a88a1e404391a854760c4d8f00211fdc3fbde6705d08ec82de3c92361c4aeb",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/whispering_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbEssence.png",
+    "sha256": "962582a6c477515f76fdf43f0546ccff0da7a50c7779aff2e9e6a37f69b03a13",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/threaded_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbScarabs.png",
+    "sha256": "7a6b4c6030b67f86a82299dea4c6444c5f5ed4c8c206192e1b0fdc6b85325f67",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/fossilised_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbFossils.png",
+    "sha256": "d4a07487338e53a60bcde0576419ab5852fa87144ea440679c0e28c257c30360",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/diviners_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbDivinationCards.png",
+    "sha256": "013c0cc5baf6f2e72233fb43bdb20ae1872e9b3845a95a3ab4ed6e13105e2c13",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbGeneric.png",
+    "sha256": "c905d7db15a88c8cd7d2e320efa6d575f489d666e4f5b3152e7a0495b6d84057",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/timeless_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbLegion.png",
+    "sha256": "8f29482df2a8a51d0751e75503cf0382d7b569b32658e9c19cc6b3c003361cd7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/blighted_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbBlight.png",
+    "sha256": "17f0c88b5be2fbce011e71b1bb81ba3a4bc32c84b58d8ce5f152ae73b4fe8fcc",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/obscured_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbBreach.png",
+    "sha256": "5b6f094c7043d9686dbe420fb711fd9bb1cfd5d63ba75970474c58ea0b24f03a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/primal_delirium_orb.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Delirium/DeliriumOrbTalismans.png",
+    "sha256": "379655cf0be04bb79e010eb3ddfcb5e7d2e461a2569e1eb8d30ffe1cf3c2164b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/merricks_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatAbyssal.png",
+    "sha256": "dc7ee015bf737e1d15e5e08069cb53679a9123aceb02f20945894d40cfb8a4c7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/dead_mans_sulphur.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DeepwaterCoral.png",
+    "sha256": "eb9bceb8f60d74e686a55d1c702782a0e07469c4a9bedc57967b9cdfb6576d15",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/message_in_a_bottle.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/MessageinaBottleItem.png",
+    "sha256": "bca5729b6e7616073ce6b13a5e1b3e5f6ff67f43adc8b52e0b632c41bcb415d8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/cyaxans_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatTrarthan.png",
+    "sha256": "40cc2c388c4cdc415068fe4de1bd6c7f70ecb51b7bd570d4283d10004077f180",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/the_changelings_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatMysterious.png",
+    "sha256": "a4ef4e57e618d13815f84ed9110c9c3e551443edd936e972565073fefa76d0e8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/the_genteels_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatAttributeSwap.png",
+    "sha256": "e0a1636746c4abd4af993ead1fddbd7b21f1352304c4bc033877cd7718a27342",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/kisharas_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatSplitting.png",
+    "sha256": "2151923ed93609cd2aa4b4e27513aa4b2b8c30e8de95e794cc3ed26ffc4159f4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/telesias_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatChartReroll.png",
+    "sha256": "e51846e8cfecea39256ed9085fd60ca330fdadf624c4d8c097c1a5e15c800770",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/rotmothers_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatSaboteur.png",
+    "sha256": "b5cbeed0b8cc99b606d1dadc5668dcae166fbc25557d69948f38c85800e72ae1",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/brinehooks_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatPantheon.png",
+    "sha256": "461e686724eab0488959736b2021f06e9a138c6e76c5550fd2eacca7f01c0ebd",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/katakohis_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatTattooification.png",
+    "sha256": "ba5a587f0ca04f6c80d0a123fdb1c24f89238502e4dab36ceecabb0e544dd186",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/tzamotos_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatReducing.png",
+    "sha256": "b9d5b7ad9e035b5dafc9a4a5267714e9e9b8650ecf7e6097d999c239cfa5831c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/currency/ukatoas_ducat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Deepwater/DucatEldritch.png",
+    "sha256": "d5b9c6f5653670eec8deff02c37faef66df00c4971f99a3321d0a9c0900375a8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_kulemak.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameBetrayal.png",
+    "sha256": "c4ef33933702b4790d00c336b068d8a286e2dc9fec106fd16436e920cb72e378",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_resplendence.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameBeetle.png",
+    "sha256": "8323e940fb018c2fd8e118dba307222251bd98ddeb1c1ba5d19d340a65a3f8ac",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_propagation.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameFungus.png",
+    "sha256": "45c2ba31ac4bd58588113ef23583d289d8c69489a1e538810af91f3cc41116c4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_flesh.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameMeatsack.png",
+    "sha256": "e4b4818cf4146ed4179fec85185f1941bac48ec9b224d7fc72f1ed94faa11fa5",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_wildwood.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameWildwood.png",
+    "sha256": "6dbe310dcf59f9d101dd2f3c97105436c9e1ac821c6579fdd24818a7ffd5b677",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_ethereal.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameCleansed.png",
+    "sha256": "779fd42d580600206f4ca52fa15d016cfc3c246d8c9ecb299d243cc58710f4ec",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_gilded.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameGold.png",
+    "sha256": "ffca50185e21ea7a0f9777cc5c663669d5ad7c1816eb4d7dcc44d1e31c04d7a1",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_toads.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameToad.png",
+    "sha256": "fe2db58cf1b340762ddcd792b2323772bba65e84a5bce57eea9b0b95ef887347",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_cloister.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameCloister.png",
+    "sha256": "5d3f6bcc5e446345b005b50f39b2d293eaaa683bdbe14ddab98f72dee12153ad",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_multitude.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflameAtlas.png",
+    "sha256": "980af703ea80cd71c3bf519b312350959199e0d7975e991d5db3eef53b2249a5",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/embers/allflame_ember_of_the_divine.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Necropolis/AllflamePantheon.png",
+    "sha256": "a395e4ca245944b2380b49601bb4fbd9a994cb9ccc54e7e2bbca06b12560d6ac",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/essences/essence_of_desolation.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Essence/EssenceofDesolation.png",
+    "sha256": "3c337f56d2e77de57a2efd00b93aac3e3bfcbfb5406ab09e67f36e4788ea8e31",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/essences/essence_of_trickery.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Essence/EssenceDelirium.png",
+    "sha256": "1e20e993e7040a02bbd9c8e6a77e85bab537bde963cf079897917d969c941c4e",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_connection.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune29.png",
+    "sha256": "87232b4fb03a27d325a3fec4ca714f5beb2e94104777b9058d150079917f524d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_consecration.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune36.png",
+    "sha256": "36ddb5bc4bc302dc697377bce4c2ec2e90026f87c255aa9e67cff19068beb876",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_fury.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune34.png",
+    "sha256": "a5121bddf509c5919fa1a21960621d3d74ac5cf6447f7065e26bdc3a88cef75c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_rallying.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune37.png",
+    "sha256": "3614fff6bf8b4a37cf942fa9e268a03aedb9be3cf756aa38b31bcd74223a6ed0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_resurgence.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune31.png",
+    "sha256": "20eade22ab3be067d42a41f03dbe2e345b53787c40a35f66691f06a3dd8fa867",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_rotblood.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune33.png",
+    "sha256": "746e9eb6466aa78477b027b9d958230f89133d6eb3b09b37de263a9b1ac0079e",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_suffering.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune27.png",
+    "sha256": "e3248639d798150b2dae07091e1aebd4a88d5079a5e8c840802a67d2c64df1fe",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_the_agile.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune32.png",
+    "sha256": "110ecb8a9da273cb019a91b2d2ea22012d7dd0dd42b5a6676e113e7b0a4d2e73",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_the_imbued.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune30.png",
+    "sha256": "9bc6d7d00a852824ba255c5b36506339447241898ae5a642b4e8e233967ab38c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/runegrafts/runegraft_of_the_spellbound.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Settlers/VillageRune26.png",
+    "sha256": "a4465e797c546410a304c363fd2cbfba6e621603937a16238766f1c8cff059b1",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/abyss_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/AbyssThread.png",
+    "sha256": "7deb52a0dcf8a25fc0fbb06713cbab1ad3a8ebe675250b17285b44d8c0d63c5a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/bestiary_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/BestiaryThread.png",
+    "sha256": "35d79899979f5f48da93656cde72f1dfbd3286f4708c91fae14c2df11edc42b4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/betrayal_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/BetrayalThread.png",
+    "sha256": "06b6bf7d8005bc2a5873555006538818db4ea395151349d08eb3cd2180bf267c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/blight_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/BlightThread.png",
+    "sha256": "20c215a6469101414e054505f792035da35262ab321127eecf29a9a637519368",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/breach_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/BreachThread.png",
+    "sha256": "2ac43117fbede9773da98f11b06ac3f1099e72a40888442598775d11ca952723",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/expedition_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/ExpeditionThread.png",
+    "sha256": "4a975f228ce0d169bf39d1c13634ad6b2e4c030b3b45a17755486b614a467d73",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/incursion_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/IncursionThread.png",
+    "sha256": "b4236a3cd2f0dfc9d2958f8d25b5bad5d277f407a925302e702ee1fbd2b772ac",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/legion_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/LegionThread.png",
+    "sha256": "1dc6989914665515d76073310723f5e073281762263163e7abd87edb3242e9e3",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/ritual_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/RitualThread.png",
+    "sha256": "d6eb42745f6b17c8df755e291c0151cfbc634096462dcbfaa3df6763d425fd03",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/scarabs/ultimatum_thread.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Currency/Threads/UltimatumThread.png",
+    "sha256": "63fc237939a5807344db0ded2b096848702a3c24b743018dcae52af1196c2797",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/ascendant_choice.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/Ascendancy.webp",
+    "sha256": "4b64c8f81b8f5170c8c406eb8ebdffcf76523c9fea10cfa23494bd018162e0ab",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/bestowed_knighthood.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable5.webp",
+    "sha256": "f183c004f7962dfde12dd224cc7eaa066110b33af07dea8ee08bc1cb78194987",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/golden_glory.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable2.webp",
+    "sha256": "0d41ae029ab7859ce72a725faaadbb4602a08aecfc7837c348a009e74ff810c9",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/legendary_arms.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable6.webp",
+    "sha256": "c7181813e35afe4510fb81201ccbc5c6116355c78ffb0a09d0e68f4aefca073d",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/loyal_bodyguard.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable4.webp",
+    "sha256": "a38ecca12f5f475ac9dddaa7dee3292a13437e54b3872888e6127423ce7d19a4",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/noble_blood.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable1.webp",
+    "sha256": "cfc47eeacaf546978e1214a005351a4aaceef03a61ce9430486576c7bf16a7a4",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/oath_of_fealty.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Luminary/LuminaryNotable3.webp",
+    "sha256": "7ba424d6dcecdde6edeb3a85ae9b5ae0030e4235189353b854b23ed29907603a",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_duelist.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/StrDex.webp",
+    "sha256": "43406409d9e3b3bd636188d9361a2cdc03bf4c305477f5fc2df58e986e9bcded",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_marauder.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/Str.webp",
+    "sha256": "add2b62273a81daf84bce95a6d34db40f25cf313b2446c1e3e14e0cddf93aa64",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_ranger.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/Dex.webp",
+    "sha256": "cbadc743bced179e2282285c22afa524bdd93ed8d5944c14efe184cd271910e8",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_shadow.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/DexInt.webp",
+    "sha256": "b4b32c838ad570f399cf1586efbf22a97579ce7d5c124c4ba387e52b59644f87",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_templar.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/StrInt.webp",
+    "sha256": "d449fd668727ab65b8b1cfeaf659701de3f19cf5335f1044af7c8cbc897a73c1",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/path_of_the_witch.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/Int.webp",
+    "sha256": "df7b74c8f2bb602f31f1f89b77e03adf0dca173cb1d44ee9e9f7d7f442dca652",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/scion/reliquarian_display.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Ascendants/ReliquarianAscendancyCenter.webp",
+    "sha256": "791681159cc01251cc57eb2fd676de73c7f243e096c12aedf9cbba30f8c7d263",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/templar/instruments_of_justice.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Inquistitor/CriticalStrikeChance.webp",
+    "sha256": "5974d51e4db2cbaf072e1f065065f1f3656c1a4482f82a047ee5efcff561a23c",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/templar/marshal_of_divinity.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Guardian/GuardianHallowingFlameNotable.webp",
+    "sha256": "180d74f9dae287360eb4df4720cdc023fd34da04ff60b29571308f0e07912b57",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/ascendancy-notables/witch/unhallowed_rite.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/SkillIcons/passives/Occultist/EldrichBarrier.webp",
+    "sha256": "5d49ee3d9a5962e19f030f6c63c03dce5f38df97f81ee51ae5ab529e307d43ad",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/crafting/bestiary/craicic_croaker.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DArt/UIImages/InGame/Bestiary/SmallIcons/GemFrog.webp",
+    "sha256": "02be80fdb65521dbef6e6790c528c6ad2677f1dba4e12307c68b5fff586a946d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/crafting/horticrafting/crystallised_rancour.webp",
+    "url": "https://cdn.poedb.tw/image/Art/2DItems/Currency/Harvest/FaridunLifeforce.webp",
+    "sha256": "6fb8d94ff48078efcfc65d7d7ff4112bb91ca3dcd9efb65b8fefb8176974f03b",
+    "kind": "original webp"
+  },
+  {
+    "path": "poe1/gems/annihilation_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/ObliterationSupport.png",
+    "sha256": "3c9d46866d0a533ec21b00bea0a1ef94945486bc88f3e8f531b583ef7429d599",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/arcane_link.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ArcaneLinkGem.png",
+    "sha256": "6a137626327e4a4d668028ae21d16385546bf5f7d715627732ea5d37f1b6033e",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/blessed_call_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/BlessedCalling.png",
+    "sha256": "92b1af453f3d031bd24034f0cbbddac1ad5c3730918ec8819a0a1f79e3d257c6",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/bloodsoaked_banner_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/BloodsoakedBannerSupport.png",
+    "sha256": "284ec806fe82a13b377fc2a9711ddab32ace3f0f5366b396781699eeb351ed1c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/bonespire_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/BonespireSupport.png",
+    "sha256": "692f5820a66ee02d11b860cda92c7ec282b091d99e9d14c885fcc8d8f448767e",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/cast_on_ward_break_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/CastonWardBreak.png",
+    "sha256": "b27be63e523b3762a3cba94658c4a66637f3c8e837d221d2f47642f00cc5ee8f",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/chain_hook_of_angling.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ChainStrikeGem.png",
+    "sha256": "5eac0260e41002dfa91b0e57429541dcd83670602d1eda31e684aa2bf662b079",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/charged_dash_of_projection.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ChargedDashGem.png",
+    "sha256": "a87b249816645791ec39593a36195dabad55af282604a77047d6f433fb5e676a",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/communion_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/MinionPactSuppor.png",
+    "sha256": "c93f55de275bdd39a04e2ba46c348fee8b3291fd28908e5c96c61b3b6d6907cf",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/companionship_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Companionship.png",
+    "sha256": "608ca27cff846e0bbaaa8bcff9897cc8cd3cf8c4c1f26d4bbc9c0aa889d979a7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/congregation_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/UndeadArmy.png",
+    "sha256": "6819739d2d400373ab49c17d1dbeffcd63ee420effed79cfad3651b8fd111f9d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/constriction_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/cooldown_recovery_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/CooldownRecovery.png",
+    "sha256": "9f0bb32f1a63151fa1ce7108e74ac313504280cc0bdcc284487a4793a627661a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/coursing_current_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/DeepwaterBoss.png",
+    "sha256": "7c78501e58cbf93308133d211295f8dccdb50d927cc0eb4c16231b1c187084a9",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/creeping_frost_of_floes.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ArcticBreath.png",
+    "sha256": "88b620f87dd71aabc652820d397538086266dde75e6f041f212beff5aa47c131",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/crystalfall_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/ExceptionalSupportCrystalFissureGem.png",
+    "sha256": "38e2a816ddedabe06d2b4ae9e2c128b6ab56ae37b23cf782850bd3b5b8a7e8de",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/cull_the_weak_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/CullingStrike.png",
+    "sha256": "43df32367503c7cf4bc013c094ac88d46ce04b7df4253d2f6bc7379fbde68f60",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/dark_bargain.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/SkeletalChains.png",
+    "sha256": "01d6805d51219a742580721f155eeaff483040ff71f81e541d8d50efc765dcb0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/dark_bargain_of_trarthus.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/SkeletalChains.png",
+    "sha256": "01d6805d51219a742580721f155eeaff483040ff71f81e541d8d50efc765dcb0",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/destitution_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/diminishment_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/disempower_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/divine_blast.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/DiscusSlam.png",
+    "sha256": "a74e51c9dcf84f98494cac3c00ef72210ca26ca0fc68c63ffc55e35e353aaaba",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/divine_blast_of_radiance.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/DiscusSlam.png",
+    "sha256": "a74e51c9dcf84f98494cac3c00ef72210ca26ca0fc68c63ffc55e35e353aaaba",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/divine_sentinel_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/DivineSentinelSupport.png",
+    "sha256": "62826cab8e6be25f38480f98a814d64ef6388af090120e07eb223e655fe230a9",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/eclipse_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/eldritch_blasphemy_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Aurify.png",
+    "sha256": "f8e83e04be25bff37d8a9675d977f729afcd95dc648e560d619a0f4288070487",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/encumbrance_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/excommunicate_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Excommunicate.png",
+    "sha256": "27525f1ef0ba312d88380b4c64326127ca3091730a2000a33fb11d918c2f5275",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/exemplar_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/ExemplarSupport.png",
+    "sha256": "c0e2dae5457ec88b6b289986f6b15cadf294eb6881563385fadcfd3e01d93006",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/fireball_of_radiation.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Fireball.png",
+    "sha256": "6c90cc119180baa9e5a8e2cd140603c9db8aa60cc8e5eba398dfd8a108e73a82",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/fissure_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/FissureSupport.png",
+    "sha256": "c51ef38946dcfd5a0a194cb46602c5019eba751a74ab6ff7c5d24a376125f525",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/flamethrower_trap_of_stability.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/FlamethrowerTrap.png",
+    "sha256": "5096a7ce56d32ec477cd805af80e333e406c7ceda25bd370c4488cb2761f920f",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/foulgrasp_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Foulgrasp.png",
+    "sha256": "382aadb36a76c66dfdcba6ba579cd5eebe0a85ef22ec83304cae960fcb3c7a5c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/frost_wall_of_encroachment.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/FrostWall.png",
+    "sha256": "fe9e465501217ef4aedaa88921c835e5a97ae208e9db19e30d80a9e62649f4f0",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/frostmage_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/FrostmageSupport.png",
+    "sha256": "c9dca18433fdf3f4871143e9252badfaffb4c71090bc4fa99ed3807dd9be2250",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/gluttony_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/GluttonySupport.png",
+    "sha256": "23147f07bfc2442d4da5594fa53017f7febd6ceef6a66fce17bc5eab124ef038",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/greater_ancestral_call_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/MirageStrike.png",
+    "sha256": "4b2b0f37093f5db37a9d88d33751d87ee737f3941c279f070a1d8d6ad2745c69",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_chain_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/chain.png",
+    "sha256": "14661902cf8da25f6281494aa93fa594b928528be8fdbfd27e07ecb5a005279a",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_devour_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Devour.png",
+    "sha256": "d52e31dfd379991add66aff7cd1396ec70abd4e2500a7574a17324f5a32f9fc6",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_fork_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Fork.png",
+    "sha256": "e6bae15e6a0cb00b237e17eff0047af8fb80cc9e6b9a03280554add3fcc4a300",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_kinetic_instability_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/KineticInstabilitySupportGem.png",
+    "sha256": "923ad2b4fc5b58183774bf2f1c2e02a5e8e2c96e80d381c57d806b415572d43f",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_multistrike_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/multipleattacks.png",
+    "sha256": "b46e7a078f96993caa164b00daf456445d904819f219ba0b5eb3c1135e33b872",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_spell_cascade_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/SpellCascade.png",
+    "sha256": "17731b02fe70d380fe2ed3876e3054a576f6149f9f70057bfa9842adefb22211",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_spell_echo_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Echo.png",
+    "sha256": "e2a80660d3f3641fbdbfcd79de36b15e6942a83da3e3537bd52e6b49887b4d41",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/greater_unleash_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/UnleashSupport.png",
+    "sha256": "2006412932d182752a239ff81e053e10a8816c8d233eb41551187df1613247b3",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/hallow_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/HallowingFlame.png",
+    "sha256": "1d15b18bf9797c82b55be9cd0c734b0889ce96ed0f7154e4b26e52801f073dea",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/hexpass_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Hexpass.png",
+    "sha256": "8c819d6b98a00a9470222dc46be91214f1e7dc8ab53bb4a7cfe764824b023bf4",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/hextoad_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/HexZoneSupport.png",
+    "sha256": "fd9c111235572305ac8c6f2d4c5bb8b581af20e3c82080e7a2f8c80ea9fb86c0",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/hiveborn_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Hiveborn.png",
+    "sha256": "661fe6b8584fe44339886c259185d13bffb343a1ba2c7c5b2783bf5d7826e71a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/holy_hammers.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/HolyHammers.png",
+    "sha256": "e34f3176d54c9a528ba8efde3ec8780025dce79a7e98c18a199a2bc60adc81fc",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/holy_hammers_of_spirals.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/HolyHammers.png",
+    "sha256": "e34f3176d54c9a528ba8efde3ec8780025dce79a7e98c18a199a2bc60adc81fc",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/holy_strike.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/HolyStrikeGem.png",
+    "sha256": "288745960010e241801bd204c5dc8ef1191ce2b2597a61e3755994e9e0d51d24",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/holy_sweep.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Sweep.png",
+    "sha256": "8ef8acc09a94bff5a1adf9174174fb4c5a8ac4c9dcfeaed7a21e07ac3eda106b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/holy_sweep_of_hammerfalls.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Sweep.png",
+    "sha256": "8ef8acc09a94bff5a1adf9174174fb4c5a8ac4c9dcfeaed7a21e07ac3eda106b",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/impotence_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/invention_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/InventionSupport.png",
+    "sha256": "01738e08f6900a1f64a6697973a2be77e09c2e4e345817917b202bd29090d4ee",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/invert_the_rules_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/InverttheRules.png",
+    "sha256": "2d047909a0e91f24ee3af8e75b37693a46e26a7316ce98a6756e197897baf804",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/kinetic_fusillade_of_detonation.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/KineticFullisadeSkillGem.png",
+    "sha256": "4e4ecad2dd1eb5999115b0c24d5d582729e316dda6ab4048d958ed2875947ad3",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/lethal_dose_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/LethalDoseSupport.png",
+    "sha256": "a8e56091b00a87d5775278b5415f3b7996143ddae7ab82f38d055f67b7978878",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/lethargy_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/machinations_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Machinations.png",
+    "sha256": "9861ded6e20725a4a01f6fc964da8e579189a5b8ccded92a5ee2489020084404",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/mana_infused_staff.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ManaInfusedStaff.png",
+    "sha256": "95d8322dc4fdfe4cc9641f1a5608b55971c83372b24dfe863b4571e42c583f02",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/mediocrity_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/multiple_projectiles_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/LesserMultipleProjectiles.png",
+    "sha256": "4542157fc8df8e5e5f91b6b459ceca958fdc42761751023acb32d0bdec3d7928",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/nullification_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/orb_of_storms_of_squalls.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/StormCloudGem.png",
+    "sha256": "bf3706cd95df9f76324773c3cc544a441873badfa1a23e5f83d9c21bf931149b",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/overheat_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/OverheatSupport.png",
+    "sha256": "19255fbd2628f2a1cc47c3198ed8cde7da5bf83faedd8631254a1fd284cc19a0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/overloaded_intensity_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/SpellFocusSupport.png",
+    "sha256": "4701d6f2abbbe7b1a01dea908fb1e21b1a1786dd595a7eed60493390d0d2f9a5",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/pacifism_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/ChancetoFlee.png",
+    "sha256": "faaee6efcaf4cfcdfa938e61b45f56fb430d78c37285e4f96065b6bd590b46bd",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/pact_of_beidat.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/PactofBeidat.png",
+    "sha256": "25e73961dc8e77cee9e3d307b4954e26728955f2f79d5522f26764340f54f6ea",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/pact_of_ghorr.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/PactofGhorr.png",
+    "sha256": "60b563da1b38aca47310d772ecc7b8135b7996e09ab3d12c697391e4b6421ad8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/pact_of_ktash.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/PactofKtash.png",
+    "sha256": "3ec12e5a2d1cbad9aa10a8191bf2fb5bdd88a171f56c31462f404bebc7b2cc78",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/pact_of_lycia.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/PactofLycia.png",
+    "sha256": "0c9f90e2ee6851cf30e35ff0a052ff701f672407c5f54df91607d9042963d337",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/penance_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/poverty_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/pyre_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/PyreSupport.png",
+    "sha256": "0a789e2222c9843efb7fea5b2b9faf5d73f3715f2b0b16196d648dd23c7aaeec",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/reap_of_butchery.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/BloodreapGem.png",
+    "sha256": "cd99d5b2f5fe7de4866f91ccd6e50f02b383831b39f701769eead774c8d55074",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/scornful_herald_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/ScornfulHerald.png",
+    "sha256": "4719f133018e60145ec9424722fc13f75528ee30f06f6f0f2fb2448efe0503c2",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/searing_bond_of_detonation.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/SearingBond.png",
+    "sha256": "a1c3dfdc5d61a9e02dc613553decbfacf1e678bc7b2388e1baca7053ea14f11e",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/shield_of_light.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ShieldofLightGem.png",
+    "sha256": "bcc5f05a11a58981da3b24ecf259f5327aa02d2bf5e798a5a48656243a76ddf7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/shock_nova_of_procession.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ShockNova.png",
+    "sha256": "b35fea6e3f748de98420b4ee7ab89bdc50547b49f2f9d60e7fdc0c4d9874a380",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/shockwave_totem_of_authority.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/ShockwaveTotem.png",
+    "sha256": "9885eca88c0c490d09fedb257f136ff682a35a223ec5a008bfe13a27d77076a8",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/siphoning_trap_of_pain.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/IceSiphon.png",
+    "sha256": "2bcb2e58d0a504f5494b2019fac85f87d733296da6c0cb29790dcda5e5b3b404",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/static_strike_of_gathering_lightning.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/StaticGem.png",
+    "sha256": "66ad7e097ec73c7adad2b456f5358f5553751935b34ba60c229f6df67c8aafbc",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/storm_burst_of_repulsion.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/StormBurst.png",
+    "sha256": "5ae3477882580b49bbc243a95c93d090ff107a1fc419543c51c50b476878d5d6",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/taxation_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Eclipse.png",
+    "sha256": "be3eec6c888915f12830dfe94cc51270dde79d84b6578acbc8464699a5a2f67d",
+    "kind": "pixel identical"
+  },
+  {
+    "path": "poe1/gems/transfusion_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/TransfusionSupport.png",
+    "sha256": "f730bc5a15b24b95aa475ec455e7eeec56e2cf9b954318cf9cd4bfd9f143a4ea",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/unholy_trinity_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/UnholyTrinitySupport.png",
+    "sha256": "8d4b28fa901517f13893fa04e0deb60b5bf63a37b6ddb140d7bd06b7bd3ad038",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/vaal_sacrifice_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/VaalSacrifice.png",
+    "sha256": "7cfcd3ef5a9b88e6a4a007a7390cfb47831e8079a5dd88d94a357d56205d1c84",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/vaal_temptation_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/VaalTemptationSupport.png",
+    "sha256": "58961669a3e9a02ffdff0c7748c82e3a85dea8b6224d970974782bd51efb6bca",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/gems/void_shockwave_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Shockwave.png",
+    "sha256": "43f8bceb743012ead06d1be5292519f6ca1c1951d11c58862000a8b928e6f635",
+    "kind": "same art ID"
+  },
+  {
+    "path": "poe1/gems/voidstorm_support.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Gems/Support/Voidstorm.png",
+    "sha256": "d62af0732690bd23b826a9e9b26baa909c5b480dff23f7da18d08a0c19f64cc2",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/amulets/khatals_geyser.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/TheBadmixture.png",
+    "sha256": "2329d5f7ababbe3ccb7cfeaa2331372af3e22e88b51dc7bf6242e608e24cf1db",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/amulets/khatals_weeping.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/SanguineStone.png",
+    "sha256": "4333f4babcb091a1440a1bcbacc6b96ad86170c9472cd6283bb5b00e47a5836a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/amulets/rotmothers_mutiny.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Amulets/PearlescentAmuletUnique.png",
+    "sha256": "8e65d704e8450ee5aaccc2cd3407442256fe3a3e25bf092ab0db747d28523695",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/assembled-eye-jewels/reclaimed_malevolence.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/GlintingDespairCombined.png",
+    "sha256": "7aa947fedaae5f74aa75ece137b9676c47cb9ad32e10a88e3e97e20bc35d98b1",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/belts/sareshs_darkness.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Belts/TheBitingBraid.png",
+    "sha256": "faa8027e3eae2666a87f90edd4bc3e2b4d594145e753513529fd5e42725ded91",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/belts/screams_of_the_desiccated.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Belts/Soulcord.png",
+    "sha256": "a9d5f7bf8f44a7f3de45b5ae4250f8d761f8c1f9a8d36131722ab2a2ecc2348b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/belts/solerais_radiance.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Belts/Solartwine.png",
+    "sha256": "65193b0b5f4cae043c06950efcad00f19ccdf85cf42cb90115328432d46b86cb",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/belts/unholy_accomplice.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Belts/BoonBelt.png",
+    "sha256": "ace4367a2bbee70fe7c7e115eebd82906b8cb81aecb4f13bf2ad1aa84dcdac0a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/body-armours/hide_of_the_vendigo.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/BodyArmours/VendigoPelt.png",
+    "sha256": "37396ed8a4b51093b5b8bdd26ca6ec6d0b6697495635c98e67fcd9435e00aeb7",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/body-armours/mantle_of_dreams.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/BodyArmours/UnleashBodyArmour.png",
+    "sha256": "9cfbe9325424ca2f601675bfe147a299b5117e81937544cab79eea99ba2980ac",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/body-armours/waxen_soul.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/BodyArmours/SupporterBodyArmour.png",
+    "sha256": "bbef900c55d5bf0c54cf38e7eaf5d908d149fd3cc9af69d48eea58e903022301",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/boots/doryanis_delusion_velour_boots.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Boots/DoriyanisGreen.png",
+    "sha256": "c043db72d1afc0929d78b165a7a069aea33c72f8f7d416cb19246f253050a587",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/boots/doryanis_delusion_warlock_boots.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Boots/DoriyanisBlue.png",
+    "sha256": "c06af1923aa5ca66875537aeee66f78f70a6694937d601b9a5b270a29fa73f0e",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/bows/the_bane_of_hope.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/Bows/Animosity.png",
+    "sha256": "2793d26729176c1ec95d2e53908d34bf0b6096c650534c1f94c3f3dbebde1a04",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/bows/the_flame_of_hope.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/Bows/Resentment.png",
+    "sha256": "702ca3cdb95c30688c13f9306dc5cc2b91e43d0a82f8fa3d755eb1a3eb950aa0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/claws/the_covetous_dark.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Claws/Eyethief_Tier00.png",
+    "sha256": "176af6f6c636db63851f26e162de7869e72a34eed0ed881ecb7617f3b2a20019",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/fishing-rods/the_wellhook.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/FishingRods/AbyssalRod.png",
+    "sha256": "87a72e43ef8dd58445f3702e4897b2853001b8d79fd6a02c41e9a3653fcafe7a",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/ghastly-eye-jewels/destructive_aspiration.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/GlintingDespairGhastly.png",
+    "sha256": "d429c3d3973f4dd9420245b6c93ba63aa9c25d1d9e5b86b09cf2092f27105b1b",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/helmets/subsume_the_source.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Helmets/BonesoftheSaintsUnsocketed.png",
+    "sha256": "79be642de2fa3809a163661e739353abb20c8b0ddd704f36a349c44c5f9e66b8",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/helmets/the_unblinking_eye.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Helmets/Ghostshawl.png",
+    "sha256": "a2ca3b18a5531322a64c33378275dcbfcbaa0fde360f5ed93c9a59a48a7b0293",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/helmets/veil_of_flesh.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Helmets/ParasiticTwin.png",
+    "sha256": "462f58efe3f6daabed88f8e068b023197942156186e235024d68acd7b0143286",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/hypnotic-eye-jewels/baleful_dominion.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/GlintingDespairRiveted.png",
+    "sha256": "b459ae5ae604b807cf27e23ee35d61ba836c88cf46cb1073b1c8a1a3d59eaf06",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/murderous-eye-jewels/festering_vengeance.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/GlintingDespairMurderous.png",
+    "sha256": "bbe2d79d6d9253d1d8e95d504d82140fffa990b6bb9ad89b088569fb1e02492c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/mycelium-cores/putrid_seed.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/BlightcoreJewel.png",
+    "sha256": "c9f9a6de7694a71059b13cfcd5e64e69b2325d3587c8f4bfa6648bc7486227a2",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/one-hand-swords/dread_captains_cutlass.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/OneHandSwords/CaptainsCutlassVariant00.png",
+    "sha256": "6e9197613d8a30eb95a34fd968a1b98ba84168ee57b98b5f951358400b2d8fe6",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/rings/pearl_of_tsoatha.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/DeepwaterRing.png",
+    "sha256": "136f23b9d1187fcf855e42d1b50aa03853282d80ede65b312ed697886e1cdc39",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/rings/the_bandit_lords_band.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/BanditLordsBand.png",
+    "sha256": "269bef8c169f9130f91b95508f6cdddf1678b8b37eb05cbb36351e4be5ef7597",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/rings/unwilling_embrace.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/UnwillingEmbrace.png",
+    "sha256": "46dedb3630dfc015f039a914f7e8fb118d6d8ff68ee2ec40fbf26963fc61c1d0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/rings/zanas_ingenuity.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Rings/CircleofProtection.png",
+    "sha256": "790de89bc056f2701044c9069f85045933a88cd2787505c673572cc5ef85e944",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/sceptres/the_sands_of_time.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Scepters/StoppedHourglass.png",
+    "sha256": "168cb8619919efb737a5fe5363b398adb2b60b1007cc231c289e8edeaa0685d6",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/searching-eye-jewels/extinguishing_grasp.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/GlintingDespairSearching.png",
+    "sha256": "589a50045ef6abf02c25a55a81788464c6486e30e145b623c288f86e2b538b5d",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/shields/ordered_fate.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Shields/OrderedFate.png",
+    "sha256": "f3a66ceb6f177ac17fa9b8a591988de5025ed882518df1b6a65318b6a7f26996",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/shields/seablister.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Shields/Seablister.png",
+    "sha256": "aa56544f3136e1f60dfef896de0b7fb9d1ab1f105f15c0765c1da4f0fa332e69",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/shields/the_draugurs_lantern.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Armours/Shields/GhostflameLantern.png",
+    "sha256": "3ac29188291f8c94389ba9ffa0e6fa19cc84d481b7806188706c61ba0563ff68",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/staves/the_crustaceans_call.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/Staves/Clawcaster.png",
+    "sha256": "bbf8df88b700c48b2349e099f8404099fb8bdb0b9854f22e2cc5b33bdb2375a9",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/timeless-jewels/heroic_tragedy.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Jewels/ExpeditonCivilization.png",
+    "sha256": "8f19af738ef3444f145b86d9d2926c17982cb83ab7684f15c6fe754b898da6de",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-axes/spinesnatch.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandAxes/Spinesnatch.png",
+    "sha256": "9903784f37cd5b6f83bfb9a5882f79d233f7fd8eb640a8d8a3e99b8f05a2d28c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-maces/the_desecrated_chalice.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandMaces/DesecratedGrail.png",
+    "sha256": "071d79ba006b2adcfa3a314bf4ae158fcdde8970c98f9cb7efd3e373c47f2d30",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-maces/the_sacred_chalice.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandMaces/SacramentalGrail.png",
+    "sha256": "ec864790c8ddf2c2df1e82f2b977b9797335537f659df4182b2993e1e9b83317",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-swords/fleshrender.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandSwords/Rustbite.png",
+    "sha256": "bf8422b6ab6e02fbe5853f9cc85047a11e0e5d4af49722bbd6232e8df05f75f0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-swords/skysunder.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandSwords/Emberglow.png",
+    "sha256": "8507bc13eb601f5545005d02d84362fd61b824c5148d49f78773425dc8a87bf5",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/two-hand-swords/the_sword_of_ages.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandSwords/Supporter2HWeapon.png",
+    "sha256": "17b882c11c5e271e496293899b681ced373ddae5867a6ac7ee2933d3ef4ba359",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/utility-flasks/dreadmaidens_sacrament.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Flasks/Thornbrew.png",
+    "sha256": "ed108b52c3272f6e0cd44e6d2fa4b865ff5e4ba59cbd48924ded12fd63e5d300",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/utility-flasks/stormblood_sapphire_flask.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Flasks/StormbloodSapphire.png",
+    "sha256": "e3d39c96b63bfc218a5b5133c84edbf7cb7ca788c0240ae68ce0bb6d7e43691c",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/utility-flasks/stormblood_topaz_flask.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Flasks/StormbloodTopaz.png",
+    "sha256": "e14e0b4b40142bf22b595230ea697f49c75561551694ea0e2ab7d384f1a7df2f",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/wands/corpse_rose.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/OneHandWeapons/Wands/FloresSanguinaire.png",
+    "sha256": "0b35befb752b459b9b79662ee3075ca17a07ee6399734b8df74e00e0b9806b27",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/warstaves/bane_of_the_apostate.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/Staves/BonfiresCensure.png",
+    "sha256": "5b19b07dacf12f9082af006e483eda734a1357c32eaa218e96b18847d51918a0",
+    "kind": "lossless webp"
+  },
+  {
+    "path": "poe1/uniques/warstaves/the_broken_elegy.webp",
+    "url": "https://web.poecdn.com/image/Art/2DItems/Weapons/TwoHandWeapons/Staves/BrokenElegy.png",
+    "sha256": "b3c5081611f930625d086bc63708009f982199689e7a3e592e76039cd792dda7",
+    "kind": "lossless webp"
+  }
+]

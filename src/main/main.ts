@@ -1,11 +1,9 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, screen, Tray, Menu, nativeImage, clipboard, shell, net, protocol } from 'electron';
-import * as os from 'os';
+import { app, BrowserWindow, globalShortcut, ipcMain, screen, Tray, clipboard, shell, net, protocol } from 'electron';
 // Optional updater (will be active in packaged builds)
 let autoUpdater: any = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
-import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn } from './ui/windowsOverlay.js';
-import { stripItemWarning } from '../shared/gameText.js';
-import { PriceCapture } from './hotkeys/priceCapture.js';
+import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn, type GameWindow } from './ui/windowsOverlay.js';
+import { ItemCapture } from './hotkeys/itemCapture.js';
 import { PriceShortcut, bindingError, priceBinding } from './hotkeys/priceShortcut.js';
 import type { PriceWindow } from './price/priceWindow.js';
 import * as path from 'path';
@@ -16,8 +14,7 @@ import { isDeepStrictEqual } from 'util';
 // Heavy modules will be lazy-imported after splash is visible
 import type { ItemParser } from './item-parser';
 import type { ModifierDatabase } from './modifier-database';
-import type { KeyboardMonitor } from './keyboard-monitor';
-import { buildHistoryPopoutHtml } from './popouts/historyPopoutTemplate'; // still used for mod popouts? kept for now
+import { priceTierReader } from './price/tierReader.js';
 import { buildModPopoutHtml } from './popouts/modPopoutTemplate';
 // Use explicit .js extension for NodeNext module resolution compatibility
 import { buildSplashHtml } from './ui/splashTemplate.js';
@@ -29,6 +26,7 @@ import { bringToFront, hasOpenOverlayDialog, showOverlayMessageBox, trackOverlay
 import { FloatingButton } from './ui/floatingButton';
 import type { LevelingWindow } from './ui/levelingWindow';
 import { HotkeyConfigurator } from './ui/hotkeyConfigurator';
+import { MerchantHistoryStore } from './services/merchantHistoryStore.js';
 import { SettingsService, type UserSettings } from './services/settingsService.js';
 import { FeatureService } from './services/featureService.js';
 import { FeatureLoader } from './features/featureLoader.js';
@@ -122,24 +120,12 @@ app.once('ready', () => {
 });
 
 class OverlayApp {
-    private static readonly ITEM_CLIPBOARD_PREFIXES = [
-        'Item Class: ',
-        'Класс предмета: ',
-        'Classe d\'objet: ',
-        'Gegenstandsklasse: ',
-        'Classe do Item: ',
-        'Clase de objeto: ',
-        'ชนิดไอเทม: ',
-        '아이템 종류: ',
-        '物品種類: ',
-        '物品类别: '
-    ];
     private mainWindow: BrowserWindow | null = null;
     private overlayWindow: BrowserWindow | null = null;
     private splashWindow: BrowserWindow | null = null;
     private pendingSplashMessage?: string;
     private itemParser!: ItemParser;
-    private modifierDatabase!: ModifierDatabase;
+    private modifierDatabase: ModifierDatabase | null = null;
     private poeAccountName: string | null = null;
     private historyWindow: BrowserWindow | null = null;
     private isOverlayVisible = false;
@@ -148,7 +134,6 @@ class OverlayApp {
     private pinned = true; // Default to pinned
     private overlayLoaded = false;
     private readonly pendingOverlayMessages = new Map<string, any[]>();
-    private keyboardMonitor: KeyboardMonitor | null = null;
     private dataDirCache: Partial<Record<OverlayVersion, string>> = {};
     private imageCache = new ImageCacheService();
     private readonly bundledImageUrl = createBundledImageResolver(
@@ -160,18 +145,17 @@ class OverlayApp {
         () => this.overlayVersion,
         () => this.overlayWindow
     );
-    private activeCapture?: AbortController;
+    private activeCapture?: ItemCapture;
     private priceWindow?: PriceWindow;
     private historyPrices?: HistoryPrices;
     private priceReady = false;
-    private priceShortcut = new PriceShortcut(globalShortcut, () => !!this.priceWindow?.focused, () => void this.openPrice(true));
+    private priceShortcut = new PriceShortcut(globalShortcut, () => !!this.priceWindow?.focused, () => void this.handleItemHotkey('price'));
     private modPopoutWindows: Set<BrowserWindow> = new Set();
     private historyPopoutWindow: BrowserWindow | null = null;
     private lastProcessedItemText: string = ''; // track last processed item to avoid duplicate handling
     private lastOverlaySnapshot: OverlaySnapshot | null = null;
     private merchantHistoryLeague: string = ''; // Will be set during initialization based on version
     private merchantHistoryLeagueSource: 'auto' | 'manual' = 'auto';
-    private readonly HISTORY_FETCH_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutes
     private floatingButton: FloatingButton | null = null;
     private levelingWindow: LevelingWindow | null = null;
     private settingsService: SettingsService | null = null;
@@ -180,9 +164,11 @@ class OverlayApp {
     private currentRegisteredHotkey: string | null = null; // Track currently registered hotkey to avoid re-registration
     private clickOutsideCheckInterval: NodeJS.Timeout | null = null; // Polling interval for click-outside detection
     private lastMousePosition: { x: number; y: number } | null = null; // Track mouse position for click detection
-    private updateDownloaded = false;
+    private updateDownloaded?: string;
     private overlayUpdateCache: { timestamp: number; result: OverlayUpdateCheckResult } | null = null;
     private endGameReturn?: (restore: boolean) => void;
+    private indicatorRevision = 0;
+    private indicatorReady?: Promise<void>;
     private targetIndicatorWindow: BrowserWindow | null = null;
     private removeUiohookMouseDown: (() => void) | null = null;
     private overlayVersion: OverlayVersion = 'poe2';
@@ -246,12 +232,12 @@ class OverlayApp {
             this.featureService = new FeatureService(this.settingsService);
 
             // Initialize rate limiter persistence
-            rateLimiter.setSaveCallback((rules, state) => {
+            rateLimiter.setSaveCallback((rules, state, until) => {
                 try {
                     if (!this.settingsService) return;
-                    this.settingsService.set('rateLimitRules', rules);
-                    this.settingsService.set('rateLimitState', state);
-                    this.settingsService.set('rateLimitTimestamp', Date.now());
+                    this.settingsService.setMany({
+                        rateLimitRules: rules, rateLimitState: state, rateLimitTimestamp: Date.now(), rateLimitUntil: until
+                    });
                 } catch (err) {
                     console.warn('[RateLimiter] Failed to save to settings:', err);
                 }
@@ -261,8 +247,9 @@ class OverlayApp {
             const savedRules = this.settingsService.get('rateLimitRules');
             const savedState = this.settingsService.get('rateLimitState');
             const savedTimestamp = this.settingsService.get('rateLimitTimestamp');
-            if (savedRules && savedState && savedTimestamp) {
-                rateLimiter.loadFromStorage(savedRules, savedState, savedTimestamp);
+            if (savedTimestamp && Number.isFinite(savedTimestamp)) {
+                rateLimiter.loadFromStorage(savedRules || '', savedState || '', savedTimestamp,
+                    this.settingsService.get('rateLimitUntil'));
             }
 
             let overlayVersionSetting = this.settingsService.get('overlayVersion');
@@ -383,10 +370,9 @@ class OverlayApp {
             this.levelingOnlyMode = this.computeLevelingOnlyMode();
 
             // Lazy load heavy modules after splash is visible
-            const [ { ModifierDatabase }, { ItemParser }, { KeyboardMonitor } ] = await Promise.all([
+            const [ { ModifierDatabase }, { ItemParser } ] = await Promise.all([
                 import('./modifier-database.js'),
-                import('./item-parser.js'),
-                import('./keyboard-monitor.js')
+                import('./item-parser.js')
             ]);
 
             this.updateSplash('Resolving data path');
@@ -412,7 +398,7 @@ class OverlayApp {
                 );
 
                 const { modifierDatabase } = await featureLoader.loadAll();
-                this.modifierDatabase = modifierDatabase as any;
+                this.modifierDatabase = modifierDatabase;
             }
 
             if (this.modifierDatabase && !this.levelingOnlyMode) {
@@ -424,15 +410,12 @@ class OverlayApp {
             }
 
             this.itemParser = new ItemParser(this.overlayVersion as 'poe1' | 'poe2');
-            this.keyboardMonitor = new KeyboardMonitor();
 
             if (this.levelingOnlyMode) {
                 this.updateSplash('Leveling overlay mode - skipping capture services');
                 this.removeUiohookMouseDown = null;
             } else {
                 this.updateSplash('Starting parsers');
-                try { this.keyboardMonitor!.start(); } catch {}
-                try { this.keyboardMonitor?.on?.('mouse-down', this.handleGlobalMouseDown); } catch {}
 
                 const hookLogger = (message: string, details?: unknown) => {
                     if (details) {
@@ -504,7 +487,7 @@ class OverlayApp {
                     
                     // Configure updater
                     autoUpdater.autoDownload = autoUpdateEnabled; // Only auto-download if user enabled it
-                    try { (autoUpdater as any).allowPrerelease = true; } catch {}
+                    try { (autoUpdater as any).allowPrerelease = false; } catch {}
                     autoUpdater.autoInstallOnAppQuit = true;
                     autoUpdater.logger = console;
                     autoUpdater.on('checking-for-update', () => {
@@ -593,7 +576,7 @@ class OverlayApp {
                     });
                     
                     autoUpdater.on('update-downloaded', (info: any) => {
-                        this.updateDownloaded = true;
+                        this.updateDownloaded = normalizeVersionString(info.version) ?? undefined;
                         console.log('[AutoUpdater] Update downloaded, will install on quit');
                         try { 
                             this.tray?.displayBalloon?.({ 
@@ -639,12 +622,15 @@ class OverlayApp {
                     });
                     
                     // Check for updates on startup (ignore missing latest.yml in local builds)
-                    autoUpdater.checkForUpdatesAndNotify().catch((err: any) => {
+                    if (app.isPackaged) autoUpdater.checkForUpdates().then((result: any) => {
+                        // XileHUD already provides its own download notifications.
+                        return result?.downloadPromise;
+                    }).catch((err: any) => {
                         const message = err?.message || String(err || 'unknown error');
                         if (/latest\.yml/i.test(message)) {
                             console.warn('[AutoUpdater] latest.yml missing (likely unsigned/local build). Skipping update check.');
                         } else {
-                            console.error('[AutoUpdater] checkForUpdatesAndNotify failed:', message);
+                            console.error('[AutoUpdater] Update check or download failed:', message);
                         }
                     });
                 }
@@ -658,8 +644,6 @@ class OverlayApp {
                 this.priceWindow?.close();
                 this.priceShortcut.dispose();
                 try { globalShortcut.unregisterAll(); } catch {}
-                try { this.keyboardMonitor?.removeListener?.('mouse-down', this.handleGlobalMouseDown); } catch {}
-                try { this.keyboardMonitor?.stop(); } catch {}
                 try { this.removeUiohookMouseDown?.(); } catch {}
                 this.removeUiohookMouseDown = null;
                 try { shutdownUiohookTrigger((message, details) => {
@@ -1223,6 +1207,7 @@ class OverlayApp {
         this.startupWindowChosen = true;
         try {
             await showSettingsSplash({
+                downloadedVersion: () => this.updateDownloaded,
                 settingsService: this.settingsService!,
                 featureService: this.featureService!,
                 currentHotkey: this.getHotkeyKey(),
@@ -1266,8 +1251,7 @@ class OverlayApp {
             const leagueKey = this.getLeagueSettingKey();
             const sourceKey = this.getLeagueSourceSettingKey();
             try {
-                this.settingsService.set(leagueKey, trimmedLeague);
-                this.settingsService.set(sourceKey, 'manual');
+                this.settingsService.setMany({ [leagueKey]: trimmedLeague, [sourceKey]: 'manual' });
             } catch (err) {
                 console.error('[Main] Failed to persist league change:', err);
             }
@@ -1557,7 +1541,6 @@ class OverlayApp {
                 } catch (e:any) { return { local: null, error: e?.message||'resolve_failed' }; }
             });
             
-            ipcMain.handle('get-bundled-image-path', (_event, localPath: string) => this.bundledImageUrl(localPath));
         } catch (e) {
             console.warn('Image diagnostics setup failed', e);
         }
@@ -1603,6 +1586,7 @@ class OverlayApp {
         });
         this.overlayWindow.webContents.ipc.on('overlay-ready', () => {
             this.overlayLoaded = true;
+            win.webContents.send('history-window-visible', win.isVisible());
             this.safeSendToOverlay('pinned-changed', this.pinned);
             this.safeSendToOverlay('overlay-version-mode', this.overlayVersion);
             for (const [channel, args] of this.pendingOverlayMessages) {
@@ -1619,10 +1603,14 @@ class OverlayApp {
         app.on('browser-window-focus', cancelBlur);
         win.on('show', () => {
             cancelBlur();
-            if (this.overlayLoaded) win.webContents.send('history-prices-visible');
+            if (this.overlayLoaded) {
+                win.webContents.send('history-window-visible', true);
+                win.webContents.send('history-prices-visible');
+            }
         });
         win.on('hide', () => {
             cancelBlur();
+            if (this.overlayLoaded && !win.webContents.isDestroyed()) win.webContents.send('history-window-visible', false);
             this.finishGameReturn(false);
         });
         win.once('closed', () => {
@@ -1657,182 +1645,145 @@ class OverlayApp {
     private persistImageCacheMap() { this.imageCache.persist(); }
     private async downloadImageToCache(url: string): Promise<string | null> { return this.imageCache.download(url); }
 
-    // Attempt to capture the currently hovered item from the game by issuing a copy and parsing clipboard
-    private async captureItemFromGame(signal: AbortSignal): Promise<boolean> {
-        if (this.levelingOnlyMode) {
-            console.log('[Hotkey] Leveling-only mode - skipping item capture');
-            return false;
+    // Take one fresh item snapshot for either hotkey. Only the destination
+    // and Craft's saved-view fallback depend on which binding was pressed.
+    private async handleItemHotkey(action: 'craft' | 'price') {
+        if (this.priceWindow?.open) {
+            // A repeated key while the first render is pending must not close an unseen panel.
+            if (action !== 'price' || this.priceWindow.visible) this.priceWindow.close(true);
+            return;
+        }
+        const craft = action === 'craft';
+        const game = foregroundGame();
+        if (!craft && !game) return;
+        const capture = ItemCapture.start(this.activeCapture);
+        if (!capture) return;
+        if (!craft || this.activeCapture) this.hideTargetIndicator();
+        if (this.activeCapture && !this.isOverlayVisible) {
+            // A new press superseded a pending clipboard wait.
+            this.finishGameReturn(false);
+        }
+        let keepMarker = false;
+        this.activeCapture = capture;
+        try {
+            let text: string | undefined;
+            let cursor: Electron.Point | undefined;
+            // A confirmed non-game window opens Craft's saved view directly.
+            if (game !== null) {
+                console.debug('[Hotkey] Starting item capture', action);
+                try { cursor = screen.getCursorScreenPoint(); } catch {}
+                if (craft) {
+                    if (game && !this.isOverlayVisible && this.overlayWindow) {
+                        this.endGameReturn = trackGameReturn(this.overlayWindow, game);
+                    }
+                    if (cursor) {
+                        this.lastMousePosition = cursor;
+                        void this.showTargetIndicator(cursor).catch(() => {});
+                    }
+                }
+                const focused = () => !capture.signal.aborted && (!game || foregroundGame()?.hwnd === game.hwnd);
+                text = await capture.read({
+                    clipboard, sequence: clipboardSequence,
+                    sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown),
+                    focused,
+                    extraDelay: this.settingsService?.get('clipboardDelay')
+                });
+                if (capture.signal.aborted) return;
+                console.debug('[Hotkey] Item capture', action, text ? 'received' : 'missed');
+            }
+
+            if (craft && text && await this.openCapturedCraft(text, capture.signal)) {
+                keepMarker = true;
+                return;
+            }
+            // Do not move focus while the simulated keys are still down.
+            await capture.released;
+            if (capture.signal.aborted || (game && foregroundGame()?.hwnd !== game.hwnd)) return;
+            if (!craft) {
+                if (text && game) await this.openPrice({ game, cursor, text, signal: capture.signal });
+            } else {
+                this.hideTargetIndicator();
+                if (!this.isOverlayVisible && !this.restoreLastOverlayView({ focus: true })) {
+                    this.showDefaultOverlay({ focus: true });
+                }
+            }
+        } finally {
+            await capture.released;
+            if (this.activeCapture === capture) {
+                if (craft && !keepMarker) this.hideTargetIndicator();
+                if (craft && !this.isOverlayVisible) this.finishGameReturn(false);
+                this.activeCapture = undefined;
+            }
+        }
+    }
+
+    private async openCapturedCraft(rawText: string, signal: AbortSignal): Promise<boolean> {
+        const trimmedText = rawText.trim();
+        if (trimmedText === this.lastProcessedItemText) {
+            console.log('[Hotkey] Clipboard text matches last processed item; reusing existing overlay state without stealing focus');
+            if (!this.isOverlayVisible) {
+                // Only restore if overlay is not visible - don't steal focus
+                if (!this.restoreLastOverlayView({ focus: false })) {
+                    this.showDefaultOverlay({ focus: false });
+                }
+            } else {
+                this.hideTargetIndicator();
+            }
+            // If overlay is already visible (pinned), do nothing - don't steal focus
+            return true;
         }
 
-        const copyShortcutLabel = process.platform === 'darwin' ? 'Cmd+Alt+C' : 'Ctrl+Alt+C';
-        console.log(`[Hotkey] Starting item capture: simulating ${copyShortcutLabel}`);
-
-        let previousClipboardRaw = '';
-        let clearedPreviousItem = false;
-        let keysReleased: Promise<boolean> | undefined;
-
         try {
-            try {
-                const cursor = screen.getCursorScreenPoint();
-                this.lastMousePosition = cursor;
-                this.showTargetIndicator(cursor);
-            } catch {}
-
-            const sequence = clipboardSequence();
-            if (!sequence) {
-                // Without a Windows sequence counter we can distinguish a repeat
-                // copy only by temporarily clearing a previous plain-text item.
-                previousClipboardRaw = clipboard.readText() || '';
-                if (this.isLikelyItemClipboardText(previousClipboardRaw)) {
-                    try {
-                        if (clipboard.availableFormats().every(format => format.startsWith('text/plain'))) {
-                            clipboard.writeText('');
-                            clearedPreviousItem = true;
-                        }
-                    } catch (err) {
-                        console.warn('[Hotkey] Failed to clear clipboard before copy', err);
-                    }
-                }
-            }
-
-            // Ctrl+Alt+C must stay down long enough for a game frame, but a
-            // fast copy can be parsed and displayed before the keys come up.
-            const copyTriggered = await new Promise<boolean>(resolve => {
-                keysReleased = this.trySimulateCopyShortcut(() => resolve(true));
-                keysReleased.then(resolve, () => resolve(false));
+            // Clipboard work is finished. Dismissing the lookup can now free
+            // the hotkey immediately, even during a slow first catalog read.
+            const cancelled = new Promise<null>(resolve => {
+                signal.addEventListener('abort', () => resolve(null), { once: true });
             });
+            const parsed = await Promise.race([this.itemParser.parse(trimmedText), cancelled]);
             if (signal.aborted) return false;
-            if (!copyTriggered) {
-                console.warn('[Hotkey] Copy shortcut trigger unavailable (uIOhook failed)');
-                this.hideTargetIndicator();
-                return false;
-            }
 
-            const clipboardResult = await this.waitForClipboardItem(
-                sequence, clearedPreviousItem ? '' : previousClipboardRaw, signal
-            );
-            if (signal.aborted) return false;
-            if (!clipboardResult) {
-                console.log('[Hotkey] Clipboard did not update with item text within timeout window');
-                this.hideTargetIndicator();
-                return false;
-            }
+            if (parsed && parsed.category && parsed.category !== 'unknown') {
+                console.log('[Hotkey] ✓ Parsed item. Category:', parsed.category, 'Rarity:', parsed.rarity);
 
-            clearedPreviousItem = false;
-            const { rawText, trimmedText } = clipboardResult;
-
-            if (trimmedText === this.lastProcessedItemText) {
-                console.log('[Hotkey] Clipboard text matches last processed item; reusing existing overlay state without stealing focus');
-                if (!this.isOverlayVisible) {
-                    // Only restore if overlay is not visible - don't steal focus
-                    if (!this.restoreLastOverlayView({ focus: false })) {
-                        this.showDefaultOverlay({ focus: false });
-                    }
-                } else {
-                    this.hideTargetIndicator();
-                }
-                // If overlay is already visible (pinned), do nothing - don't steal focus
-                return true;
-            }
-
-            try {
-                // Clipboard work is finished. Dismissing the lookup can now free
-                // the hotkey immediately, even during a slow first catalog read.
-                const cancelled = new Promise<null>(resolve => {
-                    signal.addEventListener('abort', () => resolve(null), { once: true });
-                });
-                const parsed = await Promise.race([this.itemParser.parse(trimmedText), cancelled]);
-                if (signal.aborted) return false;
-
-                if (parsed && parsed.category && parsed.category !== 'unknown') {
-                    console.log('[Hotkey] ✓ Parsed item. Category:', parsed.category, 'Rarity:', parsed.rarity);
-
-                    if (!this.isParsedItemAllowed(parsed)) {
-                        console.log('[Hotkey] Feature disabled for parsed item.', { category: parsed.category, rarity: parsed.rarity });
-                        this.hideTargetIndicator();
-                        return false;
-                    }
-
-                    // One message per lookup. The renderer routes gems, uniques
-                    // and crafting items directly to their own catalogs.
-                    const unique = (parsed.rarity || '').toLowerCase() === 'unique';
-                    const kind = unique ? 'unique' : parsed.category === 'Gems' ? 'gems' : 'item';
-                    const payload: { item: typeof parsed; isUnique?: boolean; modifiers?: any[] } = { item: parsed };
-                    if (unique) payload.isUnique = true;
-                    else if (kind === 'item' && !CATALOG_CATEGORIES.has(parsed.category)) {
-                        try {
-                            payload.modifiers = await Promise.race([this.modifierDatabase.getModifiersForCategory(parsed.category), cancelled]) ?? [];
-                        } catch {
-                            payload.modifiers = [];
-                        }
-                    }
-                    if (signal.aborted) return false;
-                    this.rememberOverlaySnapshot({ kind, sourceText: rawText, payload });
-                    this.showOverlay(payload, { focus: false });
-                    return true;
-                }
-
-                if (parsed && parsed.category === 'unknown') {
-                    console.log('[Hotkey] Parsed but unknown category, skipping overlay');
+                if (!this.isParsedItemAllowed(parsed)) {
+                    console.log('[Hotkey] Feature disabled for parsed item.', { category: parsed.category, rarity: parsed.rarity });
                     this.hideTargetIndicator();
                     return false;
                 }
-            } catch (parseErr) {
-                console.log('[Hotkey] Item parse failed', parseErr);
+
+                // One message per lookup. The renderer routes gems, uniques
+                // and crafting items directly to their own catalogs.
+                const unique = (parsed.rarity || '').toLowerCase() === 'unique';
+                const kind = unique ? 'unique' : parsed.category === 'Gems' ? 'gems' : 'item';
+                const payload: { item: typeof parsed; isUnique?: boolean; modifiers?: any[] } = { item: parsed };
+                if (unique) payload.isUnique = true;
+                else if (kind === 'item' && !CATALOG_CATEGORIES.has(parsed.category)) {
+                    try {
+                        payload.modifiers = await Promise.race([this.modifierDatabase?.getModifiersForCategory(parsed.category), cancelled]) ?? [];
+                    } catch {
+                        payload.modifiers = [];
+                    }
+                }
+                if (signal.aborted) return false;
+                this.rememberOverlaySnapshot({ kind, sourceText: rawText, payload });
+                this.showOverlay(payload, { focus: false });
+                return true;
+            }
+
+            if (parsed && parsed.category === 'unknown') {
+                console.log('[Hotkey] Parsed but unknown category, skipping overlay');
                 this.hideTargetIndicator();
                 return false;
             }
-
-            console.log('[Hotkey] No valid item detected after clipboard update');
+        } catch (parseErr) {
+            console.log('[Hotkey] Item parse failed', parseErr);
             this.hideTargetIndicator();
             return false;
-        } finally {
-            // Serialize subsequent hotkeys until all synthetic keys are up.
-            await keysReleased;
-            if (clearedPreviousItem) {
-                try {
-                    if (!clipboard.readText() && clipboard.availableFormats().every(format => format.startsWith('text/plain'))) {
-                        clipboard.writeText(previousClipboardRaw);
-                    }
-                } catch {}
-            }
         }
-    }
 
-    private async waitForClipboardItem(
-        sequence: number, previousText: string, signal: AbortSignal
-    ): Promise<{ rawText: string; trimmedText: string } | null> {
-        const configured = this.settingsService?.get('clipboardDelay');
-        const extra = typeof configured === 'number' && configured > 0 ? configured : 0;
-        const start = Date.now();
-        const deadline = start + 650 + extra;
-        while (!signal.aborted) {
-            // A sequence check doesn't open the clipboard or read other content.
-            // A failed sequence read (zero) is not evidence of a new copy.
-            const current = sequence && clipboardSequence();
-            const changed = !sequence || (current !== 0 && current !== sequence);
-            if (changed) {
-                try {
-                    const rawText = clipboard.readText();
-                    if (rawText && (sequence || rawText !== previousText) && this.isLikelyItemClipboardText(rawText)) {
-                        return { rawText, trimmedText: rawText.trim() };
-                    }
-                } catch { /* The writer may still have the clipboard open. */ }
-            }
-            const now = Date.now();
-            if (now >= deadline) break;
-            const delay = now - start < 100 ? 8 : 40;
-            await new Promise<void>(resolve => setTimeout(resolve, Math.min(delay, deadline - now)));
-        }
-        return null;
-    }
-
-    private isLikelyItemClipboardText(text: string): boolean {
-        if (!text || text.length < 15) return false;
-        const normalized = stripItemWarning(text);
-        if (normalized.length < 10) return false;
-        const firstLine = normalized.split(/\r?\n/, 1)[0] ?? '';
-        return OverlayApp.ITEM_CLIPBOARD_PREFIXES.some(prefix => firstLine.startsWith(prefix));
+        console.log('[Hotkey] No valid item detected after clipboard update');
+        this.hideTargetIndicator();
+        return false;
     }
 
     // === Session / network (delegated to PoeSessionHelper) ===
@@ -1845,7 +1796,7 @@ class OverlayApp {
 
 
     // Best-effort copy trigger: send real Ctrl/Command+C sequence to force a copy in PoE
-    private async trySimulateCopyShortcut(onCopySent?: () => void): Promise<boolean> {
+    private async trySimulateCopyShortcut(onCopySent: () => void, focused: () => boolean, beforeKeyDown: () => void): Promise<boolean> {
         const logger = (message: string, details?: unknown) => {
             if (details) {
                 console.debug(message, details);
@@ -1854,7 +1805,7 @@ class OverlayApp {
             }
         };
 
-        const hookSuccess = await triggerCopyShortcut({ includeAlt: true, logger, onCopySent });
+        const hookSuccess = await triggerCopyShortcut({ includeAlt: true, logger, onCopySent, focused, beforeKeyDown });
         if (!hookSuccess) {
             console.warn('[Hotkey] uIOhook trigger failed to simulate copy');
         }
@@ -1957,15 +1908,15 @@ class OverlayApp {
                 }
             });
 
-            try { win.setIgnoreMouseEvents(true, { forward: true }); } catch {}
-            win.on('closed', () => { this.targetIndicatorWindow = null; });
-
-            if (process.env.NODE_ENV === 'development') {
-                win.loadURL('http://localhost:5173/src/renderer/itemMarker.html');
-            } else {
-                win.loadFile(path.join(__dirname, '../renderer/src/renderer/itemMarker.html'));
-            }
+            win.setIgnoreMouseEvents(true);
+            win.on('closed', () => {
+                if (this.targetIndicatorWindow === win) this.targetIndicatorWindow = null;
+            });
             this.targetIndicatorWindow = win;
+            this.indicatorReady = (process.env.NODE_ENV === 'development'
+                ? win.loadURL('http://localhost:5173/src/renderer/itemMarker.html')
+                : win.loadFile(path.join(__dirname, '../renderer/src/renderer/itemMarker.html')))
+                .catch(() => { if (!win.isDestroyed()) win.destroy(); });
             return win;
         } catch (error) {
             console.warn('[Indicator] Failed to create indicator window', error);
@@ -1975,13 +1926,16 @@ class OverlayApp {
     }
 
     private hideTargetIndicator() {
+        this.indicatorRevision++;
         if (!this.targetIndicatorWindow || this.targetIndicatorWindow.isDestroyed()) return;
         try { this.targetIndicatorWindow.hide(); } catch {}
     }
 
-    private showTargetIndicator(point: { x: number; y: number }) {
+    private async showTargetIndicator(point: { x: number; y: number }) {
+        const revision = ++this.indicatorRevision;
         const win = this.ensureTargetIndicatorWindow();
-        if (!win) return;
+        await this.indicatorReady;
+        if (!win || win.isDestroyed() || this.indicatorRevision !== revision) return;
 
         const size = 160;
         const display = screen.getDisplayNearestPoint(point);
@@ -2205,57 +2159,38 @@ class OverlayApp {
         this.createAppTray();
     }
 
-    // Price never reads the previous craft snapshot or clears the clipboard.
     // Only the tray opens an empty panel for an intentional paste.
-    private async openPrice(fromGame: boolean) {
-        if (this.priceWindow?.open) return this.priceWindow.close(fromGame);
+    private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; signal: AbortSignal }) {
+        if (this.priceWindow?.open) return this.priceWindow.close(!!item);
         if (!this.settingsService) return;
-        const source = fromGame ? foregroundGame() : undefined;
-        if (fromGame && !source) return;
-        const sequence = source && clipboardSequence();
-        if (source && !sequence) return;
-        // Freeze the point before the clipboard wait or lazy module load. The
-        // mouse may already be on the way to the filters when either finishes.
-        const cursor = source ? screen.getCursorScreenPoint() : undefined;
-        const capture = PriceCapture.start(this.activeCapture);
-        if (!capture) return;
-        this.activeCapture = capture;
         try {
-            const load = import('./price/priceWindow.js');
-            let text: string | undefined;
-            if (source && sequence) {
-                const extra = this.settingsService.get('clipboardDelay');
-                const focused = () => foregroundGame()?.hwnd === source.hwnd;
-                if (await this.trySimulateCopyShortcut()) {
-                    text = await capture.waitForText(sequence, clipboardSequence, clipboard, focused,
-                        650 + (typeof extra === 'number' && extra > 0 ? extra : 0));
-                    if (!text || !this.isLikelyItemClipboardText(text)) text = undefined;
-                }
-            }
-            const { PriceWindow } = await load;
-            if (capture.signal.aborted || (source && (!text || foregroundGame()?.hwnd !== source.hwnd))) return;
+            const { PriceWindow } = await import('./price/priceWindow.js');
+            if (item && (item.signal.aborted || foregroundGame()?.hwnd !== item.game.hwnd)) return;
             this.startupWindowChosen = true;
             this.priceWindow ??= new PriceWindow();
             this.priceWindow.show({
-                game: this.overlayVersion, source: source || undefined, cursor, text,
+                game: this.overlayVersion, source: item?.game, cursor: item?.cursor, text: item?.text,
                 settings: this.settingsService, league: this.merchantHistoryLeague,
                 prices: this.historyPrices,
                 onFocusChange: this.priceShortcut.sync,
-                readTiers: category => this.modifierDatabase.getModifiersForCategory(category),
+                readTiers: priceTierReader(this.overlayVersion, () => this.getModifiersDir(),
+                    this.levelingOnlyMode ? null : this.modifierDatabase),
                 hasSession: () => this.hasPoeSession(),
                 login: () => this.openPoeLoginWindow()
             });
         } catch {
-            if (this.activeCapture !== capture) return;
+            if (item?.signal.aborted) return;
             this.priceWindow?.close();
             console.warn('[Price] Could not open the price check');
-        } finally {
-            if (this.activeCapture === capture) this.activeCapture = undefined;
         }
     }
 
     private showConfiguredOverlay() {
-        this.activeCapture?.abort();
+        if (this.activeCapture) {
+            this.activeCapture.abort();
+            this.hideTargetIndicator();
+            this.finishGameReturn(false);
+        }
         if (this.levelingOnlyMode) this.ensureLevelingWindow().show();
         // Closing hides this renderer. A tray reopen can keep its selection,
         // filters and scroll position without replaying the original tab action.
@@ -2265,7 +2200,11 @@ class OverlayApp {
 
     private openTrayTab(tab: 'modifiers' | 'history') {
         if (this.levelingOnlyMode) return;
-        this.activeCapture?.abort();
+        if (this.activeCapture) {
+            this.activeCapture.abort();
+            this.hideTargetIndicator();
+            this.finishGameReturn(false);
+        }
         this.pendingOverlayMessages.clear();
         this.bringOverlayToFront();
         this.safeSendToOverlay('set-active-tab', tab);
@@ -2276,7 +2215,7 @@ class OverlayApp {
         this.tray = createTray({
             onToggleOverlay: () => this.toggleOverlayWithAllCategory(),
             onOpenModifiers: () => this.openTrayTab('modifiers'),
-            onOpenPrice: () => void this.openPrice(false),
+            onOpenPrice: () => { if (!this.activeCapture) void this.openPrice(); },
             priceHotkeyLabel: this.priceReady ? this.getPriceHotkey() : 'Set shortcut in Controls',
             onOpenHistory: () => this.openTrayTab('history'),
             onExportHistory: () => this.exportMerchantHistoryToCsv(),
@@ -2373,7 +2312,6 @@ class OverlayApp {
         const captureHandler = async () => {
             if (captureSettingsShortcut(accelerator)) return;
             if (this.priceWindow?.open) return this.priceWindow.close(true);
-            if (this.activeCapture) return;
             if (this.shouldRouteHotkeyToLeveling()) {
                 this.handleLevelingOnlyHotkey();
                 return;
@@ -2383,27 +2321,7 @@ class OverlayApp {
                 return;
             }
 
-            // Only send the copy shortcut to the game when Windows can tell
-            // us what is active. Outside PoE, Ctrl+Q opens the saved view directly.
-            const game = foregroundGame();
-            if (game && !this.isOverlayVisible && this.overlayWindow) {
-                this.endGameReturn = trackGameReturn(this.overlayWindow, game);
-            }
-            const capture = new AbortController();
-            this.activeCapture = capture;
-            try {
-                const itemCaptured = game !== null && await this.captureItemFromGame(capture.signal);
-                if (!capture.signal.aborted && !itemCaptured && !this.isOverlayVisible) {
-                    if (game && foregroundGame()?.hwnd !== game.hwnd) return;
-                    if (!this.restoreLastOverlayView({ focus: true })) {
-                        this.showDefaultOverlay({ focus: true });
-                    }
-                }
-            } finally {
-                if (!this.isOverlayVisible) this.finishGameReturn(false);
-                if (capture.signal.aborted) this.hideTargetIndicator();
-                this.activeCapture = undefined;
-            }
+            await this.handleItemHotkey('craft');
         };
         // Keep the previous binding when another app has already reserved it.
         try {
@@ -2419,6 +2337,7 @@ class OverlayApp {
 
     // IPC handlers
     private setupIPC() {
+        ipcMain.handle('get-bundled-image-path', (_event, localPath: string) => this.bundledImageUrl(localPath));
         // Shared by the overlay, guide and settings. Register once per app.
         ipcMain.on('settings-install-update-now', () => {
             if (!this.updateDownloaded) return;
@@ -2797,13 +2716,11 @@ class OverlayApp {
                 const leagueKey = this.getLeagueSettingKey();
                 const sourceKey = this.getLeagueSourceSettingKey();
                 
-                if (this.merchantHistoryLeagueSource === 'manual') {
-                    try { this.settingsService.set(leagueKey, this.merchantHistoryLeague); } catch {}
-                    try { this.settingsService.set(sourceKey, this.merchantHistoryLeagueSource); } catch {}
-                } else {
-                    try { this.settingsService.clear(leagueKey); } catch {}
-                    try { this.settingsService.clear(sourceKey); } catch {}
-                }
+                const manual = this.merchantHistoryLeagueSource === 'manual';
+                this.settingsService.setMany({
+                    [leagueKey]: manual ? this.merchantHistoryLeague : undefined,
+                    [sourceKey]: manual ? this.merchantHistoryLeagueSource : undefined
+                });
             }
 
             return {
@@ -2839,56 +2756,16 @@ class OverlayApp {
         // Local merchant history persistence (per-league)
         try { ipcMain.removeHandler('history-load'); } catch {}
         try { ipcMain.removeHandler('history-save'); } catch {}
-        ipcMain.handle('history-load', async (_e, league?: string) => {
-            // Migration is now done only once at app startup, not on every load
-            try {
-                const cfgDir = this.getUserConfigDir();
-                const targetLeague = league || this.merchantHistoryLeague || this.getDefaultLeague();
-                const safeLeagueName = targetLeague.replace(/[^a-zA-Z0-9_-]/g, '_');
-                const gameVersion = this.overlayVersion; // 'poe1' or 'poe2'
-                const file = path.join(cfgDir, `merchant-history-${gameVersion}-${safeLeagueName}.json`);
-                
-                if (fs.existsSync(file)) {
-                    const raw = fs.readFileSync(file, 'utf8');
-                    const json = JSON.parse(raw);
-                    // Ensure shape
-                    const entries = Array.isArray(json?.entries) ? json.entries : [];
-                    const totals = json?.totals && typeof json.totals === 'object' ? json.totals : {};
-                    const lastSync = Number(json?.lastSync || 0) || 0;
-                    const lastFetchAt = Number(json?.lastFetchAt || 0) || 0;
-                    return { entries, totals, lastSync, lastFetchAt, league: targetLeague, endedLeague: json?.endedLeague };
-                }
-                // Initialize empty store if missing
-                const empty = { entries: [], totals: {}, lastSync: 0, lastFetchAt: 0, league: targetLeague };
-                try { if (!fs.existsSync(cfgDir)) fs.mkdirSync(cfgDir, { recursive: true }); } catch {}
-                fs.writeFileSync(file, JSON.stringify(empty, null, 2));
-                return empty;
-            } catch (e: any) {
-                return { entries: [], totals: {}, lastSync: 0, lastFetchAt: 0 };
-            }
+        const histories = new MerchantHistoryStore();
+        const historyFile = (league: string) => path.join(this.getUserConfigDir(),
+            `merchant-history-${this.overlayVersion}-${league.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
+        ipcMain.handle('history-load', (_e, league?: string) => {
+            const target = league || this.merchantHistoryLeague || this.getDefaultLeague();
+            return histories.load(historyFile(target), target);
         });
-        ipcMain.handle('history-save', async (_e, store: any, league?: string) => {
-            try {
-                const cfgDir = this.getUserConfigDir();
-                const targetLeague = league || this.merchantHistoryLeague || this.getDefaultLeague();
-                const safeLeagueName = targetLeague.replace(/[^a-zA-Z0-9_-]/g, '_');
-                const gameVersion = this.overlayVersion; // 'poe1' or 'poe2'
-                const file = path.join(cfgDir, `merchant-history-${gameVersion}-${safeLeagueName}.json`);
-                
-                try { if (!fs.existsSync(cfgDir)) fs.mkdirSync(cfgDir, { recursive: true }); } catch {}
-                const dataToSave = {
-                    entries: store?.entries || [],
-                    totals: store?.totals || {},
-                    lastSync: store?.lastSync || 0,
-                    lastFetchAt: store?.lastFetchAt || 0,
-                    endedLeague: store?.endedLeague === targetLeague ? targetLeague : undefined,
-                    league: targetLeague
-                };
-                fs.writeFileSync(file, JSON.stringify(dataToSave, null, 2));
-                return { ok: true, league: targetLeague };
-            } catch (e: any) {
-                return { ok: false, error: e?.message || 'write_failed' };
-            }
+        ipcMain.handle('history-save', (_e, store: any, league?: string) => {
+            const target = league || this.merchantHistoryLeague || this.getDefaultLeague();
+            return histories.save(historyFile(target), target, store);
         });
 
         // Settings get/set for auto-cleanup flag
@@ -3104,13 +2981,20 @@ class OverlayApp {
 // If user tries to run the app again, focus the existing instance instead
 const gotTheLock = app.requestSingleInstanceLock();
 
-if (!gotTheLock) {
+// An installer may race with a normal exit. Never start a fresh overlay for a quit request.
+const quitForPatch = '--xilehud-quit-for-patch';
+if (!gotTheLock || process.argv.includes(quitForPatch)) {
     // Another instance is already running, quit this one
     console.log('[SingleInstance] Another instance is already running. Quitting...');
     app.quit();
 } else {
     // This is the first instance
     app.on('second-instance', (event, commandLine, workingDirectory) => {
+        if (commandLine.includes(quitForPatch)) {
+            if (autoUpdater) autoUpdater.autoInstallOnAppQuit = false;
+            app.quit();
+            return;
+        }
         console.log('[SingleInstance] Second instance detected. Focusing existing overlay...');
         
         // Find the OverlayApp instance and show its windows

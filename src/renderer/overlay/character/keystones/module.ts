@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome, escapeHtml, sanitizeCraftingHtml } from "../../utils";
 import { bindImageFallback } from "../../crafting/utils/imageFallback";
@@ -348,16 +349,20 @@ async function fetchKeystones(): Promise<KeystoneEntry[]> {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   (window as any).__lastPanel = "keystones";
   const panel = ensurePanel();
   panel.innerHTML = "<div class='no-mods'>Loading...</div>";
   try {
-    state.data = await fetchKeystones();
+    const loaded = await fetchKeystones();
+    if (!isCurrentPanel()) return;
+    state.data = loaded;
     state.tagCounts = computeTagCounts(state.data);
     renderShell(panel);
     renderTagFilters();
     applyFilter();
   } catch (err) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div class='no-mods' style='color:var(--accent-red);'>Failed to load Keystones. ${catalogHelp(err)}</div>`;
   }
 }

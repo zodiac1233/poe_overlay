@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 import { bindImageFallback } from "../../crafting/utils/imageFallback";
 import { TRANSPARENT_PLACEHOLDER, createPlaceholderSvg } from "../../crafting/utils/imagePlaceholder";
@@ -407,15 +408,19 @@ async function fetchAtlasNodes(): Promise<AtlasNode[]> {
 }
 
 export async function show(): Promise<void> {
+	const isCurrentPanel = beginPanelLoad();
 	(window as any).__lastPanel = "atlas_nodes";
 	const panel = ensurePanel();
 	panel.innerHTML = "<div class='no-mods'>Loading...</div>";
 	try {
-		state.nodes = await fetchAtlasNodes();
+		const loaded = await fetchAtlasNodes();
+		if (!isCurrentPanel()) return;
+		state.nodes = loaded;
 		state.selectedTags.clear();
 		recomputeTagCounts();
 		buildPanel();
 	} catch (err) {
+		if (!isCurrentPanel()) return;
 		const message = catalogHelp(err);
 		panel.innerHTML = `<div class='no-mods' style='color:var(--accent-red);'>Failed to load Atlas Nodes. ${message}</div>`;
 	}

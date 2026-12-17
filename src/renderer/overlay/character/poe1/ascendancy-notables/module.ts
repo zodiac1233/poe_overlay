@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome, escapeHtml } from '../../../utils';
 import { bindImageFallback } from '../../../crafting/utils/imageFallback';
@@ -106,12 +107,14 @@ function normalizeList(values?: string[]): string[] {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   const panel = prepareCharacterPanel();
   (window as any).__lastPanel = 'poe1_ascendancy_notables';
   panel.innerHTML = `<div class='no-mods'>Loading Ascendancy Notables...</div>`;
   setTimeout(() => { panel.scrollTop = 0; }, 10);
   try {
     const data = await (window as any).electronAPI?.getPoe1AscendancyNotables?.();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Ascendancy Notables. ${catalogHelp(data?.error)}</div>`;
       return;
@@ -124,6 +127,7 @@ export async function show(): Promise<void> {
     };
     render(dataset);
   } catch (error) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Ascendancy Notables. ${catalogHelp(error)}</div>`;
   }
 }

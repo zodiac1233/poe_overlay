@@ -136,7 +136,7 @@ function seriesChanged(): void {
 /**
  * Recompute the chart series from the current filtered view (historyState.items).
  * Creates cumulative data points sorted by time (stable for equal timestamps).
- * Adds a synthetic first point (1 minute before first trade at 0)
+ * Adds a synthetic first point (1 minute before the first dated trade, including undated totals)
  * and a final point at current time matching view totals.
  * An empty view yields an empty chart; it never falls back to the full store.
  */
@@ -154,16 +154,16 @@ export function recomputeChartSeriesFromStore(): void {
     len++;
   };
 
-  if (metas.length) put(metas[0].t - 60_000);
   for (const m of metas) {
+    if (m.t > 0 && !len) put(m.t - 60_000);
     if (m.cur === "d") d += m.amt;
     else if (m.cur === "e") e += m.amt;
     else if (m.cur === "a") a += m.amt;
     else if (m.cur === "c") c += m.amt;
-    put(m.t);
+    if (m.t > 0) put(m.t);
   }
   // Final point at 'now' matching view totals (chart and header alignment)
-  if (d || e || a || c) put(Date.now());
+  if (len && (d || e || a || c)) put(Math.max(Date.now(), s.t[len - 1]));
 
   const trim = (col: Float64Array) => col.subarray(0, len);
   _chartState.series = { t: trim(s.t), d: trim(s.d), e: trim(s.e), a: trim(s.a), c: trim(s.c) };
@@ -281,7 +281,7 @@ function renderSeriesChart(ctx: CanvasRenderingContext2D, W: number, H: number):
   const padR = 8, padT = 8, padB = 22;
   const baseY = H - padB;
   const plotW = W - padL - padR;
-  const t0 = T[0], t1 = T[len - 1] || t0 + 1;
+  const t0 = T[0], t1 = T[len - 1] > t0 ? T[len - 1] : t0 + 1;
   const X = (t: number) => padL + (plotW * (t - t0)) / Math.max(1, t1 - t0);
   const Y = (v: number) => baseY - ((H - padT - padB) * v) / maxVal;
 

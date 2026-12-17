@@ -3,7 +3,6 @@
  */
 import { historyState } from './historyData';
 import { autoRefreshManager } from './autoRefresh';
-import { nextAllowedRefreshAt } from './historyRateLimit';
 
 function isPoe1Mode(): boolean {
   try {
@@ -109,28 +108,16 @@ export async function confirmManualRefresh(): Promise<boolean> {
     const confirm = dialog.querySelector('#confirmRefresh') as HTMLButtonElement;
     const cancel = dialog.querySelector('#cancelRefresh') as HTMLButtonElement;
 
-    const cleanup = () => {
-      document.body.removeChild(overlay);
+    const finish = (confirmed: boolean) => {
+      document.removeEventListener('keydown', escHandler);
+      overlay.remove();
+      resolve(confirmed);
     };
-
-    confirm?.addEventListener('click', () => {
-      cleanup();
-      resolve(true);
-    });
-
-    cancel?.addEventListener('click', () => {
-      cleanup();
-      resolve(false);
-    });
-
-    // ESC key to cancel
     const escHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        cleanup();
-        resolve(false);
-        document.removeEventListener('keydown', escHandler);
-      }
+      if (e.key === 'Escape') finish(false);
     };
+    confirm?.addEventListener('click', () => finish(true));
+    cancel?.addEventListener('click', () => finish(false));
     document.addEventListener('keydown', escHandler);
   });
 }
@@ -164,6 +151,12 @@ export function updateRefreshButtonUI(
     rateLimitText = `\n\n📊 Current Rate Limits:\n${rateLimitInfo.limits || 'Unknown'}\n\n📈 Usage:\n${rateLimitInfo.state || 'Unknown'}\n\nRequests remaining:\n${rateLimitInfo.budget || 'Unknown'}`;
   } else {
     rateLimitText = '\n\nThe trade site limits how often you can refresh.';
+  }
+
+  if (historyState.store.unreadable) {
+    btn.disabled = true;
+    btn.title = 'Restore the saved league history and reload XileHUD before refreshing.';
+    return;
   }
 
   // League ended - disable refresh entirely
@@ -319,8 +312,7 @@ function showRateLimitToast(retryAfter: number): void {
  * Attach refresh button click handler with confirmation
  */
 export function attachRefreshButtonLogic(
-  refreshCallback: () => Promise<void>,
-  autoRefreshCallback?: () => Promise<void>
+  refreshCallback: () => Promise<void>
 ): void {
   const btn = document.getElementById('historyRefreshBtn') as HTMLButtonElement | null;
   if (!btn || (btn as any)._refreshWired) return;
@@ -340,18 +332,7 @@ export function attachRefreshButtonLogic(
     
     try {
       await refreshCallback();
-      // Reset auto-refresh schedule to be 15m from this manual refresh
-      try {
-        if (autoRefreshManager.isRunning()) {
-          autoRefreshManager.startAutoRefresh(
-            async () => {
-              // Reuse external refresh callback semantics
-              await (autoRefreshCallback || refreshCallback)();
-            },
-            () => nextAllowedRefreshAt()
-          );
-        }
-      } catch {}
+      autoRefreshManager.reschedule();
     } catch (e) {
       console.error('Manual refresh failed:', e);
     }

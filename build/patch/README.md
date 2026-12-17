@@ -1,0 +1,29 @@
+# XileHUD Windows app patches
+
+Run the app patch on a matching per-user x64 installation. Keep the same release's full Setup beside it for fresh installs and recovery. A source version mismatch is reported without applying a patch. Run full Setup directly for an upgrade from an older release. Use the full installer's `/FULL` switch to bypass patching for repairs. Silent installs and electron-updater continue through NSIS.
+
+## Packaging
+
+Use the same Electron executable and its file version throughout a compatible release series. Increment the version inside app.asar and in Setup on every release. Build a full installer alone when changing the runtime, native libraries, installation layout, shortcuts, file associations, uninstaller requirements or installer identity. Use the previous verified win-unpacked directory as the base, without the uninstaller created at install time.
+
+The paired build uses Node.js 20, Go 1.24.4 and the pinned dependency in go.mod. From the project root, prepare the final branded Windows x64 directory in dist_electron/win-unpacked. Set ELECTRON_BUILDER_NSIS_DIR to electron-builder's unpacked NSIS 3.0.4.1 directory. On Linux the unsigned cross-build also needs tools/windows/nsis-linux.cjs from the release source archive.
+
+```sh
+node build/patch/paired.cjs /path/to/previous/win-unpacked
+```
+
+The script adds the standard elevation helper, runs the patch tests against a copy of the old release, builds the internal worker, wraps the new release with NSIS, verifies the update metadata and builds the standalone patch with the final Setup SHA-256. Distribute only XileHUD-Patch-...exe and XileHUD-Setup-...exe. XileHUD-fast-...exe is private to Setup. Rebuild the standalone patch if Setup is subsequently signed or otherwise changed. Include the Go license with binary distributions.
+
+## Recovery and testing
+
+The patch verifies every packaged file before it asks the app to close. It stages changed files and backups on the same volume, marks the transaction pending, replaces the app archive last, and updates the Windows Apps entry. A failure restores the previous content. Rerun the same patch after an interrupted transaction. The user's settings and history stay outside the transaction. The previous uninstaller stays installed. A later automatic update may need a full download if its cached installer and block map disagree.
+
+0.7.15 treats close as hide. Only this legacy version gets a forced exit if it ignores the close request for 1.3 seconds. Starting with 0.7.16, the running app recognizes --xilehud-quit-for-patch. The worker stops if that request fails.
+
+Run `go test ./...` in build/patch for the transaction tests. The packaging command also tests the actual payload and compares the resulting files with the target. Test the registry, tray exit, restart and fallback on Windows. The cross-build cannot exercise those Windows APIs.
+
+## Standalone progress window
+
+The standalone Windows patch paints a small draggable window before it reads the embedded payload. Its progress bar measures completed steps, with the file check advancing by file count. Elapsed seconds continue to update while the patch waits for disk access or application shutdown. When the new process starts, the window stays visible until that process shows its first window or ten seconds pass. This covers the gap before the application's splash screen. Full Setup uses its own progress display.
+
+The standalone patch writes a local timing log in the Windows temporary directory named `XileHUD-patch-<target version>-<random suffix>.log`. Each line contains elapsed milliseconds and a stage name. The timer begins inside the patch process. Windows checks that run before process startup are outside that measurement.

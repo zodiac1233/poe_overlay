@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome } from '../../../utils';
 import { bindImageFallback } from '../../utils/imageFallback';
@@ -111,6 +112,7 @@ function highlight(text: string | undefined): string {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   (window as any).__lastPanel = 'poe1_horticrafting';
@@ -120,12 +122,14 @@ export async function show(): Promise<void> {
 
   try {
     const data = await (window as any).electronAPI?.getPoe1Horticrafting?.();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Horticrafting. ${catalogHelp(data?.error)}</div>`;
       return;
     }
     render(Array.isArray(data.items) ? data.items : []);
   } catch (error) {
+    if (!isCurrentPanel()) return;
     console.error('[PoE1 Horticrafting] Load error:', error);
     panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Horticrafting. ${catalogHelp()}</div>`;
   }

@@ -1,0 +1,103 @@
+# XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
+
+This archive contains the source for the unofficial 0.7.17 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses main commit `2fb569bc582da88af9e8b33632ba09705e2ed628` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+
+This private build includes the separate Whittling predictions for Sinistral and Dextral Erasure and the missing level warning.
+
+## Price Check preview
+
+Press Ctrl+D while hovering an item, or use Price Check from the tray. Ctrl+Q still opens Craft. Change either shortcut in Settings under Controls. See the Price Check section of README.md for rune defaults, quality, automatic searches and currency comparisons. Press Enter to look up listings or use Open on Trade to hand the selected filters off to a browser. Price Check is only created while in use and is destroyed on close. It does not include personal sales.
+
+The precomputed catalogs and their MIT notice are in `resources/price`. No catalog download is needed to build. To reproduce the compact catalogs, place each tagged upstream stats.ndjson and items.ndjson together in directories called poe1 and poe2. Use the URLs in `resources/price/NOTICE.txt`. Run `node build/priceCatalog.cjs poe1/stats.ndjson poe2/stats.ndjson`. The generator checks the input file digests.
+
+## Build the unsigned installer
+
+Use Node.js 20 with npm in a clean, extracted directory. The original cross-build used Node.js 20.19.2, npm 9.2.0, Electron 28.3.0 and electron-builder 23.6.0. Run the following commands at the project root.
+
+```sh
+npm ci
+npm ci --prefix tools/windows
+npm run typecheck
+npm run build
+node --test tests/*.test.cjs
+node tools/windows/build.cjs
+```
+
+The installer appears in `dist_electron` and the application folder in `dist_electron/win-unpacked`. The build uses the upstream one-click per-user NSIS settings. It uses electron-builder's uninstaller reader on Linux, keeps the Electron launcher at 0.7.15 for this patch series and includes the license notices. The native hotkey binaries are extracted from the ASAR. The packaging command disables publishing.
+
+## Paired patch and full Setup
+
+For this release, replace the last command above with the following two commands in a shell with Go 1.24.4 installed. Use the NSIS 3.0.4.1 folder from electron-builder. The base must contain exactly the unpacked application files from the previous test build. The helper checks the runtime, resources and file list before it creates the patch.
+
+```sh
+export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.1"
+node tools/windows/build.cjs /path/to/0.7.16/win-unpacked
+```
+
+Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.17. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
+
+## Packaged resources
+
+The packaging hook compacts the game JSON, groups identical images and keeps the original 64 archives stable. The 348 new paths for PoE1 are listed in `tools/windows/art-batches.json`. New images share one more archive. Files with identical content reuse existing icons. The optional `XILEHUD_ART_BATCHES` setting points to this JSON file. Append each new group of paths as a separate array to preserve older archives for differential updates. The regular repository build works from the checked-in art alone. This release also includes preprocessed copies in `tools/windows/artwork`. The build helper sets `XILEHUD_OPTIMIZED_ART` to that directory. The hash of the original file is the lookup key. All release images are included for an offline rebuild after dependency installation.
+
+The inventory in `tools/windows/artwork-sources.json` lists original paths and SHA-256 values. For 923 previously lossy WebPs, the compressed copies are full-resolution AVIF encodes from matching PNGs at [PoE Wiki](https://www.poewiki.net/) or [PoE2 Wiki](https://www.poe2wiki.net/). The manifest records URLs, PNG hashes, color quality and alpha quality. We zeroed the RGB channels of completely transparent pixels before encoding with `avifenc -s 2 -j 1 -q Q --qalpha A -y 444 --ignore-exif --ignore-xmp --ignore-icc`. The new encodes had to beat the prior image size and match or improve the measured image quality against the source on a dark background. Another 164 original PNGs use lossless `cwebp -z 9 -exact`. Three WebP pairs share an existing smaller file with the same full-resolution RGBA pixels. Other distinct originals are preserved.
+
+The installer writes the artwork archives directly. It packs PoE1 gem details by the first letter of the slug. Individual JSON files still override these groups. Development builds continue to use the original files.
+
+## Releases from this fork
+
+The private test app uses version 0.7.17. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
+
+## Included changes from 0.6.18
+
+Ctrl+Q reads the item as soon as the game finishes copying it. The native input handler can release its keys while the overlay reads the clipboard. Only expanded modifier rows build their tier tables. Neither item copy nor the game log lookup starts PowerShell. The updater's signature check is unchanged.
+
+On Windows, closing the overlay with X can return focus to the game that was active when the overlay opened. Switching to another window cancels this return for that opening. If the game was never unfocused, closing the overlay leaves it active. A minimized game stays minimized.
+
+Equipment filters now use item classes. Daggerfoot Shoes appear under Boots. Free text still finds them when searching for "dagger". The item lists also distinguish elemental Fire from firing projectiles. Repeated PoE1 entries with identical effects and artwork appear only in their main category.
+
+Merchant History keeps Standard and Hardcore separate between games, even when their names are identical. Item categories, currency aliases, grouping, filters, totals, selection and popout results stay in sync. Numbers in item searches keep their signs. Put a phrase in double quotes to match those words together.
+
+Select a currency in Merchant History. Turn on the sum icon to see the cumulative value of all filtered sales in that currency. Turn it off to see only sales paid in that currency. The header shows the total in Divine Orbs (D) in both modes. You can drag the overlay by that total.
+
+Historical conversion uses each sale's own exchange rate. CSV export recognizes ISO dates and Unix timestamps in seconds or milliseconds. Item details use in-game names for modifiers, including Bonded effects. The overlay keeps public exchange data in merchant-prices-v1.json in the local configuration folder, separate from trade history. It never sends sale details, account information or session data to the price services.
+
+- PoE2 uses [PoE2 Scout](https://poe2scout.com/) rates for the sale's UTC hour. The open hour can use the previous completed hour as a provisional estimate.
+- PoE1 saves the latest hourly rates from [poe.watch](https://docs.poe.watch/). When an exact hour is unavailable the overlay can use a daily average from the same UTC date. The service publishes only a rolling week of daily averages.
+- A leading approximation sign marks estimates. Missing prices are counted separately and excluded. The overlay never substitutes today's price for an old sale. Converted totals are estimates of sale proceeds, not profit.
+
+Merchant History now shows the names and effects you see in the game, including Bonded effects on runes. The history popout and search use the same labels. Sort by Chaos, Regal or Annul in either direction. The duplicate cleanup preview counts only matching sales with an item ID and sale time.
+
+Modifier descriptions keep their leading numbers. The overlay translates internal names across both games, separates run-together effects on cards and uses clearer setup and import messages. The guide also updates notes when you switch builds and resolves more class, gem and gear names.
+
+For PoE1, the Covens and Hardcore Covens trade options replace Allflame. Older trade files remain separate. This release updates bases, uniques, gems, crafting, modifiers and leveling rewards. Threads share a panel with legacy Scarabs. The 3.29 and 3.30 passive trees and comparison panels use [GGG passive data](https://github.com/grindinggear/skilltree-export), [Atlas data](https://github.com/grindinggear/atlastree-export) and [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding). The PoE2 1.0 tree is based on [Path of Building for PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/TreeData/1_0/tree.lua). The trees cover static nodes. Item-generated subtrees are outside the overlay's current data format.
+
+PoE1 content references include [GGG's patch notes](https://www.pathofexile.com/forum/view-thread/4013680), [PoEDB](https://poedb.tw/us/), [RePoE](https://repoe-fork.github.io/poe1.html) and GGG's trade and equipment data. The new PoE1 image inventory in tools/windows/poe1-artwork.json lists the source URL, local name and SHA-256 for each addition. New encodes are lossless, with existing artwork reused for matching icons.
+
+Closing hides the overlay window. Windows and Chromium window animations are disabled on hotkey and tray restores. A double-click on the tray icon opens the overlay without opening the menu. Right-click to open the menu immediately. Item lookups during startup keep your selected item on screen. Closing the overlay cancels a pending lookup so a late result cannot reopen it.
+
+## Window behavior
+
+The main view opens when ready. Opening it from the tray keeps the current view. The main overlay and guide request that Windows skip show and hide transitions. Pressing a pinned header on Windows raises it without a drag. Windows focus handling uses Koffi in the main process. The library and its license ship with the installer.
+
+Closing guide Settings restores the previous pinned window. A deliberate click on a different window takes priority. A successful item lookup leaves keyboard focus in the game. Show/Hide keeps the guide timer and zone tracking active. Use the guide's X to close it and stop tracking. Ultra Minimal mode keeps the controls clickable at the selected zoom and passes clicks below the header through to the game. In guide-only mode, the app stays available from the tray until you choose Quit.
+
+The installed app identifies itself as 0.7.17. The Windows executable, installer and uninstaller all use file version 0.7.17.0.
+
+## Patch 1.0
+
+Merchant History supports Conquerors of Wraeclast and its Hardcore variant. Earlier league histories remain separate. The login button follows history responses, ignores stale replies from before sign-in and no longer checks the public trade page. The item database and the six-act campaign guide are local. Only Merchant History needs the original website sign-in.
+
+Use the Quest Passives checklist to record rewards as you claim them. Zone changes advance the guide. A zone change cannot confirm an item pickup or a completed dialogue. The three Act 6 rescues can be done in any order. Check the last step after speaking to Doryani in the Ziggurat Refuge.
+
+## References
+
+The route uses [PoE2DB's quest and bonus tables](https://poe2db.tw/us/Quest), [Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6), [1.0 patch notes](https://poe2db.tw/us/Version_1.0.0) and [Exile-UI v1.67.1](https://github.com/Lailloken/Exile-UI/releases/tag/v1.67.1) for area IDs and route cross-checks. See `LICENSE`, `data/poe2/LICENSE-PoB.txt` and `tools/windows/NOTICE.txt` for licensing and credits.
+
+## 0.7.17 test notes
+
+- Running Setup interactively authorizes closing this user's XileHUD. If XileHUD stays open after a normal close request, Setup can force it to exit. Automatic installs still ask before closing a running app. Silent installs cancel if the app remains open. A failed close can still show Retry or Cancel.
+- Try quick item-link captures and switching from Craft to Price Check while waiting for a copy. A late copy from before the second copy key goes down should be ignored.
+- Check mixed currency listings, automatic and manual searches, caster and attack weapons, plain unique item copies, hybrid affix rules and projected socket effects. Income charts keep undated amounts in the opening balance. CSV uses display names and protects spreadsheet text cells.
+- Try switching rapidly between catalogs. In the guide, check the Act 7 and Act 9 detours in PoE1, and the early Den route in PoE2 after confirming the reward.
+- Offline checks use bundled catalogs and mocked trade responses. Ambiguous trade IDs remain excluded when the catalog cannot distinguish them. The original rounding policy remains in place for fractional projections. Sceptre quality scaling remains unchanged pending confirmation in game.

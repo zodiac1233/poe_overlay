@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 // Essences module: encapsulates Essences crafting UI
 import { applyFilterChipChrome, type ChipChrome } from "../../utils";
@@ -72,6 +73,7 @@ function setCraftingTabActive(): void {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display = "";
@@ -79,12 +81,14 @@ export async function show(): Promise<void> {
   setTimeout(() => { panel.scrollTop = 0; }, 10);
   try {
     const data = await (window as any).electronAPI.getEssences();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Essences. ${catalogHelp()}</div>`;
       return;
     }
     render(data.essences || []);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Essences. ${catalogHelp()}</div>`;
   }
 }

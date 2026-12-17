@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 // Liquid Emotions module: renders the Liquid Emotions crafting panel and exposes an imperative API
 import { TRANSPARENT_PLACEHOLDER } from "../utils/imagePlaceholder";
@@ -53,6 +54,7 @@ function ensurePanel(): HTMLElement {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   const tabMod = document.getElementById("tabModifier") as HTMLElement;
   const tabHist = document.getElementById("tabHistory") as HTMLElement;
   const craftingTab = document.getElementById("craftingTab") as HTMLElement;
@@ -82,6 +84,7 @@ export async function show(): Promise<void> {
 
   try {
     const data = await (window as any).electronAPI.getLiquidEmotions();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) {
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Liquid Emotions. ${catalogHelp()}</div>`;
       return;
@@ -89,6 +92,7 @@ export async function show(): Promise<void> {
     state.items = (data.emotions || []) as LiquidEmotionItem[];
     render(state.items);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Liquid Emotions. ${catalogHelp()}</div>`;
   }
 }

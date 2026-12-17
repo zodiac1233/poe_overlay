@@ -131,3 +131,28 @@ test('a provider failure blocks only that provider across leagues and restarts',
     assert.deepEqual(calls,[unavailable,available]);
   }
 });
+
+test('preserve asking order across currencies until cross-rates exist',()=>{
+  const {orderedPage,comparable}=require('../src/renderer/price/comparison.ts');
+  const rows=['exalted','divine','chaos'].map((currency,i)=>({price:{currency,amount:[10,1,500][i]}}));
+  for(const rates of [undefined,{divine:{value:1,time:1}}]){
+    const page=orderedPage(rows,'chaos',rates);
+    assert.equal(comparable(page),false);
+    assert.deepEqual(page.map(p=>p.row),rows);
+  }
+});
+
+test('a warm snapshot returns while another league is awaiting its provider',async t=>{
+  const dir=folder(t);
+  await readLocalRates(new HistoryPrices(dir,async()=>Response.json(scout)),'poe2','Standard',[],Date.now(),true);
+  let release,started;
+  const blocked=new Promise(resolve=>started=resolve);
+  const source=new HistoryPrices(dir,async()=>{started();return new Promise(resolve=>release=()=>resolve(Response.json(scout)));});
+  const cold=readLocalRates(source,'poe2','Hardcore',[],Date.now(),true);
+  await blocked;
+  try {
+    const warm=readLocalRates(source,'poe2','Standard',[],Date.now(),true);
+    const rates=await Promise.race([warm,new Promise(resolve=>setTimeout(()=>resolve({}),200))]);
+    assert.ok(rates.chaos && rates.exalted);
+  } finally {release();await cold;}
+});

@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 // PoE1 Gems module with list and detail views
 import { applyFilterChipChrome, type ChipChrome, escapeHtml } from "../../../utils";
@@ -197,12 +198,14 @@ function formatGemSlugForDisplay(slug: string): string {
 }
 
 export async function showList(initialQuery?: string): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   (window as any).__lastPanel = 'poe1-gems-list';
   setCharacterTabActive();
   showLoadingOverlay('Loading Gems...');
   setTimeout(()=>{ ensurePanel().scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getPoe1Gems?.();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { 
       const panel = ensurePanel();
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Gems. ${catalogHelp(data?.error)}</div>`;
@@ -211,12 +214,14 @@ export async function showList(initialQuery?: string): Promise<void> {
     state.cache = data.gems || {};
     renderList(typeof initialQuery === 'string' ? initialQuery : undefined);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     const panel = ensurePanel();
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Gems. ${catalogHelp(e)}</div>`;
   }
 }
 
 export async function showDetail(gemSlug: string): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   (window as any).__lastPanel = `poe1-gem-detail:${gemSlug}`;
   setCharacterTabActive();
   showLoadingOverlay(`Loading gem details...`);
@@ -224,10 +229,13 @@ export async function showDetail(gemSlug: string): Promise<void> {
   try {
     let resolvedSlug = gemSlug;
     let detail = await (window as any).electronAPI.getPoe1GemDetail?.(resolvedSlug);
+    if (!isCurrentPanel()) return;
     if ((!detail || detail.error) && gemSlug) {
       const fallbackSlug = await findGemSlugByName(gemSlug);
+      if (!isCurrentPanel()) return;
       if (fallbackSlug && fallbackSlug !== resolvedSlug) {
         const retryDetail = await (window as any).electronAPI.getPoe1GemDetail?.(fallbackSlug);
+        if (!isCurrentPanel()) return;
         if (retryDetail && !retryDetail.error) {
           resolvedSlug = fallbackSlug;
           detail = retryDetail;
@@ -249,6 +257,7 @@ export async function showDetail(gemSlug: string): Promise<void> {
     state.currentGemDetail = detail;
     renderDetail();
   } catch (e) {
+    if (!isCurrentPanel()) return;
     const panel = ensurePanel();
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load gem details. ${catalogHelp(e)}</div>`;
   }
@@ -1551,6 +1560,7 @@ async function findGemSlugByName(gemName: string): Promise<string | null> {
  * Show gem detail by name (called when a gem is copied in-game)
  */
 export async function showDetailByName(gemName: string): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   if (!gemName) {
     console.warn('[Gems] showDetailByName called with empty name');
     return;
@@ -1563,6 +1573,7 @@ export async function showDetailByName(gemName: string): Promise<void> {
   showLoadingOverlay(`Finding ${gemName}...`);
   
   const slug = await findGemSlugByName(gemName);
+  if (!isCurrentPanel()) return;
   
   if (!slug) {
     console.error('[Gems] Could not find slug for gem:', gemName);

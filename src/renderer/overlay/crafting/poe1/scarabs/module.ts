@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { catalogHelp } from "../../../shared/catalogError";
 // PoE1 Threads and legacy Scarabs share a catalog and feature setting.
 import { applyFilterChipChrome, type ChipChrome } from "../../../utils";
@@ -63,6 +64,7 @@ function setCraftingTabActive(): void {
 }
 
 export async function show(initialSearch = ''): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display='';
@@ -70,12 +72,14 @@ export async function show(initialSearch = ''): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getPoe1Scarabs();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { 
       panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Threads and Scarabs. ${catalogHelp(data?.error)}</div>`;
       return; 
     }
     render(data.items || [], initialSearch);
   } catch (e) {
+    if (!isCurrentPanel()) return;
     console.error('[PoE1 Scarabs] Load error:', e);
     panel.innerHTML = `<div style='color:var(--accent-red);'>Could not load Threads and Scarabs. ${catalogHelp()}</div>`;
   }

@@ -8,6 +8,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+// Group only snapshots we created, even when one league name is a prefix
+// of another or a manual cleanup left its own backup in the config folder.
+const cleanupSnapshot = /-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d+)?\.json$/;
+const snapshot = /^merchant-history-(poe[12])-(.+)-(?:\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{3}Z)?)\.json$/;
+
 export interface BackupResult {
     success: boolean;
     backedUpFiles: string[];
@@ -47,19 +52,19 @@ export async function backupMerchantHistories(
 
         for (const file of files) {
             const match = file.match(historyPattern);
-            if (!match) continue;
+            if (!match || cleanupSnapshot.test(file)) continue;
 
             const filePath = path.join(configDir, file);
             
-            // Skip empty files (0 bytes)
+            // Validate and write the same bytes. Never let a broken live
+            // history push a known-good snapshot out of the rotation.
+            let content: Buffer;
             try {
-                const stats = fs.statSync(filePath);
-                if (stats.size === 0) {
-                    console.log(`[Backup] Skipping empty file: ${file}`);
-                    continue;
-                }
-            } catch (err) {
-                result.errors.push(`Failed to stat ${file}: ${err}`);
+                content = await fs.promises.readFile(filePath);
+                if (!Array.isArray(JSON.parse(content.toString('utf8'))?.entries)) throw Error('Invalid entries');
+            } catch {
+                result.success = false;
+                result.errors.push(`Skipped unreadable history: ${file}`);
                 continue;
             }
 
@@ -70,7 +75,7 @@ export async function backupMerchantHistories(
             const backupPath = path.join(backupDir, backupFileName);
 
             try {
-                fs.copyFileSync(filePath, backupPath);
+                await fs.promises.writeFile(backupPath, content, { flag: 'wx' });
                 result.backedUpFiles.push(file);
                 result.totalBackups++;
                 console.log(`[Backup] Created backup: ${backupFileName}`);
@@ -116,11 +121,11 @@ async function cleanOldBackups(
     try {
         const files = fs.readdirSync(backupDir);
         
-        // Pattern: merchant-history-{gameVersion}-{league}-{timestamp}.json
-        const backupPattern = new RegExp(`^merchant-history-${gameVersion}-${league.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-(.+)\\.json$`);
-        
         const backups = files
-            .filter(file => backupPattern.test(file))
+            .filter(file => {
+                const match = snapshot.exec(file);
+                return match?.[1] === gameVersion && match[2] === league;
+            })
             .map(file => ({
                 name: file,
                 path: path.join(backupDir, file),
@@ -171,18 +176,11 @@ export function getBackupStats(
         }
 
         const files = fs.readdirSync(backupDir);
-        let pattern: RegExp;
-
-        if (gameVersion && league) {
-            pattern = new RegExp(`^merchant-history-${gameVersion}-${league.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-(.+)\\.json$`);
-        } else if (gameVersion) {
-            pattern = new RegExp(`^merchant-history-${gameVersion}-(.+)\\.json$`);
-        } else {
-            pattern = /^merchant-history-(poe[12])-(.+)\.json$/;
-        }
-
         const backups = files
-            .filter(file => pattern.test(file))
+            .filter(file => {
+                const match = snapshot.exec(file);
+                return match && (!gameVersion || match[1] === gameVersion) && (!league || match[2] === league);
+            })
             .map(file => {
                 const filePath = path.join(backupDir, file);
                 const stat = fs.statSync(filePath);

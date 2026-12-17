@@ -3,24 +3,15 @@
  * Core state, types, and data utilities
  */
 
+import type { HistorySale as HistoryEntryRaw } from '../../../shared/historySales';
+export type { HistoryEntryRaw };
 import { normalizeCurrency } from '../utils';
 import type { GroupedHistoryEntry } from './historyGrouping';
 
 export type Price = { amount?: number; currency?: string } | undefined;
 
-export interface HistoryEntryRaw {
-  time?: number | string;
-  listedAt?: number | string;
-  date?: number | string;
-  price?: Price;
-  amount?: number;
-  currency?: string;
-  item?: any;
-  data?: { item?: any };
-  note?: string;
-}
-
 export interface HistoryStore {
+  unreadable?: boolean;
   entries: HistoryEntryRaw[];
   totals: Record<string, number>;
   lastSync: number;
@@ -92,43 +83,41 @@ export function keyForRow(r: HistoryEntryRaw): string {
   return `${name}##${t}`;
 }
 
-/**
- * Delete a single entry from history by index
- * Updates totals, saves to disk, and returns true if successful
- */
-export async function deleteHistoryEntry(idx: number): Promise<boolean> {
+const pendingDeletes = new WeakMap<HistoryStore, Promise<boolean>>();
+
+export function pendingHistoryDelete(store: HistoryStore) {
+  return pendingDeletes.get(store);
+}
+
+export async function saveHistory(store: HistoryStore, league: string): Promise<boolean> {
   try {
-    const entry = historyState.items[idx];
-    if (!entry) return false;
-    
-    // Filtering and sorting keep the original object. Two sales can have
-    // identical names and timestamps even when their prices differ.
-    const storeIdx = historyState.store.entries.indexOf(entry);
-    if (storeIdx === -1) {
-      console.error('[HistoryData] Could not find entry in store to delete');
-      return false;
-    }
-    
-    // Remove from totals
-    const price = entry.price || (entry.amount ? { amount: entry.amount, currency: entry.currency } : undefined);
-    if (price && price.currency && price.amount) {
-      const cur = normalizeCurrency(price.currency);
-      historyState.store.totals[cur] = Math.max(0, (historyState.store.totals[cur] || 0) - price.amount);
-    }
-    
-    // Remove from store
-    historyState.store.entries.splice(storeIdx, 1);
-    historyState.store.lastSync = Date.now();
-    
-    // Save to disk
-    await (window as any).electronAPI?.historySave?.(historyState.store, historyState.league);
-    
-    console.log(`[HistoryData] Deleted entry at index ${idx} (store index ${storeIdx})`);
-    return true;
-  } catch (e) {
-    console.error('[HistoryData] Error deleting entry:', e);
+    const result = await (window as any).electronAPI?.historySave?.(store, league);
+    return result?.ok === true && (!result.league || result.league === league);
+  } catch {
     return false;
   }
+}
+
+// Commit a deletion to the visible store only after the replacement succeeded.
+export function deleteHistoryEntry(idx: number): Promise<boolean> {
+  const { store, league, items } = historyState;
+  const entry = items[idx];
+  const index = store.entries.indexOf(entry);
+  if (!entry || index < 0 || pendingDeletes.has(store)) return Promise.resolve(false);
+
+  const next = { ...store, entries: store.entries.slice(), totals: { ...store.totals }, lastSync: Date.now() };
+  next.entries.splice(index, 1);
+  const price = entry.price ?? entry;
+  if (price.currency && price.amount) {
+    const id = normalizeCurrency(price.currency);
+    next.totals[id] = Math.max(0, (next.totals[id] || 0) - price.amount);
+  }
+  const saved = saveHistory(next, league).then(ok => {
+    if (ok) Object.assign(store, next);
+    return ok;
+  }).finally(() => pendingDeletes.delete(store));
+  pendingDeletes.set(store, saved);
+  return saved;
 }
 
 /**
@@ -136,23 +125,34 @@ export async function deleteHistoryEntry(idx: number): Promise<boolean> {
  */
 export async function initHistoryFromLocal(
   onLoaded: () => void
-): Promise<void> {
+): Promise<HistoryStore | undefined> {
   console.log('[HistoryData] initHistoryFromLocal - loading history for league:', historyState.league);
+  const league = historyState.league;
+  const loadingStore = historyState.store;
+  let saved;
   try {
-    const league = historyState.league;
-    const loadingStore = historyState.store;
-    const saved = await (window as any).electronAPI?.historyLoad?.(league);
-    if (league !== historyState.league || historyState.store !== loadingStore || (saved?.league && saved.league !== league)) return;
-    console.log('[HistoryData] historyLoad returned:', saved ? 'data' : 'null', 'for league:', historyState.league);
-    if (saved && typeof saved === 'object') {
-      const entries = Array.isArray(saved.entries) ? saved.entries : [];
-      const lastSync = Number(saved.lastSync) || 0;
-      const lastFetchAt = Number(saved.lastFetchAt || lastSync) || 0;
-      const endedLeague = typeof saved.endedLeague === 'string' ? saved.endedLeague : undefined;
-      historyState.store = { entries, totals: {}, lastSync, lastFetchAt, endedLeague };
-      historyState.lastRefreshAt = lastFetchAt;
-      historyState.remoteLastFetchAt = lastFetchAt;
-      onLoaded();
-    }
-  } catch {}
+    saved = await (window as any).electronAPI?.historyLoad?.(league);
+  } catch {
+    saved = null;
+  }
+  if (league !== historyState.league || historyState.store !== loadingStore || (saved?.league && saved.league !== league)) return;
+  if (!saved || saved.error || !Array.isArray(saved.entries)) {
+    loadingStore.unreadable = true;
+    const list = document.getElementById('historyList');
+    if (list) list.textContent = 'Could not read saved history. Restore the league file and reload XileHUD. Your file is unchanged.';
+    return;
+  }
+  const lastSync = Number(saved.lastSync) || 0;
+  const lastFetchAt = Number(saved.lastFetchAt || lastSync) || 0;
+  const endedLeague = typeof saved.endedLeague === 'string' ? saved.endedLeague : undefined;
+  const loaded = { entries: saved.entries, totals: {}, lastSync, lastFetchAt, endedLeague };
+  historyState.store = loaded;
+  historyState.lastRefreshAt = lastFetchAt;
+  historyState.remoteLastFetchAt = lastFetchAt;
+  try {
+    onLoaded();
+    return loaded;
+  } catch (error) {
+    console.warn('[HistoryData] Failed to render saved history', error);
+  }
 }

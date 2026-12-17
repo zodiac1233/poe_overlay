@@ -40,7 +40,9 @@ let nextAuto = 0;
 let countdown: number | undefined;
 let scheduled: number | undefined;
 let due = 0;
-const limits = searchLimits(search, () => ({ busy, due, retryAt }));
+let deferredUntil = 0;
+let resumeManual: (() => void) | undefined;
+const limits = searchLimits(search, () => ({ busy, due, retryAt, deferredUntil }));
 type Intent = 'item' | 'edit' | 'currency';
 let intent: Intent = 'edit';
 let paused: Intent | undefined;
@@ -72,19 +74,21 @@ function updateButtons() {
   const now = Date.now();
   const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
   open.disabled = !current || loading;
-  search.disabled = !current || busy || wait > 0 || loading;
-  get('searchText').textContent = busy ? 'Searching' : wait ? 'Wait ' + wait + 's' : 'Search';
+  search.disabled = !current || (busy && !resumeManual) || wait > 0 || loading;
+  get('searchText').textContent = wait ? 'Wait ' + wait + 's' : resumeManual ? 'Search now' : busy ? 'Searching' : 'Search';
   help.classList.toggle('pending', !!due);
   if (current && !loading) {
     const later = Math.max(0, (due - now) / 1000);
-    help.textContent = busy ? 'Checking Trade…' : due ?
-      (nextAuto > now || wait ? 'Trade cooldown · ' : '') + (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's' :
+    help.textContent = deferredUntil > now ?
+      (wait ? 'Trade cooldown' : 'Auto delay') + ' · Next currency in ' + Math.ceil((deferredUntil - now) / 1000) + 's' :
+      busy ? 'Checking Trade…' : due ?
+      (wait ? 'Trade cooldown · ' : nextAuto > now ? 'Auto delay · ' : '') + (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's' :
       context.loggedIn ? (signed.checked ? '' : 'Guest search · Change in Settings') :
       signed.checked ? 'Sign in to use your XileHUD login.' : 'Guest search · Sign in for more complex filters.';
   }
   limits.update();
   window.clearTimeout(countdown);
-  if (wait || due > now) countdown = window.setTimeout(updateButtons, due && due - now < 2500 ? 100 : 500);
+  if (wait || due > now || deferredUntil > now) countdown = window.setTimeout(updateButtons, due && due - now < 2500 ? 100 : 500);
 }
 
 function unschedule() {
@@ -96,6 +100,8 @@ function unschedule() {
 function cancel() {
   generation++;
   wake?.();
+  deferredUntil = 0;
+  resumeManual = undefined;
   paused = undefined;
   unschedule();
   if (busy) api.cancel();
@@ -191,7 +197,11 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
       return;
     }
   }
+  // A previous page's deferred wait belongs to that selection only. Let
+  // Market check the new key against the cache before enforcing its budgets.
   cancel();
+  retryAt = 0;
+  nextAuto = 0;
   current = next;
   result = undefined;
   updateButtons();
@@ -201,12 +211,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   }
   preview(item, current, conditions(item, current, changeFilter),
     trigger === 'item' ? context.searchOnOpen : trigger === 'currency' || trigger === 'edit' && !!context.editDelay);
-  // First try the main-process cache, even during the auto-search pacing
-  // interval. PriceMarket still enforces every budget before any request.
-  if (trigger === 'item' && context.searchOnOpen) {
-    nextAuto = 0;
-    schedule(0, trigger);
-  }
+  if (trigger === 'item' && context.searchOnOpen) schedule(0, trigger);
   if (trigger === 'edit' && context.editDelay) schedule(context.editDelay, trigger);
   // Clicking a price currency is an explicit search action. Coalesce rapid
   // switches even when automatic searching on ordinary form edits is off.
@@ -265,10 +270,13 @@ function draw(newItem: boolean, previousRows = rows) {
   refresh(newItem ? 'item' : 'edit');
 }
 
-async function project(edit: GearEdit) {
+async function project(edit: GearEdit, refreshIfUnchanged = false) {
   if (loading || !context.item?.gear) return;
   const gear = context.item.gear;
-  if (edit.quality20 === gear.quality20 && edit.runes.every((r, i) => gear.runes[i] === r)) return;
+  if (edit.quality20 === gear.quality20 && edit.runes.every((r, i) => gear.runes[i] === r)) {
+    if (refreshIfUnchanged) refresh();
+    return;
+  }
   loadingItem(true);
   const order = generation;
   const response = await api.project(context.item.revision, edit).catch(() => ({} as Pick<PriceContext, 'item' | 'message'>));
@@ -376,7 +384,9 @@ function results() {
     const page = result;
     pricingPage = page;
     const { revision, league, currency } = current;
-    const rates = batchRates ?? snapshot?.rates ?? api.rates(revision, league, currency);
+    // An unrestricted listing can use units absent from the copied stack's
+    // exchange quote. Load its actual units after the search populated them.
+    const rates = batchRates ?? (current.currencies?.length ? snapshot?.rates : undefined) ?? api.rates(revision, league, currency);
     rates.catch(() => ({})).then(rates => {
       if (page !== result) return;
       page.rates = rates;
@@ -394,7 +404,11 @@ function waitForBudget(until: number) {
 }
 
 async function run(inBrowser = false, reason?: Intent) {
-  if (!current || loading || modalOpen() || (!inBrowser && (busy || Date.now() < retryAt))) return;
+  if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
+  if (!inBrowser && busy) {
+    if (!reason) resumeManual?.();
+    return;
+  }
   cancel();
   const order = generation;
   busy = true;
@@ -412,6 +426,7 @@ async function run(inBrowser = false, reason?: Intent) {
     } else {
       const selection = current;
       const queue = groupedCurrencies(context.game, selection.currencies);
+      let automatic = reason === 'item' || reason === 'edit';
       const seen = new Set<string>();
       let combined: PriceResponse | undefined;
       batchRates = undefined;
@@ -426,21 +441,33 @@ async function run(inBrowser = false, reason?: Intent) {
             await waitForBudget(Date.now() + 250);
             continue;
           }
-          response = await api.search(request, i ? 'followup' : reason === 'item' || reason === 'edit');
+          response = await api.search(request, automatic && i ? 'followup' : automatic);
           if (order !== generation) return;
-          retryAt = response.retryAt ?? 0;
+          const deadline = response.retryAt ?? 0;
+          retryAt = response.manualAt ?? deadline;
           limits.update();
-          nextAuto = response.readyAt ?? retryAt;
-          if (!response.deferred || !retryAt) break;
+          nextAuto = response.readyAt ?? deadline;
+          if (!response.deferred || !deadline) break;
           if (!i && reason) {
             busy = false;
             preview(context.item!, selection, conditions(context.item!, selection, changeFilter), true);
             schedule(0, reason);
             return;
           }
-          if (!i && queue.length === 1) break;
-          help.textContent = 'Trade cooldown · ' + i + ' of ' + queue.length + ' searches complete';
-          await waitForBudget(retryAt);
+          if (!i) break;
+          // Keep already fetched offers. A deliberate click can spend a reserved
+          // manual slot on the remaining currency without restarting the batch.
+          deferredUntil = deadline;
+          if (automatic && retryAt < deadline) resumeManual = () => {
+            automatic = false;
+            wake?.();
+          };
+          updateButtons();
+          await waitForBudget(deadline);
+          if (order !== generation) return;
+          resumeManual = undefined;
+          deferredUntil = 0;
+          updateButtons();
         } while (true);
         if (response.loginRequired) showLoginState(false);
         if (response.message) {
@@ -503,7 +530,7 @@ async function start() {
     Object.assign(context, prefs);
     save();
     showMode(context);
-    if (gear && change) void project(applyDefaults(gear, context));
+    if (gear && change) void project(applyDefaults(gear, context), loginChanged || leagueChanged);
     else if (loginChanged || leagueChanged) refresh();
   });
   for (const id of ['mode', 'preferences']) get(id).addEventListener('click', () => {

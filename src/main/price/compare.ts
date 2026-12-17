@@ -1,6 +1,7 @@
 import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/price.js';
 import { parseRoll, priceCatalog } from './catalog.js';
-import { elementalResistance, type PricePlan } from './item.js';
+import type { PricePlan } from './item.js';
+import { elementalResistance } from './stats.js';
 
 function statLabel(template: string) {
   const name = template.replace(/^Adds # (?:to|-) # /i, '').replace(/^#%? (?:to )?/, '')
@@ -62,10 +63,12 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
           // resolved, unambiguous line of the same source is authoritative
           // even when the parallel hash array uses a different order.
           const [id, option] = line.statId?.split('|') ?? [];
+          const [targetId, suffix] = target.id.split('|');
+          const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
           const jewel = category === 'jewel' || category?.startsWith('jewel.');
           if (!jewel && id && /^(?:[a-z]+\.)?stat_\d+$/i.test(id)
-              && id !== target.id && id !== target.id.split('.')[1]) continue;
-          if (target.option !== undefined && option !== undefined && Number(option) !== target.option) continue;
+              && id !== targetId && id !== targetId.split('.')[1]) continue;
+          if (expected !== undefined && option !== undefined && Number(option) !== expected) continue;
           line.matched = true;
           if (value === undefined) {
             theirs = 'Yes';

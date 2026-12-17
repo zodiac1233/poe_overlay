@@ -74,8 +74,10 @@ async function check(game) {
   })()`);
   assert.deepEqual(await run("[document.getElementById('headerTitle').textContent, lastContext.view]"), ['Anoints','character']);
 
+  assert.equal(await run('originalData'),null);
+  await run("document.getElementById('tabModifier').click(); finishBows()");
+  assert.equal(await run("originalData.item.category"),'Bows');
   const result = await run(`(() => {
-    document.getElementById('tabModifier').click();
     const search = document.getElementById('search-input');
     const filter = value => { search.value = value; search.dispatchEvent(new Event('input')); };
     filter('Glinting');
@@ -98,6 +100,20 @@ async function check(game) {
       document.getElementById('tagFilterModeToggle').dataset.mode, !!document.querySelector('.filter-tag[data-tag="extra"]')];
   })()`);
   assert.deepEqual(result, [true, true, true, 'exclude', 'or', true]);
+  if (game === 'poe2') {
+    const outcome = await run(`(async () => {
+      electronAPI.getEssences = () => new Promise(resolve => window.finishEssences = resolve);
+      electronAPI.getOmens = async () => ({ error: 'fixture' });
+      const slow = runStoredAction('crafting:essences');
+      await runStoredAction('crafting:omens');
+      const panel = document.getElementById('craftingPanel');
+      const before = panel.innerHTML;
+      finishEssences({ error: 'late' });
+      await slow;
+      return [headerTitleEl.textContent, before === panel.innerHTML, /Omens/i.test(panel.textContent)];
+    })()`);
+    assert.deepEqual(outcome, ['Omens',true,true]);
+  }
   win.destroy();
   console.log('PASS modifier panel', game);
 }

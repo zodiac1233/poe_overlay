@@ -3922,7 +3922,8 @@
           "hint": "Skip the Act 6 visit if Bestel already gave you the point for Abberath.",
           "checkable": true,
           "zoneId": "2_7_town",
-          "nextZoneId": "2_6_town"
+          "nextZoneId": "2_6_town",
+          "hidden": "optional"
         },
         {
           "id": "a7_town3_1",
@@ -3933,7 +3934,15 @@
           "reward": "Act 6 catch-up only",
           "checkable": true,
           "zoneId": "2_6_town",
-          "nextZoneId": "2_7_8"
+          "nextZoneId": "2_7_8",
+          "zoneReward": {
+            "id": "a6-abberath",
+            "passives": 1,
+            "hint": "Speak to Bestel after defeating Abberath.",
+            "visitOnly": true
+          },
+          "hidden": "optional",
+          "catchUp": true
         },
         {
           "id": "a7_town3_2",
@@ -3942,7 +3951,9 @@
           "description": "Waypoint to The Northern Forest",
           "checkable": true,
           "zoneId": "2_6_town",
-          "nextZoneId": "2_7_8"
+          "nextZoneId": "2_7_8",
+          "hidden": "optional",
+          "catchUp": true
         },
         {
           "id": "a7_northern_3",
@@ -5076,6 +5087,12 @@
         },
         {
           "id": "a9_town4_1",
+          "zoneReward": {
+            "id": "a9-feather",
+            "passives": 1,
+            "hint": "Give the Sekhema Feather to Irasha or Tasuni and use the book.",
+            "visitOnly": true
+          },
           "type": "waypoint",
           "zone": "Highgate",
           "description": "Waypoint to The Quarry",
@@ -5169,7 +5186,8 @@
           "optionalNote": "Skip if you handed in the feather after The Refinery",
           "checkable": true,
           "zoneId": "2_9_town",
-          "nextZoneId": "2_10_town"
+          "nextZoneId": "2_10_town",
+          "catchUp": true
         }
       ]
     },

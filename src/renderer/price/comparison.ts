@@ -52,6 +52,12 @@ export function estimate(row: Pick<PriceRow, 'price'>, unit: ComparisonUnit, rat
 
 export function orderedPage(rows: PriceRow[], unit?: ComparisonUnit, rates: LocalRates = {}) {
   const page = rows.map(row => ({ row, price: unit && estimate(row, unit, rates) }));
-  if (unit) page.sort((a, b) => (a.price?.amount ?? Infinity) - (b.price?.amount ?? Infinity));
+  // A price in the comparison unit alone says nothing about whether it
+  // is cheaper than the other currencies. Preserve Trade order until known.
+  if (unit && comparable(page)) page.sort((a, b) => (a.price?.amount ?? Infinity) - (b.price?.amount ?? Infinity));
   return page;
+}
+
+export function comparable(page: ReturnType<typeof orderedPage>): boolean {
+  return page.every(o => o.price?.amount != null) || page.some(o => o.price?.at != null);
 }

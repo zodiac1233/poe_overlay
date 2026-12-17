@@ -7,15 +7,11 @@ import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
 import { copiedRange, mergeTiers, tierIndex } from './tiers.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
-import { damageRolls, localProperties } from './stats.js';
+import { damageRolls, elementalResistance, localProperties } from './stats.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
 export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'inverted' | 'option' | 'template' | 'pair'>;
 
-export function elementalResistance(label: string) {
-  const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning) Resistances?$/i);
-  return res ? Number(res[1]) * (/all/i.test(res[2]) ? 3 : / and /i.test(res[2]) ? 2 : 1) : undefined;
-}
 export interface PricePlan {
   card: PriceItem;
   category?: string;
@@ -58,7 +54,7 @@ interface Line {
 }
 
 const typeSuffix = /\s*\((implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued)\)$/i;
-function modifierLines(parts: string[][], unique: boolean, itemClass: string): Line[] {
+function modifierLines(parts: string[][], unique: boolean, itemClass: string, known: (block: string[]) => boolean): Line[] {
   const out: Line[] = [];
   let afterLevel = false;
   let blockId = 0;
@@ -70,7 +66,7 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string): L
     if (!advanced && itemClass === 'Map Fragments' && !block.some(line => typeSuffix.test(line))) continue;
     if (/^(?:Note:|Right[- ]click|Place (?:into|this item)|Can be (?:placed|used in)|Can only be equipped|Travel to|Take this item|Use Intelligence to Reveal|Give this Contract|Used automatically when|Stack Size:|Requirements:|Requires:|Sockets:|This item|Unidentified|\w+ Item$|(?:Twice )?Corrupted$|Mirrored$|Sanctified$|Split$|Synthesised$|[A-Za-z -]+ Influence$)/i.test(block[0])) continue;
     // A separate block of unique flavour text is not a collection of stats.
-    if (!advanced && unique && !block.some(line => typeSuffix.test(line) || /[\d%]/.test(line))) continue;
+    if (!advanced && unique && !block.some(line => typeSuffix.test(line) || /[\d%]/.test(line)) && !known(block)) continue;
     let info: Omit<Line, 'label'> = { source: 'explicit', block: ++blockId };
     let reminder = false;
     for (const line of block) {
@@ -156,6 +152,11 @@ function stripBasePrefix(base: string) {
 }
 
 type ReadTiers = (category: string) => Promise<ModifierData[]>;
+
+// Rune and quality edits reuse the original item's sections. Compiling the
+// trade mappings for every tier is the expensive part of an edit. Keep one
+// scope per snapshot and let it expire when the panel releases the snapshot.
+const tierIndexes = new WeakMap<ModifierData[], { scope: string; index: ReturnType<typeof tierIndex> }>();
 
 export async function planPriceCheck(text: string, game: OverlayVersion, revision: number, readTiers?: ReadTiers,
     prefs?: PriceSettings, edit?: GearEdit): Promise<PricePlan> {
@@ -285,7 +286,11 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     Number(raw.match(/^Unidentified \(Tier (\d+)\)$/mi)?.[1]), 1, true);
   prop('quality', 'Quality %', general, read(/^Quality(?: \(.+?\))?: \+?(\d+)/mi), 1, true);
   prop('ilvl', 'Item level', general, itemLevel, 1, true);
-  let mods = gear && !unidentified ? modifierLines(parts, unique, itemClass) : [];
+  const scope = { category: category ?? (damage ? 'weapon.unknown' : undefined), itemClass, name, base, unique };
+  const knownUniqueBlock = (lines: string[]) => lines.some((line, i) =>
+    [1, ...catalog.continuationSizes(line)].some(size => i + size <= lines.length &&
+      catalog.resolve(parseRoll(lines.slice(i, i + size).join('\n')), 'explicit', scope)));
+  let mods = gear && !unidentified ? modifierLines(parts, unique, itemClass, knownUniqueBlock) : [];
   const rolls = damage && damageRolls(mods.filter(m => m.source !== 'rune').map(m => parseRoll(m.label).label));
   const projection = gear && !/^Unmodifiable$/mi.test(raw) && previewEquipment(card, game, headerText, mods, prefs, edit);
   if (projection) {
@@ -319,13 +324,19 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const resistance: PriceFilter = { key: 'total-res', label: 'Total elemental resistance %', source: 'total' };
   const lastBlock = new Map<string, number>();
   let totalRes = 0, resLines = 0;
-  const scope = { category: category ?? (damage ? 'weapon.unknown' : undefined), itemClass, name, base, unique };
   let index: ReturnType<typeof tierIndex> | undefined;
   if (readTiers && gear && !unique && parsed.itemClass === itemClass && parsed.category && parsed.category !== 'unknown') {
     try {
       const sections = await readTiers(parsed.category);
       recoverTiers(mods, sections);
-      index = tierIndex(sections, (text, source) => catalog.resolve(parseRoll(text), source, scope));
+      const scopeKey = JSON.stringify([game, scope]);
+      const cached = tierIndexes.get(sections);
+      if (cached?.scope === scopeKey) {
+        index = cached.index;
+      } else {
+        index = tierIndex(sections, (text, source) => catalog.resolve(parseRoll(text), source, scope));
+        tierIndexes.set(sections, { scope: scopeKey, index });
+      }
       card.pickCategory = parsed.category;
       card.pickOptions = index.options;
     } catch { /* Copied bounds remain available without a local catalog. */ }
@@ -378,7 +389,8 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.direction = direction;
       row.step = step;
       row.bounds = bounds;
-      index?.attach(row, match, roll.label);
+      index?.attach(row, match, roll.label, mod.affix
+        ? mods.filter(line => line.block === block).map(line => parseRoll(line.label).label) : undefined);
       copiedRange(row, block);
       row.fixed = /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
       if (match.fallback) row.label += ' (any explicit)';
@@ -435,6 +447,6 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.secondary = true;
     }
   }
-  autoPick(card);
+  autoPick(card, rolls);
   return plan;
 }

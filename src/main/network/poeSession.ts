@@ -81,26 +81,9 @@ export class PoeSessionHelper {
         'User-Agent': 'XileHUD/0.3.0 (contact: hello@xile.wtf)'
       }, 12000);
 
-      // Update rate limiter with server headers
-      if (headers['x-rate-limit-account']) {
-        rateLimiter.setRulesFromHeader(headers['x-rate-limit-account']);
-      }
-      if (headers['x-rate-limit-account-state']) {
-        rateLimiter.updateStateFromHeader(headers['x-rate-limit-account-state']);
-      }
-
-      // After updating state, check if all buckets exhausted (rare edge: server returned exhausted state w/out 429)
-      const postBudget = rateLimiter.canRequest();
-      if (!postBudget.canRequest && statusCode !== 200 && statusCode !== 429) {
-        return {
-          ok: false,
-          status: 429,
-          error: postBudget.reason || 'Rate limited',
-          rateLimited: true,
-          retryAfter: postBudget.retryAfter,
-          headers
-        };
-      }
+      // Apply the observed limits to subsequent calls. The status of this
+      // response still matters (e.g. an ended league or a sign-in failure).
+      rateLimiter.observe(headers, statusCode);
 
       if (statusCode === 200) {
         // Even an unexpected body consumes one request.
@@ -118,8 +101,7 @@ export class PoeSessionHelper {
 
       if (statusCode === 429) {
         // Rate limited by server - respect retry-after
-        const retryAfter = parseInt(headers['retry-after'] || '3600', 10);
-        rateLimiter.setRetryAfter(retryAfter);
+        const retryAfter = rateLimiter.canRequest().retryAfter ?? 1;
         
         return { 
           ok: false, 

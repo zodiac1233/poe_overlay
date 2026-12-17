@@ -13,6 +13,7 @@ export interface OverlayUpdateCheckResult {
   url?: string;
   error?: boolean;
   ahead?: boolean;
+  downloaded?: boolean;
 }
 
 export function normalizeVersionString(version?: string | null): string | null {
@@ -64,12 +65,18 @@ export async function checkOverlayUpdateStatus(currentVersion: string): Promise<
 
 export async function checkSettingsUpdate(
   currentVersion: string,
-  updater: Pick<AppUpdater, 'checkForUpdates'> | null
+  updater: Pick<AppUpdater, 'checkForUpdates'> | null,
+  downloaded?: string
 ): Promise<OverlayUpdateCheckResult> {
+  if (downloaded) return { available: true, downloaded: true, version: downloaded,
+    message: `Version v${downloaded} is ready to install.` };
   // Consume a single result per click. Registering listeners on each check
   // leaves old listeners around when GitHub has no published release yet.
   try {
     const result = await updater?.checkForUpdates();
+    // electron-updater also emits an error event. Observe its separate
+    // download rejection even though this check already resolved.
+    void result?.downloadPromise?.catch(() => {});
     const version = normalizeVersionString(result?.updateInfo?.version);
     if (version && result && typeof result.isUpdateAvailable === 'boolean') {
       if (result.isUpdateAvailable) {

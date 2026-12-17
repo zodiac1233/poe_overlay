@@ -375,3 +375,30 @@ test('weapon tiers follow the local damage type, never socket effects or added s
   assert.equal(filter(p,'aps').propertyTiers[0].side,'Suffix');
   assert.ok(!p.card.filters.find(f=>f.label.includes('to Spells')).secondary);
 });
+
+test('fractional socket effects contribute to final DPS and defence totals',async()=>{
+  const w=await check({mods:'100% increased Physical Damage\n50% increased effect of Socketed Runes'}, {},
+    {quality20:false,runes:['Greater Tempered Rune','Greater Desert Rune']});
+  assert.equal(value(w,'pdps'),497);
+  assert.ok(value(w,'edps')>=32);
+  const body=await check({cls:'Body Armours',base:'Vaal Cuirass',properties:'Armour: 200\nEvasion Rating: 100\nEnergy Shield: 50',
+    sockets:'S', mods:'25% increased effect of Socketed Runes'},{},{quality20:false,runes:['Rune of Foundations','']});
+  assert.deepEqual(['ar','ev','es'].map(k=>value(body,k)),[238,138,63]);
+});
+test('ambiguous rune choices prefer legal combinations, impossible copies stay readable',async()=>{
+  const staff=await check({cls:'Staves',base:'Ashen Staff',properties:'',runes:'20% increased Critical Hit Chance for Spells (rune)',mods:'+10 to Intelligence'});
+  assert.equal(gear(staff).original[0],'Vision Rune');
+  assert.equal(gear(staff).uncertain[0],true);
+  const fields={cls:'Body Armours',base:'Vaal Cuirass',properties:'Armour: 400',mods:'+10 to Intelligence'};
+  const old=await check({...fields,runes:'+2 to Armour per 1 Spirit (rune)\n15% of Chaos Damage from Hits taken as Damage of a random Element (rune)'});
+  assert.ok(gear(old).locked.every(Boolean));
+  const body=await check({...fields,base:'Grand Regalia',unique:'Morior Invictus',sockets:'S S S S',
+    runes:'+2 to Armour per 1 Spirit (rune)\nRegenerate 1.5% of maximum Life per second (rune)'});
+  assert.equal(gear(body).original.filter(n=>n==='Perfect Rebirth Rune').length,3);
+});
+test('Spiritbone Crown socket count follows the copied variant',async()=>{
+  for (const [implicit,capacity] of [['Every 5 seconds, gain a Verisium Infusion',1],['Has 3 Sockets',3]]) {
+    const item=await check({cls:'Helmets',base:'Runemastered Spiritbone Crown',properties:'Armour: 116',sockets:'S',mods:implicit+' (implicit)'},{defaults});
+    assert.equal(gear(item).capacity,capacity);
+  }
+});

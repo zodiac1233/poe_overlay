@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 import { bindImageFallback } from "../../crafting/utils/imageFallback";
 import { TRANSPARENT_PLACEHOLDER, createPlaceholderSvg } from "../../crafting/utils/imagePlaceholder";
@@ -333,15 +334,19 @@ async function fetchAscendancyPassives(): Promise<AscendancyPassive[]> {
 }
 
 export async function show(): Promise<void> {
+	const isCurrentPanel = beginPanelLoad();
 	(window as any).__lastPanel = "asc_passives";
 	const panel = ensurePanel();
 	panel.innerHTML = "<div class='no-mods'>Loading...</div>";
 	try {
-		state.passives = await fetchAscendancyPassives();
+		const loaded = await fetchAscendancyPassives();
+		if (!isCurrentPanel()) return;
+		state.passives = loaded;
 		state.classes = Array.from(new Set(state.passives.map(p => p.ascendancy).filter(Boolean) as string[])).sort();
 		state.selectedAscendancies.clear();
 		renderPanel(panel);
 	} catch (err) {
+		if (!isCurrentPanel()) return;
 		const message = catalogHelp(err);
 		panel.innerHTML = `<div class='no-mods' style='color:var(--accent-red);'>Failed to load Ascendancy Passives. ${message}</div>`;
 	}

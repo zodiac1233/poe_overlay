@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 import { applyFilterChipChrome, type ChipChrome, escapeHtml, sanitizeCraftingHtml } from "../../utils";
 import { bindImageFallback } from "../../crafting/utils/imageFallback";
@@ -237,6 +238,7 @@ async function fetchAnnoints(): Promise<Annoint[]> {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   console.log('[Annoints] show() called');
   (window as any).__lastPanel = "annoints";
   const panel = ensurePanel();
@@ -244,7 +246,9 @@ export async function show(): Promise<void> {
   panel.innerHTML = "<div class='no-mods'>Loading...</div>";
   try {
     console.log('[Annoints] Fetching data...');
-    state.data = await fetchAnnoints();
+    const loaded = await fetchAnnoints();
+    if (!isCurrentPanel()) return;
+    state.data = loaded;
     console.log('[Annoints] Fetched', state.data.length, 'annoints');
     state.tagCounts = Object.fromEntries(TAGS.map(tag => [tag, 0]));
     state.data.forEach(entry => {
@@ -260,6 +264,7 @@ export async function show(): Promise<void> {
     applyFilter();
     console.log('[Annoints] Render complete');
   } catch (err) {
+    if (!isCurrentPanel()) return;
     console.error('[Annoints] Error:', err);
     panel.innerHTML = `<div class='no-mods' style='color:var(--accent-red);'>Failed to load Anoints. ${catalogHelp(err)}</div>`;
   }

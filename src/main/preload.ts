@@ -131,6 +131,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
 
     // Local merchant history store (per-league)
+    onHistoryWindowVisible: (callback: (visible: boolean) => void) =>
+        ipcRenderer.on('history-window-visible', (_, visible: boolean) => callback(visible)),
     onHistoryPricesVisible: (callback: () => void) => ipcRenderer.on('history-prices-visible', () => callback()),
     historyHourlyPrices: (league: string, query: PriceQuery, online: boolean): Promise<PriceResult> =>
         ipcRenderer.invoke('history-hourly-prices', league, query, online),

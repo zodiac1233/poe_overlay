@@ -6,23 +6,13 @@
  */
 
 import * as fs from 'fs';
+import { writeJsonAtomic } from './atomicJson.js';
 import * as path from 'path';
 import { shell } from 'electron';
 
-export interface HistoryEntry {
-  item_id?: string;
-  itemId?: string;
-  time?: number | string;
-  listedAt?: number | string;
-  date?: number | string;
-  price?: { amount?: number; currency?: string };
-  amount?: number;
-  currency?: string;
-  item?: any;
-  data?: { item?: any };
-  note?: string;
-  ts?: number;
-}
+import { fillSaleDetails, hasSaleItem, saleKey, type HistorySale as HistoryEntry } from '../../shared/historySales.js';
+import { currencyId } from '../../shared/historyPrices.js';
+export type { HistoryEntry };
 
 export interface HistoryStore {
   entries: HistoryEntry[];
@@ -44,50 +34,28 @@ export interface CleanupResult {
 
 export class MerchantHistoryCleanupService {
   /**
-   * Check if an entry has valid item data
-   */
-  private static isValidEntry(entry: HistoryEntry): boolean {
-    const item = entry.item || (entry.data && entry.data.item);
-    
-    // Null or undefined item
-    if (!item || item === null) return false;
-    
-    // Object with no meaningful data (no name, typeLine, or baseType)
-    if (typeof item === 'object' && !item.name && !item.typeLine && !item.baseType) {
-      return false;
-    }
-    
-    return true;
-  }
-
-  /**
    * Create a timestamped backup of the history file
    */
-  private static async createBackup(historyFile: string): Promise<string> {
+  private static createBackup(historyFile: string): string {
     const timestamp = new Date().toISOString().replace(/:/g, '-').replace(/\..+/, '');
-    const backupFile = historyFile.replace(/\.json$/, `-backup-${timestamp}.json`);
-    
-    // Copy the file
-    fs.copyFileSync(historyFile, backupFile);
-    console.log(`[HistoryCleanup] Created backup: ${backupFile}`);
-    
-    return backupFile;
-  }
-
-  /**
-   * Helper: Generate unique key using item_id + time (same as historyFetch.ts)
-   */
-  private static getEntryKey(entry: HistoryEntry): string | undefined {
-    const id = entry.item_id || entry.itemId || entry.item?.id || entry.data?.item?.id;
-    const time = entry.time || entry.ts;
-    return id && time ? `${id}##${time}` : undefined;
+    // Keep the original backup if two cleanups happen in the same second.
+    for (let n = 0; ; n++) {
+      const suffix = n ? '-' + n : '';
+      const backupFile = historyFile.replace(/\.json$/, `-backup-${timestamp}${suffix}.json`);
+      try {
+        fs.copyFileSync(historyFile, backupFile, fs.constants.COPYFILE_EXCL);
+        return backupFile;
+      } catch (error: any) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
   }
 
   /**
    * Clean up merchant history using smart deduplication:
    * - Find duplicate entries (same item_id + time)
    * - Keep complete version, remove incomplete version
-   * - If both incomplete or both complete, keep first occurrence
+   * - Fill missing details without discarding a previously saved price or note
    * 
    * @param configDir - Directory containing merchant history files
    * @param league - League name (optional, will clean all if not specified)
@@ -122,7 +90,8 @@ export class MerchantHistoryCleanupService {
       const fileContent = fs.readFileSync(historyFile, 'utf8');
       const store: HistoryStore = JSON.parse(fileContent);
 
-      if (!store.entries || store.entries.length === 0) {
+      if (!Array.isArray(store.entries)) throw new Error('Invalid history entries');
+      if (store.entries.length === 0) {
         return {
           success: true,
           removedCount: 0,
@@ -139,17 +108,15 @@ export class MerchantHistoryCleanupService {
       const deduplicated: HistoryEntry[] = [];
       const merged = new Set<number>();
       for (const entry of store.entries) {
-        const key = this.getEntryKey(entry);
+        const key = saleKey(entry);
         const index = key ? positions.get(key) : undefined;
         if (index === undefined) {
           if (key) positions.set(key, deduplicated.length);
           deduplicated.push(entry);
           continue;
         }
-        if (!this.isValidEntry(deduplicated[index]) && this.isValidEntry(entry)) {
-          deduplicated[index] = entry;
-        }
-        if (this.isValidEntry(deduplicated[index])) merged.add(index);
+        deduplicated[index] = fillSaleDetails(deduplicated[index], entry);
+        if (hasSaleItem(deduplicated[index])) merged.add(index);
       }
       const mergedCount = merged.size;
       const totalAfter = deduplicated.length;
@@ -180,7 +147,7 @@ export class MerchantHistoryCleanupService {
       }
 
       // Create backup before modifying
-      const backupPath = await this.createBackup(historyFile);
+      const backupPath = this.createBackup(historyFile);
 
       // Update store with deduplicated entries
       store.entries = deduplicated;
@@ -190,8 +157,9 @@ export class MerchantHistoryCleanupService {
       for (const entry of deduplicated) {
         const price = entry.price || (entry.amount ? { amount: entry.amount, currency: entry.currency } : undefined);
         if (price && price.currency && price.amount) {
-          const key = price.currency.toLowerCase();
-          totals[key] = (totals[key] || 0) + price.amount;
+          const key = currencyId(price.currency);
+          const amount = Number(price.amount);
+          if (key && Number.isFinite(amount)) totals[key] = (totals[key] || 0) + amount;
         }
       }
       store.totals = totals;
@@ -200,7 +168,7 @@ export class MerchantHistoryCleanupService {
       store.lastSync = Date.now();
 
       // Write cleaned data back to file
-      fs.writeFileSync(historyFile, JSON.stringify(store, null, 2), 'utf8');
+      writeJsonAtomic(historyFile, store);
 
       console.log(`[HistoryCleanup] Merged ${mergedCount} duplicates, removed ${removedCount} entries from ${historyFileName}`);
       console.log(`[HistoryCleanup] Backup saved to: ${backupPath}`);
@@ -252,7 +220,7 @@ export class MerchantHistoryCleanupService {
       }
 
       const totalEntries = store.entries.length;
-      const validEntries = store.entries.filter(entry => this.isValidEntry(entry)).length;
+      const validEntries = store.entries.filter(entry => hasSaleItem(entry)).length;
       const invalidEntries = totalEntries - validEntries;
 
       return { totalEntries, invalidEntries, validEntries };

@@ -390,9 +390,9 @@ test('auto pace matches windows by duration and respects the tightest account, I
   },()=>now);
   const result = await market.search(request(),true);
   assert.equal(result.readyAt,119_000);
-  assert.equal(market.nextSearchAt(),100_500);
+  assert.ok(market.nextSearchAt() <= now);
   const snapshot = market.tradeLimits('poe2', false);
-  assert.deepEqual(snapshot, { readyAt:100_500, autoAt:119_000, windows:[
+  assert.deepEqual(snapshot, { readyAt:0, autoAt:119_000, windows:[
     {endpoint:'search', observedAt:99_000, rules:[
       {rule:'ip', seconds:10, used:2, limit:8},
       {rule:'ip', seconds:60, used:4, limit:12},
@@ -511,4 +511,97 @@ test('a mixed-tier fractured roll keeps both labels and only marks the affected 
   assert.deepEqual(lines[0].tiers, ['P7','P5']);
   assert.deepEqual(lines.map(line => line.states ?? []), [['Fractured'],[],['Bloodforged'],['Desecrated']]);
   assert.equal(lines[2].source, 'explicit');
+});
+
+test('three-hour budgets with headroom do not delay the second currency or the next edit', async () => {
+  const limits = require('./priceLimitFixture.cjs');
+  const calls = [];
+  let now = 100_000;
+  const market = new PriceMarket(async (_, {method}) => {
+    calls.push([method,now]);
+    now += 40;
+    return method === 'POST'
+      ? Response.json({id:'query',result:['sale'],total:1},{headers:limits.search})
+      : Response.json({result:[hit()]},{headers:limits.fetch});
+  }, () => now);
+  const priced = option => {
+    const req = request({signedInMode:true});
+    req.body.query.filters.trade_filters = {filters:{price:{option}}};
+    return req;
+  };
+  const pair = priced('exalted_divine');
+  const chaos = priced('chaos');
+  const first = await market.search(pair,true);
+  assert.equal(first.rows.length,1);
+  assert.ok(first.readyAt <= now, 'unexpected delay of ' + (first.readyAt - now) + ' ms');
+  assert.equal((await market.search(chaos,true)).rows.length,1);
+  assert.deepEqual(calls,[['POST',100000],['GET',100040],['POST',100080],['GET',100120]]);
+  assert.equal((await market.search(pair,true)).cached,true);
+  now += 400;
+  const edit = priced('exalted_divine');
+  edit.body.query.stats[0].filters[0].value = {min:42};
+  assert.equal((await market.search(edit,true)).rows.length,1);
+  assert.equal(calls.length,6);
+});
+
+test('missing rate headers keep a short fallback between requests', async () => {
+  let now = 50_000;
+  const market = new PriceMarket(async () => Response.json({result:[],total:0}), () => now);
+  await market.search(request());
+  const other = request({league:'Hardcore'});
+  assert.equal((await market.search(other,true)).retryAt,51_500);
+  now += 1500;
+  assert.equal((await market.search(other,true)).total,0);
+});
+
+test('healthy new headers release earlier auto pacing', async () => {
+  let now = 10_000;
+  const market = new PriceMarket(async () => Response.json({result:[],total:0},{headers:{
+    'X-Rate-Limit-IP':'8:30:60',
+    'X-Rate-Limit-IP-State':now === 10_000 ? '7:30:0' : '2:30:0'
+  }}), () => now);
+  const first = await market.search(request(),true);
+  assert.equal(first.readyAt,25_000);
+  now += 2000;
+  const fresh = await market.search(request({league:'Hardcore'}));
+  assert.ok(fresh.readyAt <= now);
+  assert.equal((await market.search(request({game:'poe1'}),true)).deferred,undefined);
+});
+
+test('live trade phase distinguishes a slow response from an enforced wait and disappears on cancel', async () => {
+  let now = 12000;
+  const seen = [];
+  let complete;
+  const market = new PriceMarket(async (_, {method}) => {
+    seen.push(market.tradeLimits('poe2',false).pending);
+    assert.equal(market.tradeLimits('poe2',true).pending,undefined);
+    now += 300;
+    return method === 'POST' ? Response.json({id:'query',result:['sale'],total:1}) :
+      new Promise(resolve => { complete = () => resolve(Response.json({result:[]})); });
+  },()=>now);
+  const pending = market.search(request());
+  await new Promise(resolve => setImmediate(resolve));
+  const before = market.tradeLimits('poe2',false);
+  market.cancel();
+  const after = market.tradeLimits('poe2',false);
+  complete();
+  await pending;
+  assert.deepEqual(seen,[{endpoint:'search',startedAt:12000},{endpoint:'fetch',startedAt:12300}]);
+  assert.deepEqual(before.pending,seen[1]);
+  assert.equal(after.pending,undefined);
+});
+
+test('long soft pacing stays bounded and a rejected query can confirm a fresh budget',async()=>{
+  let now=100000;
+  const market=new PriceMarket(async()=>Response.json(now===100000?{result:[],total:0}:{error:{code:2}},{
+    status:now===100000?200:400,headers:{'X-Rate-Limit-IP':'600:10800:300',
+    'X-Rate-Limit-IP-State':now===100000?'598:10800:0':'2:10800:0'}
+  }),()=>now);
+  const first=await market.search(request());
+  assert.equal(first.readyAt-now,36000);
+  assert.ok(first.manualAt<=now);
+  now+=100;
+  const failed=await market.search(request({league:'Standard 2'}));
+  assert.ok(failed.message);
+  assert.ok(market.nextSearchAt(true)<=now);
 });

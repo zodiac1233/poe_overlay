@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../shared/panelLoad';
 import { catalogHelp } from "../../shared/catalogError";
 import { attachCurrencyQuote } from "../../shared/currencyQuote";
 // Currency module: displays generic stackable currency (excluding Omens/Catalysts) similar to Essences
@@ -64,6 +65,7 @@ function setCraftingTabActive(): void {
 }
 
 export async function show(initialSearch = ''): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setCraftingTabActive();
   const panel = ensurePanel();
   panel.style.display='';
@@ -71,9 +73,11 @@ export async function show(initialSearch = ''): Promise<void> {
   setTimeout(()=>{ panel.scrollTop=0; }, 10);
   try {
     const data = await (window as any).electronAPI.getCurrency();
+    if (!isCurrentPanel()) return;
     if (!data || data.error) { panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Currency. ${catalogHelp(data?.error)}</div>`; return; }
     render(data.currency || [], initialSearch);
   } catch {
+    if (!isCurrentPanel()) return;
     panel.innerHTML = `<div style='color:var(--accent-red);'>Failed to load Currency. ${catalogHelp()}</div>`;
   }
 }

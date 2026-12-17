@@ -1,3 +1,4 @@
+import { beginPanelLoad } from '../../../shared/panelLoad';
 import { modifierNotes } from '../modifierNotes';
 import { catalogHelp } from "../../../shared/catalogError";
 import { ensurePanel, setupItemsPanelUI, escapeHtml, highlightNumbers, getImagePath } from '../../shared/itemUtils';
@@ -1054,6 +1055,7 @@ function render(sectionEl: HTMLElement, payload: KeepersPayload): void {
 }
 
 export async function show(): Promise<void> {
+  const isCurrentPanel = beginPanelLoad();
   setupItemsPanelUI('itemsTab');
   const panel = ensurePanel();
   state.panelEl = panel;
@@ -1069,6 +1071,7 @@ export async function show(): Promise<void> {
     let payload = state.payload;
     if (!payload) {
       const data = await window.electronAPI.getPoe1Keepers();
+      if (!isCurrentPanel()) return;
       if (!data || typeof data !== 'object') {
         panel.innerHTML = `<div class="keepers-error">Failed to load Keepers data.</div>`;
         return;
@@ -1078,6 +1081,7 @@ export async function show(): Promise<void> {
     }
     render(panel, payload);
   } catch (err) {
+    if (!isCurrentPanel()) return;
     console.error('[Keepers] Failed to load datasets', err);
     panel.innerHTML = `<div class="keepers-error">An unexpected error occurred while loading Keepers data.</div>`;
   }

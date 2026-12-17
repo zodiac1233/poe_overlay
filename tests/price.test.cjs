@@ -445,3 +445,86 @@ test('Base item selects fractures and Bloodforged affixes or top magic tiers and
     assert.equal(buildRequest(magic,selection(magic)).body.query.filters.type_filters.filters.rarity.option,'nonunique');
   }
 });
+
+test('preview edits reuse only the same item scope and tier snapshot', async () => {
+  const mods = require('../data/poe2/Rise of the Abyssal/Bows.json')
+    .filter(m => m.side === 'prefix' && m.domain === 'normal');
+  let reads = 0;
+  const snapshot = [{ domain: 'normal', side: 'prefix', get mods() { reads++; return mods; } }];
+  const plan = (name, revision, data = snapshot) => planPriceCheck(
+    copy('Bows', 'Rare', name + '\nWarmonger Bow', 'Item Level: 84',
+      '{ Prefix Modifier "Merciless" (Tier: 1) }\n175% increased Physical Damage'),
+    'poe2', revision, async () => data);
+  const first = await plan('Swift Star', 1);
+  const before = reads;
+  const edited = await plan('Swift Star', 2);
+  assert.ok(before > 0 && first.card.pickOptions.length > 0);
+  assert.equal(reads, before);
+  assert.deepEqual(edited.card, { ...first.card, revision: 2 });
+  await plan('Swift Storm', 3);
+  assert.ok(reads > before);
+  const empty = await plan('Swift Storm', 4, []);
+  assert.deepEqual(empty.card.pickOptions, []);
+});
+
+test('Price Check has tiers with Craft disabled and preserves partial overlay catalogs', async t => {
+  const { priceTierReader } = require('../src/main/price/tierReader.ts');
+  const { ModifierDatabase } = require('../src/main/modifier-database.ts');
+  const { join } = require('node:path');
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  for (const game of ['poe1', 'poe2']) {
+    const dir = join(__dirname, '..', 'data', game, game === 'poe1' ? 'PoE1Modifiers' : 'Rise of the Abyssal');
+    const filtered = new ModifierDatabase(dir, false, game);
+    await filtered.loadAsyncFiltered(['Rings']);
+    for (const shared of [filtered, null]) {
+      let lookups = 0;
+      const read = priceTierReader(game, () => { lookups++; return dir; }, shared);
+      assert.equal(lookups, 0);
+      if (shared) {
+        assert.ok((await read('Rings')).length);
+        assert.equal(lookups, 0);
+      }
+      const raw = copy('Bows','Rare','Test\n'+(game === 'poe1' ? 'Spine Bow' : 'Warmonger Bow'),
+        'Item Level: 84','{ Prefix Modifier "Merciless" (Tier: 1) }\n175% increased Physical Damage');
+      const result = await planPriceCheck(raw, game, 1, read);
+      assert.ok(result.card.pickOptions.length);
+      assert.ok(find(result, /175%/).tierGroups.length);
+      await read('Bows');
+      assert.equal(lookups, 1);
+    }
+    assert.deepEqual(await filtered.getModifiersForCategory('Bows'), []);
+  }
+});
+
+test('plain unique jewels keep catalogued text-only options but ignore prose', async()=>{
+  for(const [game,name,line,id] of [
+    ['poe1','Forbidden Flame\nCrimson Jewel','Allocates Unstoppable if you have the matching modifier on Forbidden Flesh','explicit.stat_1190333629|5819'],
+    ['poe2','From Nothing\nDiamond','Passives in Radius of Chaos Inoculation can be Allocated\nwithout being connected to your tree','explicit.stat_2422708892|56349'],
+    ['poe2','Megalomaniac\nDiamond','Allocates Cooked','explicit.stat_2954116742|56776']
+  ]) {
+    const item=await planPriceCheck(copy('Jewels','Unique',name,'Item Level: 82',line,'A piece of flavour text.'),game,1);
+    const mods=item.card.filters.filter(f=>f.source==='explicit');
+    assert.equal(mods.length,1);
+    assert.equal(queryFor(item,mods[0].key).stats[0].filters[0].id,id);
+  }
+});
+test('The Taming unequal Wind Skills rolls use a single presence-only filter',async()=>{
+  const item=await planPriceCheck(copy('Rings','Unique','The Taming\nPrismatic Ring','Item Level: 80',
+    '{ Unique Modifier }\nWind Skills which can be boosted by Elemental Ground Surfaces have:\n28(25-50)% chance to count as being boosted by Ignited Ground,\n48(25-50)% chance to count as being boosted by Shocked Ground,\n41(25-50)% chance to count as being boosted by Chilled Ground'),'poe2',1);
+  const row=find(item,/Wind Skills/);
+  assert.equal(row.value,undefined);
+  assert.equal(row.bounds,undefined);
+  assert.deepEqual(queryFor(item,row.key).stats[0].filters,[{id:'explicit.stat_1555892157'}]);
+});
+test('shared armour family distinguishes pure and hybrid configurator choices',async()=>{
+  const data=require('../data/poe2/Rise of the Abyssal/Body_Armours_str_dex_int.json');
+  const mods=data.filter(m=>m.domain==='normal'&&m.side==='prefix');
+  const gear=await planPriceCheck(copy('Body Armours','Rare','Fixture\nGrand Regalia','Armour: 700\nEvasion Rating: 500\nEnergy Shield: 110','Item Level: 84',
+    '{ Prefix Modifier "Impervious" (Tier: 1) }\n+290(278-310) to Armour\n{ Prefix Modifier "Versatile" (Tier: 1) }\n+160(150-170) to Armour\n+150(142-161) to Evasion Rating'),
+    'poe2',1,async()=>[{domain:'normal',side:'prefix',mods}]);
+  const row=find(gear,/290.*Armour/);
+  assert.equal(row.value,450);
+  assert.equal(new Set(row.tierGroups.map(g=>g.id)).size,3);
+  assert.equal(new Set(row.rules.map(g=>g.id)).size,2);
+});

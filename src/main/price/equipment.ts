@@ -19,7 +19,7 @@ export function normalSockets(itemClass: string, poe2: boolean) {
 const specialSockets = new Map([
   ["Atziri's Splendour", 6], ["Runeseeker's Call", 5], ['Greymake', 4], ['Morior Invictus', 4],
   ['The Bringer of Rain', 4], ["Serle's Grit", 3], ["Mahuxotl's Machination", 2], ['Darkness Enthroned', 2],
-  ['Kalguuran Forgehammer', 3], ['Runeforged Kalguuran Forgehammer', 3], ['Runemastered Spiritbone Crown', 3],
+  ['Kalguuran Forgehammer', 3], ['Runeforged Kalguuran Forgehammer', 3],
   ['Runic Shortsword', 2], ['Kalguuran Shortsword', 2]
 ]);
 const socketAs = new Map([
@@ -197,6 +197,8 @@ function identifyRunes(copied: string[], choices: Augment[], sockets: number, ot
   const uncertain: boolean[] = [];
   // Multiple bonuses from one rune still occupy exactly one slot, even
   // when the clipboard orders them differently from the item catalogue.
+  const limit = new Map(choices.map(c => [c.name, c.limit]));
+  const limits = (group: string[]) => group.map(n => limit.get(n)).filter(Boolean);
   const remaining = runeLines.slice();
   for (const { name, parts } of compound) {
     if (changedEffect || names.length === sockets) break;
@@ -209,6 +211,21 @@ function identifyRunes(copied: string[], choices: Augment[], sockets: number, ot
     const available = sockets - names.length;
     const groups = !changedEffect && remaining.length <= available
       ? remaining.map(line => identify(line, choices, available - remaining.length + 1)) : [];
+    // A required augment on one line can disambiguate a different
+    // line. Never infer two copies of a shared one-per-item limit.
+    const reserved = limits(names);
+    for (const [index, group] of groups.entries()) {
+      if (!group) continue;
+      const taken = new Set(reserved);
+      groups.forEach((other, j) => {
+        if (j !== index && other?.length === 1) limits(other[0]).forEach(l => taken.add(l));
+      });
+      const legal = group.filter(option => {
+        const used = limits(option);
+        return new Set(used).size === used.length && !used.some(l => taken.has(l));
+      }).sort((a, b) => a.length - b.length || new Set(a).size - new Set(b).size || limits(a).length - limits(b).length);
+      groups[index] = legal.length ? legal : undefined;
+    }
     const free = available - groups.reduce((n, group) => n + (group?.[0].length ?? 0), 0);
     if (groups.length && free >= 0 && groups.every(group => group && group.every(candidate =>
       candidate.length === group[0].length || candidate.length > group[0].length + free))) {
@@ -225,6 +242,8 @@ function identifyRunes(copied: string[], choices: Augment[], sockets: number, ot
       names.length = 0;
     }
   }
+  const used = limits(names);
+  if (new Set(used).size !== used.length) names.length = 0;
   const unknown = runeLines.length > 0 && !names.length;
   return { names, unknown, runeLines, uncertain };
 }
@@ -269,7 +288,12 @@ export function listingRuneArt(base: string, title: string, sockets: number, soc
     }
     // Include even socket-bound augments omitted by the preview editor.
     const sources = named.map(r => choices.find(c => c.name === r.name) ?? {
-      ...r, effect: '', parts: r.lines.map(l => l.replace(/^[^:]+: /, ''))
+      ...r, effect: '', parts: r.lines.filter(l => l.includes(': ') && !l.startsWith('Limited to:')).flatMap(l => {
+        const effect = l.replace(/^[^:]+: /, '');
+        const parts = effect.split(', ');
+        return parts.length > 1 && parts.every(p => lines.some(line => signature(line) === signature(p)))
+          ? [effect, ...parts] : [effect];
+      })
     });
     return lines.map(line => runeArtForLine(line, { runes, choices: sources }));
   }

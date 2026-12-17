@@ -26,8 +26,6 @@ export class FeatureLoader {
    * Returns loaded instances for features that were enabled.
    */
   async loadAll(): Promise<FeatureLoadResult> {
-    const config = this.featureService.getConfig();
-    
     this.updateSplash('Checking enabled features...');
 
     // Load modifier database if any feature needs it

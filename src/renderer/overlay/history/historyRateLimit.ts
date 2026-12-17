@@ -7,6 +7,8 @@
  * - Update refresh button UI based on rate limit status
  */
 
+import { historyWindows } from '../../../shared/historyLimits';
+export { historyDeadline as parseRateLimitHeaders } from '../../../shared/historyLimits';
 import { historyState } from './historyData';
 import { historyVisible } from './historyView';
 import { updateRefreshButtonUI } from './refreshButton';
@@ -27,7 +29,11 @@ export function nextAllowedRefreshAt(
   return Math.max(base + minInterval, state.rateLimitUntil || 0);
 }
 
-let _refreshBtnTimer: any = null;
+let _refreshBtnTimer: ReturnType<typeof setTimeout> | null = null;
+export function stopRefreshCountdown(): void {
+  if (_refreshBtnTimer) clearTimeout(_refreshBtnTimer);
+  _refreshBtnTimer = null;
+}
 let _lastRateLimitInfo: { limits: string; state: string; budget: string } | null = null;
 
 /**
@@ -35,50 +41,14 @@ let _lastRateLimitInfo: { limits: string; state: string; budget: string } | null
  */
 export function setRateLimitInfo(headers: any): void {
   try {
-    const limits = headers?.['x-rate-limit-account'] || headers?.['x-rate-limit-ip'] || 'Unknown';
-    const state = headers?.['x-rate-limit-account-state'] || headers?.['x-rate-limit-ip-state'] || 'Unknown';
-    
-    // Parse to show friendly budget
-    const limitLines: string[] = [];
-    const stateLines: string[] = [];
-    const budgetLines: string[] = [];
-    
-    const limitBucketParts: { limit: number; period: number }[] = [];
-    if (typeof limits === 'string' && limits !== 'Unknown') {
-      const buckets = limits.split(',');
-      buckets.forEach((bucket) => {
-        const [limitStr, periodStr] = bucket.split(':');
-        const limit = Number(limitStr);
-        const periodSec = Number(periodStr);
-        limitBucketParts.push({ limit, period: periodSec });
-        const periodDesc = formatWindow(periodSec);
-        limitLines.push(`• ${limit} requests / ${periodDesc}`);
-      });
-    }
-    
-    if (typeof state === 'string' && state !== 'Unknown') {
-      const buckets = state.split(',');
-      buckets.forEach((bucket, i) => {
-        const [usedStr, periodStr, resetStr] = bucket.split(':');
-        const used = Number(usedStr);
-        const resetSec = Number(resetStr);
-        const resetDesc = formatReset(resetSec);
-        stateLines.push(`• ${used} used (resets in ${resetDesc})`);
-        
-        // Budget line paired with its period window
-        const limitInfo = limitBucketParts[i];
-        if (limitInfo) {
-          const remaining = limitInfo.limit - used;
-          const windowDesc = formatWindow(limitInfo.period);
-          budgetLines.push(`• ${remaining}/${limitInfo.limit} remaining (${windowDesc})`);
-        }
-      });
-    }
-    
+    const windows = historyWindows(headers);
+    const describe = (w: typeof windows[number]) =>
+      (w.rule === 'ip' ? 'IP' : 'Account') + ' · ' + formatWindow(w.seconds);
     _lastRateLimitInfo = {
-      limits: limitLines.length > 0 ? limitLines.join('\n') : limits.toString(),
-      state: stateLines.length > 0 ? stateLines.join('\n') : state.toString(),
-      budget: budgetLines.length > 0 ? budgetLines.join('\n') : 'Unknown'
+      limits: windows.map(w => `• ${describe(w)} · ${w.limit} requests`).join('\n') || 'Unknown',
+      state: windows.map(w => `• ${describe(w)} · ${w.used} used` +
+        (w.penalty ? ' · penalty ' + formatReset(w.penalty) : '')).join('\n') || 'Unknown',
+      budget: windows.map(w => `• ${describe(w)} · ${Math.max(0, w.limit - w.used)}/${w.limit} remaining`).join('\n') || 'Unknown'
     };
     try {
       (window as any).__lastRateLimitInfo = _lastRateLimitInfo; // expose for UI dialogs
@@ -137,91 +107,16 @@ export function updateHistoryRefreshButton(): void {
   
   updateRefreshButtonUI(canRefresh, retryAfterSecs, autoRefreshActive, _lastRateLimitInfo || undefined, leagueEnded);
   
-  // Schedule next update if rate limited
-  if (waitMs > 0) {
-    if (_refreshBtnTimer) clearTimeout(_refreshBtnTimer);
-    _refreshBtnTimer = setTimeout(() => { 
-      _refreshBtnTimer = null; 
-      updateHistoryRefreshButton(); 
-    }, Math.min(waitMs, 1000));
-  } else {
-    if (_refreshBtnTimer) { 
-      clearTimeout(_refreshBtnTimer); 
-      _refreshBtnTimer = null; 
-    }
+  // Use one deadline and one visible timer for the button and 429 badge.
+  const info = document.getElementById('historyInfoBadge');
+  if (info && historyState.lastResponseStatus === 429 && historyState.rateLimitUntil > now) {
+    const secs = Math.ceil((historyState.rateLimitUntil - now) / 1000);
+    info.textContent = 'Rate limited • ' + (secs >= 60 ? Math.floor(secs / 60) + 'm ' : '') + secs % 60 + 's';
+    info.style.display = '';
+  } else if (info?.textContent?.startsWith('Rate limited • ')) {
+    info.textContent = '';
+    info.style.display = 'none';
   }
-}
-
-/**
- * Parse rate limit headers from GGG API response.
- * 
- * Headers format:
- * - x-rate-limit-account: "5:60:60,10:600:120,15:10800:3600"
- * - x-rate-limit-account-state: "4:60:55,9:600:115,12:10800:3595"
- * - retry-after: "30" (seconds, if 429)
- * 
- * Returns the timestamp (ms) until which we should not make requests.
- * If any bucket is full or nearly full, we wait until it resets.
- * 
- * @param headers - Response headers object
- * @param status - HTTP status code (429 = rate limited)
- * @returns Timestamp in ms when rate limit expires (0 if not limited)
- */
-export function parseRateLimitHeaders(headers: any, status?: number): number {
-  try {
-    const now = Date.now();
-    
-    // Check retry-after header first (explicit rate limit)
-    const retryAfter = Number(((headers?.["retry-after"] || "") as string).split(",")[0]) || 0;
-    let until = retryAfter ? now + retryAfter * 1000 : 0;
-    
-    // Parse rate limit rules and current state
-    const lim = (headers?.["x-rate-limit-account"] || headers?.["x-rate-limit-ip"] || "").toString();
-    const st = (headers?.["x-rate-limit-account-state"] || headers?.["x-rate-limit-ip-state"] || "").toString();
-    
-    // Parse limit buckets: "5:60:60" = 5 requests per 60 seconds, resets every 60s
-    const limits = lim
-      .split(",")
-      .map((s: string) => s.trim())
-      .filter(Boolean)
-      .map((s: string) => {
-        const [limit, period] = s.split(":").map((x) => Number(x || 0));
-        return { limit, period } as any;
-      });
-    
-    // Parse state buckets: "4:60:55" = 4 used, 60s period, 55s until reset
-    const states = st
-      .split(",")
-      .map((s: string) => s.trim())
-      .filter(Boolean)
-      .map((s: string) => {
-        const [used, period, reset] = s.split(":").map((x) => Number(x || 0));
-        return { used, period, reset } as any;
-      });
-    
-    // Check each bucket - if full or nearly full, wait for reset
-    for (let i = 0; i < Math.min(limits.length, states.length); i++) {
-      const L = limits[i];
-      const S = states[i];
-      if (!L || !S) continue;
-      
-      // Bucket is full
-      if ((S as any).used >= (L as any).limit) {
-        until = Math.max(until, now + ((S as any).reset || 1) * 1000 + 500);
-      } 
-      // Bucket has only 1 request left - be conservative
-      else if ((L as any).limit > 0) {
-        if ((L as any).limit - (S as any).used <= 1) {
-          until = Math.max(until, now + ((S as any).reset || 1) * 1000 + 500);
-        }
-      }
-    }
-    
-    // If we got 429 status but no clear headers, wait 30 seconds
-    if (status === 429) until = Math.max(until, now + 30_000);
-    
-    return until || 0;
-  } catch {
-    return 0;
-  }
+  stopRefreshCountdown();
+  if (waitMs > 0) _refreshBtnTimer = setTimeout(updateHistoryRefreshButton, Math.min(waitMs, 1000));
 }
