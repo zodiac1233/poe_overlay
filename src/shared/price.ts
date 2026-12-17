@@ -81,6 +81,10 @@ export type PriceFilter = {
   picked?: boolean;
   secondary?: boolean;
   itemLevelRange?: boolean;
+  // A crafting bracket is independent of roll tolerance and the copied value.
+  suggestion?: Range;
+  suggestionHint?: string;
+  basePick?: boolean;
   openAffix?: 'prefix' | 'suffix';
   bloodforged?: boolean;
   unavailable?: string;
@@ -213,6 +217,7 @@ export interface PriceBridge {
 // Smaller is better for some stats. Always loosen towards worse outcomes,
 // including negative rolls, and never round a whole extra arrow down to zero.
 export function suggestedRange(filter: PriceFilter, tolerance: number): Range {
+  if (filter.suggestion) return { ...filter.suggestion };
   const { value, step = 1, direction = 1, bounds } = filter;
   if (value === undefined) return {};
   if (direction === 0) return { min: value, max: value };
@@ -246,6 +251,7 @@ export function selectedByRule(row: PriceFilter, rules?: PickRules) {
 
 export function baseItemPick(filter: PriceFilter, rarity: string) {
   if (filter.unavailable) return false;
+  if (filter.basePick) return true;
   if (rarity === 'Rare') return filter.source === 'fractured' || !!filter.bloodforged;
   if (rarity !== 'Magic' || !['explicit', 'fractured', 'desecrated'].includes(filter.source)) return false;
   return (filter.contributors ?? [filter]).every(part => part.tier === 1 || part.tier === 2);

@@ -45,7 +45,7 @@ test('leveling gear uses an optional exact upper requirement independent of item
     assert.equal(buildRequest(plan, selection(plan)).body.query.filters.req_filters, undefined);
     const { filters } = queryFor(plan, 'p-lvl', 'p-ilvl');
     assert.deepEqual(filters.req_filters.filters.lvl, { max: level });
-    assert.deepEqual(filters[game === 'poe2' ? 'type_filters' : 'misc_filters'].filters.ilvl, { min: 86 });
+    assert.deepEqual(filters[game === 'poe2' ? 'type_filters' : 'misc_filters'].filters.ilvl, { min: game === 'poe2' ? 82 : 85 });
     for (const range of [{ max: 101 }, { max: 0 }, { max: 4.5 }, { min: 1, max: 29 }]) {
       assert.throws(() => buildRequest(plan, selection(plan, { filters: [{ key: row.key, ...range }] })), SelectionError);
     }
@@ -101,7 +101,7 @@ test('PoE2 bow properties use current damage, never double-count runes or qualit
   assert.equal(query.filters.misc_filters.filters.corrupted.option, 'false');
   assert.doesNotMatch(JSON.stringify(request), /Wind Flight|Gemini Bow|Note:|100 divine|Armour/);
   assert.equal(buildRequest(p, selection(p, {exactBase: true})).body.query.type, 'Gemini Bow');
-  assert.deepEqual(queryFor(p, 'p-ilvl', 'p-quality').filters.type_filters.filters.ilvl, {min: 85});
+  assert.deepEqual(queryFor(p, 'p-ilvl', 'p-quality').filters.type_filters.filters.ilvl, {min: 82});
 });
 
 test('real item classes outrank names, and item IDs distinguish local and accessory rolls', async () => {
@@ -436,8 +436,9 @@ test('Base item selects fractures and Bloodforged affixes or top magic tiers and
       '{ Suffix Modifier "of the Ice" (Tier: 2) }\n+35% to Cold Resistance\n' +
       '{ Prefix Modifier "Stout" (Tier: 3) }\n+20 to maximum Life'), game,1);
     const chosen = magic.card.filters.filter(f => baseItemPick(f, magic.card.rarity));
-    assert.deepEqual(chosen.map(f => f.tier), [2]);
-    assert.ok(baseItemPick({...chosen[0],tier:1},'Magic'));
+    assert.ok(chosen.some(f => f.key === 'p-ilvl'));
+    assert.deepEqual(chosen.filter(f => f.key !== 'p-ilvl').map(f => f.tier), [2]);
+    assert.ok(baseItemPick({...chosen.find(f => f.tier),tier:1},'Magic'));
     const byClass = buildRequest(magic,selection(magic,{baseItem:true,exactBase:false})).body.query;
     assert.equal(byClass.type, undefined);
     assert.equal(byClass.filters.type_filters.filters.category.option, 'accessory.ring');
@@ -550,5 +551,81 @@ test('PoE1 attack and spell block require one matching Trade hash per selected m
       const [listed] = compareListings(plan, [selected[i]], [{details:[{source:row.source,text:row.label,statId}]}]);
       assert.equal(!!listed.details[0].matched, statId !== 'explicit.stat_1234');
     }
+  }
+});
+
+test('crafting floors follow the actual pool, game and base, including long lists and missing weights', async t => {
+  const { priceTierReader } = require('../src/main/price/tierReader.ts');
+  t.mock.method(console, 'log', () => {});
+  for (const game of ['poe1', 'poe2']) {
+    const dir = require('node:path').join(__dirname, '..', 'data', game,
+      game === 'poe1' ? 'PoE1Modifiers' : 'Rise of the Abyssal');
+    const read = priceTierReader(game, () => dir, null);
+    for (const [cls, base, min] of game === 'poe1' ? [
+      ['Body Armours','Vaal Regalia',86], ['Helmets','Hubris Circlet',85],
+      ['Rings','Amethyst Ring',85], ['Utility Flasks','Silver Flask',85]
+    ] : [
+      ['Shields','Crested Tower Shield',82], ['Wands','Attuned Wand',80],
+      ['Sceptres','Shrine Sceptre',82], ['Life Flasks','Ultimate Life Flask',83]
+    ]) {
+      const p = await planPriceCheck(copy(cls,'Normal',base,'Item Level: 89'),game,1,read);
+      const row = find(p,'p-ilvl');
+      assert.ok(row.picked && row.basePick, base);
+      assert.match(row.suggestionHint,/Unlocks a top tier/,base);
+      assert.deepEqual(suggestedRange(row, 30),{min},base);
+      const query = buildRequest(p,selection(p)).body.query;
+      assert.deepEqual(query.filters[game === 'poe1' ? 'misc_filters' : 'type_filters'].filters.ilvl,{min},base);
+    }
+  }
+});
+
+test('finished rares keep the suggested level optional and locked bases stay manual', async () => {
+  for (const ending of ['', 'Corrupted','Mirrored','Sanctified','Unmodifiable']) {
+    const p = await planPriceCheck(copy('Body Armours','Rare','Storm Coat\nVaal Regalia',
+      'Item Level: 85','+80 to maximum Life',ending),'poe1',1);
+    const row = find(p,'p-ilvl');
+    assert.ok(!row.picked);
+    assert.deepEqual(row.suggestion, ending ? undefined : {min:84});
+    assert.equal(baseItemPick(row, 'Rare'), !ending);
+    assert.equal(buildRequest(p,selection(p)).body.query.filters.misc_filters?.filters.ilvl,undefined);
+  }
+  for (const [cls, base] of [['Jewels','Cobalt Jewel'],['Maps','Dunes Map']]) {
+    const plan = await planPriceCheck(copy(cls,'Normal',base,'Item Level: 86'),'poe1',1);
+    assert.equal(find(plan,'p-ilvl').suggestion,undefined);
+  }
+});
+
+test('cluster searches keep exact passive stats, useful count brackets and enchant-specific iLvl bands', async () => {
+  for (const [size,n,bonus,level,min,max] of [
+    ['Large',8,'12% increased Physical Damage',76,68,83],
+    ['Large',12,'10% increased Spell Damage',76,75,83],
+    ['Large',12,'10% increased Spell Damage',84,84,undefined],
+    ['Medium',4,'10% increased Projectile Damage',52,50,67],
+    ['Medium',5,'10% increased Projectile Damage',49,1,49],
+    ['Small',3,'4% increased maximum Life',73,73,74],
+    ['Small',2,'4% increased maximum Life',81,78,83]
+  ]) {
+    const p = await planPriceCheck(copy('Jewels','Normal',size+' Cluster Jewel','Item Level: '+level,
+      'Adds '+n+' Passive Skills (enchant)\nAdded Small Passive Skills grant: '+bonus+' (enchant)'),'poe1',1);
+    const q = buildRequest(p,selection(p)).body.query;
+    assert.equal(p.category,'jewel.cluster');
+    assert.deepEqual(q.filters.misc_filters.filters.ilvl,max ? {min,max} : {min},bonus);
+    const stats = q.stats[0].filters;
+    assert.ok(stats.some(f => f.id.startsWith('enchant.stat_3948993189|')),bonus);
+    assert.deepEqual(stats.find(f=>f.id === 'enchant.stat_3086156145').value,
+      size === 'Medium' ? {min:4,max:5} : {min:n,max:n});
+  }
+});
+
+test('item level considers only active influences, attainable tiers and the current copy', async () => {
+  function pool(domain,level,weight=100) {
+    const text_plain = '+(31-40) to maximum Life';
+    return {domain,side:'prefix',mods:[{text_plain,tiers:[{tier_level:level,text_plain,weight}]}]};
+  }
+  const sections = [pool('normal',80),pool('hunter',83),pool('hunter',86,0),pool('elder',85),pool('master',86)];
+  for (const [tag,level,min] of [['',86,80],['Hunter Item',86,83],['Elder Item',86,85],['Hunter Item',82,80]]) {
+    const p = await planPriceCheck(copy('Rings','Rare','Havoc Eye\nIron Ring','Item Level: '+level,tag),
+      'poe1',1,async()=>sections);
+    assert.deepEqual(find(p,'p-ilvl').suggestion,{min},tag);
   }
 });

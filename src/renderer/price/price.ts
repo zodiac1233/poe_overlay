@@ -338,7 +338,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
     updateButtons();
   }
   if (!item) {
-    get('pasteHint').textContent = message || 'Hover an item in the game and press Ctrl+Alt+C for tiers, or Ctrl+C for a basic copy.';
+    get('pasteHint').textContent = message || 'Hover an item in the game and press Ctrl+C to copy its advanced description.';
     get('rows').replaceChildren();
     get('results').replaceChildren();
     return;
@@ -354,6 +354,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
     (item.rarity === 'Magic' ? ' with tier 1 and 2 modifiers' : item.rarity === 'Rare'
       ? '. Select stats from fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') +
         ' modifiers without requiring a fracture' : '') +
+    (item.filters.some(f => f.key === 'p-ilvl' && f.basePick) ? '. Uses the suggested crafting item level' : '') +
     '. You can still switch to the whole class. Toggle off to restore your previous filters.';
   setBaseScope(!!item.unidentified || item.rarity !== 'Rare');
   get('stateBox').hidden = !/^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(item.rarity);

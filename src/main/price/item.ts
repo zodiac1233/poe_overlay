@@ -5,6 +5,7 @@ import { ItemParser } from '../item-parser.js';
 import type { ModifierData } from '../modifier-database.js';
 import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
 import { copiedRange, mergeTiers, tierIndex } from './tiers.js';
+import { clusterBase, suggestItemLevel } from './itemLevel.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
 import { damageRolls, elementalResistance, localProperties } from './stats.js';
@@ -169,7 +170,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   if (!header || header.length > 5 || !parts.length || !/^Item Class: .+/.test(header[0]) ||
       !/^Rarity: (?:Normal|Magic|Rare|Unique|Currency|Gem|Divination Card|Relic)$/i.test(header[1]) ||
       !header[2] || header.some(l => l.length > 150) || (raw.match(/^Item Class:/gm)?.length ?? 0) !== 1) {
-    throw Error('Copy one item in English with Ctrl+Alt+C or Ctrl+C, then paste it here.');
+    throw Error('Copy one item in English with Ctrl+C, then paste it here.');
   }
   const parsed = await new ItemParser(game).parse(raw);
   const { rarity } = parsed;
@@ -196,9 +197,11 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       if (base) itemClass = candidate;
     }
   }
-  const category = game === 'poe1' && itemClass === 'Charms' ? 'azmeri.charm' :
+  // Real cluster copies often say "Item Class: Jewels".
+  const category = game === 'poe1' && clusterBase.test(base) ? 'jewel.cluster' :
+    game === 'poe1' && itemClass === 'Charms' ? 'azmeri.charm' :
     Object.hasOwn(categories, itemClass) ? categories[itemClass] : undefined;
-  if (!base && !category) throw Error('Could not identify the base. Try copying with Ctrl+Alt+C.');
+  if (!base && !category) throw Error('Could not identify the base. Try copying with Ctrl+C.');
   const itemLevel = Number(raw.match(/^Item Level: (\d+)/mi)?.[1]) || undefined;
   const card: PriceItem = {
     revision, itemClass, name, base, rarity, itemLevel, corrupted: /^(?:Twice )?Corrupted$/mi.test(raw),
@@ -336,7 +339,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       if (cached?.scope === scopeKey) {
         index = cached.index;
       } else {
-        index = tierIndex(sections, (text, source) => catalog.resolve(parseRoll(text), source, scope));
+        index = tierIndex(sections, game, (text, source) => catalog.resolve(parseRoll(text), source, scope));
         tierIndexes.set(sections, { scope: scopeKey, index });
       }
       card.pickCategory = parsed.category;
@@ -450,5 +453,6 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     }
   }
   autoPick(card, rolls);
+  suggestItemLevel(plan, parsed, index?.breakpoints ?? [], /^Unmodifiable$/mi.test(raw));
   return plan;
 }

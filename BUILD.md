@@ -1,6 +1,10 @@
 # XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
 
-This archive contains the source for the unofficial 0.7.25 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses the local 0.7.24 checkpoint `351c9d5` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+This archive contains the source for the unofficial 0.7.26 Windows x64 installer, modified 2026-12-17. It is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). This build uses the local 0.7.25 checkpoint `3bc8829` with the 0.7.15 audit fixes, faster multi-currency searches and shared Craft and Trade item capture. The Windows packaging helpers and dependency locks are included in this archive.
+
+Version 0.7.26 suggests item levels for crafting bases. The iLvl tooltip explains the suggested breakpoint. Finished rares keep it unchecked. The Base item preset applies it and restores the previous search when switched off. Price and Craft send Ctrl+C to avoid moving the tooltip. Both [PoE2 0.5](https://www.pathofexile.com/forum/view-thread/3932540) and [PoE1 3.29](https://poedb.tw/us/Version_3.29.0) include advanced modifier details by default.
+
+The equipment suggestion uses the highest reachable top tier for the base and its influences. Cluster jewel bands start from [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade/blob/038ff623408d164779df060ea067bf66323ef439/renderer/src/web/price-check/filters/create-item-filters.ts#L362-L415) and account for the [passive pool](https://github.com/PathOfBuildingCommunity/PathOfBuilding/blob/cf0ab206182edaa900295504079614d497258a1f/src/Data/ModJewelCluster.lua). We keep level 84+ separate because it unlocks 35% increased effect. These are editable search defaults, and the optimal level depends on the intended craft.
 
 Version 0.7.25 searches special affixes by their underlying explicit stat. Click the base name in Price Check to restrict results to that base. Gold underlined text means exact matching is on. Click again to search the whole class.
 
@@ -45,10 +49,10 @@ For this release, replace the last command above with the following two commands
 
 ```sh
 export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.1"
-node tools/windows/build.cjs /path/to/0.7.24/win-unpacked
+node tools/windows/build.cjs /path/to/0.7.25/win-unpacked
 ```
 
-Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.25. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
+Both installers are written to `dist_electron`. The application archive, Setup and the Windows Apps entry use 0.7.26. The Windows launcher retains its 0.7.15 file version. Keep the two installers together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. This release was cross-built and tested under Linux. Windows registry, process exit, restart and actual installation time require a Windows test.
 
 ## Packaged resources
 
@@ -60,7 +64,7 @@ The installer writes the artwork archives directly. It packs PoE1 gem details by
 
 ## Releases from this fork
 
-The private test app uses version 0.7.25. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
+The private test app uses version 0.7.26. Update checks, packaged update metadata and manual download links use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases). Install this build manually when switching from R10 or the original project. The update hook uses the same GitHub settings as a regular NSIS build. Run `node --test tests/*.test.cjs` after compiling to check the release wiring.
 
 ## Included changes from 0.6.18
 
@@ -96,7 +100,7 @@ The main view opens when ready. Opening it from the tray keeps the current view.
 
 Closing guide Settings restores the previous pinned window. A deliberate click on a different window takes priority. A successful item lookup leaves keyboard focus in the game. Show/Hide keeps the guide timer and zone tracking active. Use the guide's X to close it and stop tracking. Ultra Minimal mode keeps the controls clickable at the selected zoom and passes clicks below the header through to the game. In guide-only mode, the app stays available from the tray until you choose Quit.
 
-Setup and its uninstaller use file version 0.7.25.0. The unchanged launcher retains 0.7.15.0. Use About in XileHUD to check the installed app version.
+Setup and its uninstaller use file version 0.7.26.0. The unchanged launcher retains 0.7.15.0. Use About in XileHUD to check the installed app version.
 
 ## Patch 1.0
 
@@ -108,7 +112,7 @@ Use the Quest Passives checklist to record rewards as you claim them. Zone chang
 
 The route uses [PoE2DB's quest and bonus tables](https://poe2db.tw/us/Quest), [Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6), [1.0 patch notes](https://poe2db.tw/us/Version_1.0.0) and [Exile-UI v1.67.1](https://github.com/Lailloken/Exile-UI/releases/tag/v1.67.1) for area IDs and route cross-checks. See `LICENSE`, `data/poe2/LICENSE-PoB.txt` and `tools/windows/NOTICE.txt` for licensing and credits.
 
-## 0.7.25 test notes
+## 0.7.26 test notes
 
 - Running Setup interactively authorizes closing this user's XileHUD. If XileHUD stays open after a normal close request, Setup can force it to exit. Automatic installs still ask before closing a running app. Silent installs cancel if the app remains open. A failed close can still show Retry or Cancel.
 - Try quick item-link captures and switching from Craft to Price Check while waiting for a copy. A late copy from before the second copy key goes down should be ignored.

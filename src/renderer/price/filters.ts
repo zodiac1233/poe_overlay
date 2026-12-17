@@ -113,6 +113,7 @@ export class FilterRow {
       input.title = 'Scroll or use arrow keys to adjust. Shift moves ten steps. Right-click clears.';
       if (itemLevel) {
         input.title = (field === 'min' ? 'Minimum' : 'Maximum') + ' item level · Right-click to use copied iLvl ' + value;
+        if (filter.suggestionHint) input.title = filter.suggestionHint + '\n' + input.title;
         if (filter.itemLevelRange) input.placeholder = field === 'min' ? 'Min' : 'Max';
       }
       input.onfocus = () => input.select();
@@ -194,7 +195,7 @@ export class FilterRow {
       this.edited = false;
     }
     if (this.edited) return;
-    const range: Range = this.filter.itemLevelRange ? {} : this.filter.openAffix ? { min: this.filter.value || 1 } : suggestedRange(this.filter, tolerance);
+    const range: Range = this.filter.itemLevelRange ? this.filter.suggestion ?? {} : this.filter.openAffix ? { min: this.filter.value || 1 } : suggestedRange(this.filter, tolerance);
     for (const field of fields) {
       const input = this.values[field];
       if (input) input.value = String(range[field] ?? '');

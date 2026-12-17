@@ -342,7 +342,8 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('#range').value"), '2');
   assert.equal(await js("document.querySelector('#base').getAttribute('aria-pressed')"), 'true');
   assert.equal(await js("document.querySelector('#baseItem').getAttribute('aria-pressed')"), 'true');
-  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 1);
+  assert.equal(await js("document.querySelectorAll('.conditions li').length"), 2);
+  assert.match(await js("document.querySelector('.conditions').textContent"), /Item level.*82/);
   assert.match(await js("document.querySelector('.conditions').textContent"), /Adds 16 to 23 Fire Damage/);
   if (original.stacked) {
     const compact = await layout();
@@ -378,7 +379,8 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('#rows [data-key=p-ilvl]')"), null);
   const levels = () => js("Array.from(document.querySelectorAll('#levelFilter input[type=number]'), e=>e.value)");
   const fillLevel = selector => js("document.querySelector('#levelFilter " + selector + "').dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true }))");
-  assert.deepEqual(await levels(), ['', '']);
+  assert.deepEqual(await levels(), ['82', '']);
+  assert.equal(await js("document.querySelector('#levelFilter input').checked"), false);
   assert.equal(await fillLevel('input[type=number]'), false);
   assert.deepEqual(await levels(), ['83', '']);
   assert.equal(await js("document.querySelector('#levelFilter input').checked"), true);
@@ -386,6 +388,10 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('#state').checked"),true);
   await js("document.querySelectorAll('#levelFilter input[type=number]').forEach((el,i)=>{ el.value=i?'85':'76';el.dispatchEvent(new Event('input')) })");
   assert.match(await js("document.querySelector('.conditions').textContent"), /Item level.*76.*85/);
+  await click('#baseItem');
+  assert.deepEqual(await levels(), ['82', '']);
+  await click('#baseItem');
+  assert.deepEqual(await levels(), ['76', '85']);
   await fillLevel('input:last-child');
   assert.deepEqual(await levels(), ['76', '83']);
   await js("document.querySelectorAll('#levelFilter input[type=number]').forEach(el=>{el.value='';el.dispatchEvent(new Event('input'))})");

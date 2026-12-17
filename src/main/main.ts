@@ -1846,7 +1846,7 @@ class OverlayApp {
             }
         };
 
-        const hookSuccess = await triggerCopyShortcut({ includeAlt: true, logger, onCopySent, focused, beforeKeyDown });
+        const hookSuccess = await triggerCopyShortcut({ logger, onCopySent, focused, beforeKeyDown });
         if (!hookSuccess) {
             console.warn('[Hotkey] uIOhook trigger failed to simulate copy');
         }

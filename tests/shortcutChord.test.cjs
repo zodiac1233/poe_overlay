@@ -7,16 +7,19 @@ const fs = require('node:fs');
 // Load the real chord sender with a simulated hook. No OS input is generated.
 const source = fs.readFileSync(__dirname + '/../src/main/hotkeys/uiohook-trigger.ts', 'utf8');
 const code = ts.transpile(source, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS });
-function chord({ release = false, cold = false, loseFocus = false } = {}) {
+function chord({ release = false, ctrlHeld = true, cold = false, loseFocus = false } = {}) {
   const events = [];
   const ctrl = 29, alt = 56, c = 46;
-  const held = new Set([ctrl]);
+  const held = new Set(ctrlHeld ? [ctrl] : []);
   const handlers = {};
   let focus = true;
   const native = {
     UiohookKey: { Ctrl: ctrl, Alt: alt, C: c },
     uIOhook: {
-      start() { if (!cold) handlers.keydown({ keycode: ctrl }); },
+      start() {
+        if (!cold && ctrlHeld) handlers.keydown({ keycode: ctrl });
+        if (release) handlers.keydown({ keycode: c });
+      },
       on(key, fn) { handlers[key] = fn; },
       removeListener(key) { delete handlers[key]; },
       stop() {},
@@ -28,9 +31,9 @@ function chord({ release = false, cold = false, loseFocus = false } = {}) {
     }
   };
   const env = { exports: {}, process: {platform:'win32'}, console,
-    require: id => id === 'uiohook-napi' ? native : { copyModifierDown: key => held.has(key === 'control' ? ctrl : alt) },
+    require: id => id === 'uiohook-napi' ? native : { copyControlDown: () => held.has(ctrl) },
     setTimeout(done) {
-      if (release && held.has(alt)) {
+      if (release) {
         release = false;
         held.delete(ctrl);
         handlers.keyup({keycode:ctrl});
@@ -43,11 +46,11 @@ function chord({ release = false, cold = false, loseFocus = false } = {}) {
   return { send: () => env.exports.triggerCopyShortcut({ focused: () => focus }), events, held };
 }
 
-test('releasing Ctrl while Alt settles still sends exactly one advanced copy', async () => {
+test('releasing Ctrl while C resets still sends exactly one advanced copy', async () => {
   const { send, events, held } = chord({ release: true });
   assert.equal(await send(), true);
-  assert.deepEqual(events.filter(e => e[0] === 46 && e[1] === 'down'), [[46,'down',true,true]]);
-  assert.equal(held.size,0);
+  assert.deepEqual(events.filter(e => e[0] === 46 && e[1] === 'down'), [[46,'down',true,false]]);
+  assert.deepEqual([...held],[46]); // Restore the player's held C, release only our Ctrl.
 });
 test('first copy after startup leaves the player’s already held Ctrl pressed', async () => {
   const { send, events, held } = chord({ cold:true });
@@ -56,10 +59,20 @@ test('first copy after startup leaves the player’s already held Ctrl pressed',
   assert.ok(!events.some(e => e[0] === 29));
 });
 test('a focus change before C cancels the copy and unwinds injected modifiers', async () => {
-  const { send, events, held } = chord({ loseFocus:true });
+  const { send, events, held } = chord({ loseFocus:true, ctrlHeld:false });
   assert.equal(await send(),false);
   assert.ok(!events.some(e => e[0] === 46));
-  assert.deepEqual([...held],[29]);
+  assert.equal(held.size,0);
+});
+
+test('both copy paths send Ctrl+C once without touching Alt', async () => {
+  for (const ctrlHeld of [true, false]) {
+    const { send, events, held } = chord({ctrlHeld});
+    assert.equal(await send(), true);
+    assert.deepEqual(events.map(e => e[0]), ctrlHeld ? [46,46] : [29,46,46,29]);
+    assert.deepEqual(events.filter(([key, action]) => key === 46 && action === 'down'), [[46,'down',true,false]]);
+    assert.deepEqual([...held], ctrlHeld ? [29] : []);
+  }
 });
 
 test('guide shortcuts attach once, release when cleared and coexist with overlay capture', async () => {

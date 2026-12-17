@@ -66,11 +66,11 @@ export function clipboardSequence(): number {
   try { return api?.sequence() ?? 0; } catch { return 0; }
 }
 
-// Only sample the two copy modifiers during an explicit item lookup. The
+// Only sample Ctrl during an explicit item lookup. The
 // foreground shortcut can arrive before the hook reports the first key-down.
-export function copyModifierDown(key: 'control' | 'alt'): boolean | undefined {
+export function copyControlDown(): boolean | undefined {
   if (!api) return;
-  try { return (api.asyncKeyState(key === 'control' ? 0x11 : 0x12) & 0x8000) !== 0; }
+  try { return (api.asyncKeyState(0x11) & 0x8000) !== 0; }
   catch { return; }
 }
 

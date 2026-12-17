@@ -27,7 +27,7 @@ function isItem(text: string) {
   return text.length >= 15 && ITEM_CLIPBOARD_PREFIXES.some(prefix => first.startsWith(prefix));
 }
 
-// One Ctrl+Alt+C per manual press. Both tools start looking for the game
+// One Ctrl+C per manual press. Both tools start looking for the game
 // response on C-down, even while the simulated keys are still unwinding.
 export class ItemCapture extends AbortController {
   released = Promise.resolve(true);

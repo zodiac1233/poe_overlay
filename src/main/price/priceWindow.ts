@@ -201,7 +201,7 @@ export class PriceWindow {
         return { item: next.card };
       } catch {
         if (edit) return { message: 'That rune combination is unavailable. Check the socket limits.' };
-        return { message: 'Could not read that item. Copy one English item with Ctrl+Alt+C, then paste it here.' };
+        return { message: 'Could not read that item. Copy one English item with Ctrl+C, then paste it here.' };
       }
     }
     ipc.handleOnce('price-start', async (): Promise<PriceContext> => {

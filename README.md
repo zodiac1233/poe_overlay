@@ -72,7 +72,7 @@ Merchant history filters power more than just the table: currency totals, trade 
 
 ### Price Check preview
 
-Hover over an item and press **Ctrl+D** for Price or **Ctrl+Q** for Craft. You can change these independently in **Settings > Controls**. If Ctrl+D was already your Craft shortcut, Price defaults to **Ctrl+Alt+D**. To use a copied English item, open **Price Check** from the tray and paste with **Ctrl+V**. An advanced copy with **Ctrl+Alt+C** includes more tier information.
+Hover over an item and press **Ctrl+D** for Price or **Ctrl+Q** for Craft. You can change these independently in **Settings > Controls**. If Ctrl+D was already your Craft shortcut, Price defaults to **Ctrl+Alt+D**. To use a copied English item, open **Price Check** from the tray and paste with **Ctrl+V**. Both games include advanced modifier details with **Ctrl+C**. Price and Craft use that shortcut without opening the Alt tooltip.
 
 If the Price hotkey misses an item, the game keeps focus. Hover the item and try again. Price Check leaves space for the inventory when you check an item on the right, or the stash when you check one on the left. A white ring marks where you pressed the hotkey until you close Price Check or paste another item.
 

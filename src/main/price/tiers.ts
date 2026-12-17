@@ -1,3 +1,4 @@
+import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { ModifierData } from '../modifier-database.js';
 import type { ModSource, PickOption, PriceFilter, TierChoice, TierGroup } from '../../shared/price.js';
 import { gameText } from '../../shared/gameText.js';
@@ -19,7 +20,8 @@ function lines(text: string, level: number) {
     .map(s => s.trim()).filter(Boolean);
 }
 
-export function tierIndex(sections: ModifierData[], resolve: Resolve) {
+export function tierIndex(sections: ModifierData[], game: OverlayVersion, resolve: Resolve) {
+  const breakpoints: Array<{ domain: string; level: number; example: string }> = [];
   const byKey = new Map<string, Family[]>();
   const options = new Map<string, Family>();
   const effectOf = (parts: string[]) => parts.map(keyOf).sort().join('/');
@@ -30,6 +32,19 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
     const source = domain === 'master' ? 'crafted' : domain === 'desecrated' ? 'desecrated' : 'explicit';
     for (const mod of section.mods) {
       const tiers = mod.tiers ?? [];
+      // The cache is per pool. Apply the copied item's level and influences
+      // later, so a preview edit never has to rescan the modifier files.
+      // PoE2 has entire pools with unreported (zero) weights. PoE1 has
+      // zero-weight elevated tiers that cannot be rolled at any item level.
+      let top: typeof tiers[number] | undefined;
+      for (const tier of tiers) {
+        if (game === 'poe1' && tier.weight === 0) continue;
+        if (!top || tier.tier_level > top.tier_level) top = tier;
+      }
+      if (top && top.tier_level >= 68) {
+        const example = lines(top.text_plain || mod.text_plain || '', top.tier_level)[0] || '';
+        breakpoints.push({ domain, level: top.tier_level, example });
+      }
       if (!tiers.length || tiers.length > 50) continue;
       const families = new Map<string, Family>();
       for (let i = tiers.length - 1; i >= 0; i--) {
@@ -104,7 +119,7 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
     }
     if (groups.length) row.tierGroups = groups;
   }
-  return { options: [...options.values()].map(({ id, label, domain, side, count }) => ({ id, label, domain, side, count })), attach };
+  return { breakpoints, options: [...options.values()].map(({ id, label, domain, side, count }) => ({ id, label, domain, side, count })), attach };
 }
 
 export function copiedRange(row: PriceFilter, block: number) {
