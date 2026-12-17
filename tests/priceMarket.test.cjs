@@ -11,25 +11,54 @@ const { compareListings } = require('../src/main/price/compare.ts');
 const { groupAffixes, listingSide, filterSide } = require('../src/renderer/price/affixes.ts');
 
 const life = 'explicit.stat_3299347043';
-test('fractured selections match ordinary or fractured rolls at the chosen bounds', async () => {
+test('special affixes search and compare by stat without requiring their origin', async () => {
   for (const game of ['poe1','poe2']) {
-    const copy = ['Item Class: Rings','Rarity: Rare','Havoc Eye','Iron Ring','--------','Item Level: 80','--------',
-      '{ Fractured Prefix Modifier "Vigorous" (Tier: 2) }','+76 to maximum Life (fractured)'].join('\n');
-    const plan = await planPriceCheck(copy,game,1);
-    const filter = plan.card.filters.find(f=>f.source==='fractured');
-    const filters = [{key:filter.key,min:70,max:85}];
-    const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query;
-    const [stat] = query.stats[0].filters;
-    assert.match(stat.id,/^explicit\./);
-    assert.deepEqual(stat.value,{min:70,max:85});
-    for (const group of ['explicit','fractured']) {
-      const item = {baseType:'Iron Ring',[group+'Mods']:['+80 to maximum Life'],
-        extended:{hashes:{[group]:[[stat.id.replace('explicit',group),[0]]]}}};
-      const [row] = compareListings(plan,filters,[listingRow({...hit(),item},new Set(),game)]);
-      assert.equal(row.comparisons[0].difference,4);
-      assert.ok(row.details.some(line=>line.matched && line.source===group));
+    const origins = game === 'poe2' ? ['fractured','desecrated','crafted','mutated','bloodforged','bloodmark','cow']
+      : ['fractured','crafted','veiled','imbued'];
+    for (const source of origins) {
+      const copy = ['Item Class: Rings','Rarity: Rare','Havoc Eye','Iron Ring','--------','Item Level: 80','--------',
+        '{ Prefix Modifier "Vigorous" (Tier: 2) }','+76 to maximum Life (' + source + ')'].join('\n');
+      const plan = await planPriceCheck(copy,game,1);
+      const filter = plan.card.filters.find(f=>f.label.includes('maximum Life'));
+      if (['bloodforged','bloodmark','cow'].includes(source)) assert.ok(filter.bloodforged);
+      else assert.equal(filter.source,source);
+      const filters = [{key:filter.key,min:70,max:85}];
+      const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query;
+      assert.deepEqual(query.stats,[{type:'and',filters:[{id:life,value:{min:70,max:85}}]}]);
+      for (const group of ['explicit',...origins,'implicit']) {
+        const key = ['bloodforged','bloodmark','cow'].includes(group) ? 'explicit' : group;
+        const item = {baseType:'Iron Ring',[key+'Mods']:['+80 to maximum Life'],
+          extended:{hashes:{[key]:[[life.replace('explicit',group),[0]]]}}};
+        const [row] = compareListings(plan,filters,[listingRow({...hit(),item},new Set(),game)]);
+        assert.equal(row.comparisons[0].difference,group==='implicit' ? undefined : 4,source+' vs '+group);
+        assert.equal(row.details.some(line=>line.matched && line.source===key),group!=='implicit');
+      }
     }
   }
+});
+
+test('special rolls preserve custom pick keys and merge with the ordinary roll once', async () => {
+  for (const [game,source,domain] of [['poe2','desecrated','desecrated'],['poe1','crafted','master']]) {
+    const copy = ['Item Class: Rings','Rarity: Rare','Havoc Eye','Iron Ring','--------','Item Level: 80','--------',
+      '{ Prefix Modifier "Strong" (Tier: 1) }','+40 to maximum Life',
+      '{ Prefix Modifier "Vigorous" (Tier: 2) }','+36 to maximum Life ('+source+')'].join('\n');
+    const plan = await planPriceCheck(copy,game,1,async()=>[{domain,side:'prefix',mods:[{family:'Life',
+      tiers:[{tier_name:'Vigorous',tier_level:1,text_plain:'1 +(30-40) to maximum Life'}]}]}]);
+    const rows=plan.card.filters.filter(f=>f.label.includes('maximum Life'));
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].value,76);
+    assert.equal(rows[0].source,source);
+    assert.equal(rows[0].rules[0].id,domain+':P:Life:0:'+life.replace('explicit',source));
+    assert.equal(plan.targets.get(rows[0].key).id,life);
+  }
+});
+
+test('a hidden veil cannot add an origin-only requirement', async () => {
+  const copy = ['Item Class: Rings','Rarity: Rare','Havoc Eye','Iron Ring','--------','Item Level: 80','--------',
+    'Veiled (veiled)'].join('\n');
+  const plan = await planPriceCheck(copy,'poe1',1);
+  const veil = plan.card.filters.find(f=>f.source==='veiled');
+  assert.ok(veil.unavailable && !veil.picked && !plan.targets.has(veil.key));
 });
 
 test('checked flat attack damage compares the actual range, even on a cached or hashless listing', async () => {

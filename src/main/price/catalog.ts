@@ -19,7 +19,8 @@ export interface StatMatch {
   bounds?: Range;
   inverted: boolean;
   option?: number;
-  fallback: boolean;
+  // Persisted auto-pick rules identify the original affix family.
+  ruleId?: string;
 }
 
 // Only trusted local templates are indexed. The signature groups identical
@@ -62,6 +63,15 @@ function matchesScope(scope: string, { category = '', itemClass, name, base, uni
     case 'Unique': return unique;
     default: return scope === base || scope === name || itemClass === scope || itemClass === scope + 's';
   }
+}
+
+// These describe how an affix was obtained, not a requirement on a seller.
+// Implicits, enchants and socket effects occupy different slots and stay distinct.
+const affixOrigins = new Set<string>(['fractured', 'crafted', 'desecrated', 'mutated', 'veiled', 'imbued', 'bloodforged', 'bloodmark', 'cow']);
+
+export function listingStatId(id: string) {
+  const dot = id.indexOf('.');
+  return dot > 0 && affixOrigins.has(id.slice(0, dot).toLowerCase()) ? 'explicit' + id.slice(dot) : id;
 }
 
 class PriceCatalog {
@@ -116,9 +126,8 @@ class PriceCatalog {
   }
 
   resolve(roll: ReturnType<typeof parseRoll>, source: ModSource, item: Scope): StatMatch | undefined {
-    // A fracture is a property of the copied roll. Search and compare the
-    // underlying explicit stat, keeping its original source on the UI row.
-    if (source === 'fractured') source = 'explicit';
+    const origin = source;
+    if (affixOrigins.has(source)) source = 'explicit';
     let key = signature(roll.label);
     // Older English copies used the long form for this local item affix.
     if (this.game === 'poe1' && key === '#% increased rarity of items found') key = '#% to item rarity';
@@ -133,10 +142,8 @@ class PriceCatalog {
         && key === 'recover #% of maximum mana on kill' && item.category?.startsWith('weapon.');
       if (scope && !zalatl && !matchesScope(scope, item)) continue;
       if (tokens.length !== roll.tokens.length || tokens.some((t, i) => t !== '#' && t !== roll.tokens[i])) continue;
-      const canFallback = source === 'desecrated' || source === 'crafted' || source === 'mutated';
       const relic = this.game === 'poe2' && item.category === 'sanctum.relic' && source === 'explicit';
-      const native = relic ? ids.sanctum ?? ids.explicit : ids[source];
-      const id = native ?? (canFallback ? ids.explicit : undefined);
+      const id = relic ? ids.sanctum ?? ids.explicit : ids[source];
       if (!id || (usesOption && constant == null)) continue;
       const indices = tokens.flatMap((t, i) => t === '#' ? [i] : []);
       // Flat damage uses the midpoint. Some single effects repeat the same
@@ -158,7 +165,7 @@ class PriceCatalog {
       const step = indices.some(i => (roll.tokens[i].split('.')[1]?.length ?? 0) > 1) ? 0.01 :
         indices.some(i => roll.tokens[i].includes('.')) || (value != null && !Number.isInteger(value)) ? 0.1 : 1;
       const isEquipment = item.category?.startsWith('weapon.') || item.category?.startsWith('armour.');
-      const score = (relic && ids.sanctum ? 32 : 0) + (scope ? 16 : 0) + (id === native ? 8 : 0) + (local === !!isEquipment ? 2 : 0)
+      const score = (relic && ids.sanctum ? 32 : 0) + (scope ? 16 : 0) + (local === !!isEquipment ? 2 : 0)
         + (indices.length === 0 ? 1 : 0);
       // Keep "reduced 7%" as 7 with an editable maximum. Trade may store
       // that as -7 increased, or invert the sign again in its own index.
@@ -166,7 +173,7 @@ class PriceCatalog {
       matches.push({ id, direction: negate && direction ? (direction === 1 ? -1 : 1) : direction,
         inverted: inverted !== negate, value, step, bounds, score, template: matcher[0],
         pair: pair ? [values[0], values[1]] : undefined,
-        option: usesOption ? constant! : undefined, fallback: id !== native });
+        option: usesOption ? constant! : undefined, ruleId: ids[origin] });
     }
     matches.sort((a, b) => b.score - a.score);
     const best = matches[0];

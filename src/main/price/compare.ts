@@ -1,5 +1,5 @@
 import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/price.js';
-import { parseRoll, priceCatalog } from './catalog.js';
+import { listingStatId, parseRoll, priceCatalog } from './catalog.js';
 import type { PricePlan } from './item.js';
 import { elementalResistance } from './stats.js';
 
@@ -62,7 +62,7 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
           // A display hash need not be a Trade filter ID. On jewels, a
           // resolved, unambiguous line of the same source is authoritative
           // even when the parallel hash array uses a different order.
-          const [id, option] = line.statId?.replace(/^fractured\./, 'explicit.').split('|') ?? [];
+          const [id, option] = listingStatId(line.statId ?? '').split('|');
           const [targetId, suffix] = target.id.split('|');
           const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
           const jewel = category === 'jewel' || category?.startsWith('jewel.');

@@ -13,9 +13,10 @@ const get = (id: string) => document.getElementById(id)!;
 const select = (id: string) => get(id) as HTMLSelectElement;
 const button = (id: string) => get(id) as HTMLButtonElement;
 const input = (id: string) => get(id) as HTMLInputElement;
-const base = select('base');
+const base = button('base');
+let exactBase = false;
 const baseItem = button('baseItem');
-let beforeBase: { scope: string; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
+let beforeBase: { exactBase: boolean; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
 const status = select('status');
 let currency = '';
 let wake: (() => void) | undefined;
@@ -192,7 +193,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   if (invalid) help.textContent = invalid;
   const next = invalid ? undefined : {
     revision: item.revision, league: context.league, status: status.value as ListingStatus,
-    baseItem: !!beforeBase, exactBase: base.value === 'base', includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
+    baseItem: !!beforeBase, exactBase, includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
     currencies, currency: priceCurrencies.find(c => c === currency), signedInMode: signed.checked, filters
   };
   if (current && next && JSON.stringify(current) === JSON.stringify(next)) {
@@ -296,6 +297,25 @@ async function project(edit: GearEdit, refreshIfUnchanged = false) {
   }
 }
 
+// The inline base toggle changes only scope. The separate Base item preset
+// also changes rarity and selected affixes, and restores this scope on exit.
+function setBaseScope(exact: boolean) {
+  const item = context.item!;
+  exactBase = !!item.base && (exact || !item.canRelaxBase);
+  base.textContent = item.base || item.itemClass;
+  base.disabled = !item.canRelaxBase || !!item.stackSize;
+  if (base.disabled) {
+    base.removeAttribute('aria-pressed');
+    base.removeAttribute('aria-label');
+    base.title = base.textContent;
+    return;
+  }
+  base.setAttribute('aria-pressed', String(exactBase));
+  base.setAttribute('aria-label', 'Match only ' + item.base);
+  base.title = exactBase ? 'Only ' + item.base + ' · Click to search all ' + item.itemClass
+    : 'All ' + item.itemClass + ' · Click to match only ' + item.base;
+}
+
 function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (beforeBase) range.value = beforeBase.tolerance;
   beforeBase = undefined;
@@ -335,14 +355,9 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
       ? '. Select stats from fractured' + (context.game === 'poe2' ? ' and Bloodforged' : '') +
         ' modifiers without requiring a fracture' : '') +
     '. You can still switch to the whole class. Toggle off to restore your previous filters.';
-  base.replaceChildren();
-  if (item.canRelaxBase || !item.base) base.add(new Option('All ' + item.itemClass, 'category'));
-  if (item.base) base.add(new Option(item.base, 'base'));
-  if (item.base && (item.unidentified || item.rarity !== 'Rare')) base.value = 'base';
-  base.disabled = base.length < 2;
+  setBaseScope(!!item.unidentified || item.rarity !== 'Rare');
   get('stateBox').hidden = !/^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(item.rarity);
   includeCorrupted.checked = true;
-  base.title = (item.base || item.itemClass) + (base.disabled ? '' : ' · Choose exact base or item class');
   draw(true);
 }
 
@@ -592,14 +607,14 @@ async function start() {
       const saved = beforeBase;
       beforeBase = undefined;
       range.value = saved.tolerance;
-      base.value = saved.scope;
+      setBaseScope(saved.exactBase);
       manualFilters = saved.manual;
       draw(false, saved.rows);
     } else {
-      beforeBase = { scope: base.value, rows, manual: manualFilters, tolerance: range.value };
+      beforeBase = { exactBase, rows, manual: manualFilters, tolerance: range.value };
       range.value = String(Math.min(2, Number(range.value)));
       manualFilters = false;
-      base.value = 'base';
+      setBaseScope(true);
       draw(false, []);
     }
   };
@@ -611,7 +626,11 @@ async function start() {
   };
   range.onchange = () => { save(); suggest(false); };
   signed.onchange = status.onchange = () => { save(); refresh(); };
-  base.onchange = includeCorrupted.onchange = () => refresh();
+  base.onclick = () => {
+    setBaseScope(!exactBase);
+    refresh();
+  };
+  includeCorrupted.onchange = () => refresh();
   for (const option of quick) option.onclick = () => {
     const id = priceCurrencies.find(c => c === option.dataset.currency);
     const active = new Set(context.currencies);

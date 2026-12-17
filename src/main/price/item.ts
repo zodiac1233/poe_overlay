@@ -53,7 +53,7 @@ interface Line {
   inferred?: boolean;
 }
 
-const typeSuffix = /\s*\((implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued)\)$/i;
+const typeSuffix = /\s*\((implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued|bloodforged|bloodmark|cow)\)$/i;
 function modifierLines(parts: string[][], unique: boolean, itemClass: string, known: (block: string[]) => boolean): Line[] {
   const out: Line[] = [];
   let afterLevel = false;
@@ -91,7 +91,9 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string, kn
       if (!/^Tablets?$/.test(itemClass) && /^\d+ uses? remaining$/i.test(line)) continue;
       const suffix = line.match(typeSuffix)?.[1];
       if (itemClass === 'Expedition Logbooks' && !suffix && !advanced && block.some(l => typeSuffix.test(l))) continue;
-      out.push({ ...info, source: (suffix?.toLowerCase() as ModSource) || info.source,
+      const blood = suffix && /^(bloodforged|bloodmark|cow)$/i.test(suffix);
+      out.push({ ...info, ...(blood && { bloodforged: true }),
+        source: suffix && !blood ? suffix.toLowerCase() as ModSource : info.source,
         label: line.replace(typeSuffix, '') });
     }
   }
@@ -393,7 +395,6 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         ? mods.filter(line => line.block === block).map(line => parseRoll(line.label).label) : undefined);
       copiedRange(row, block);
       row.fixed = /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
-      if (match.fallback) row.label += ' (any explicit)';
       if (option == null && value != null) {
         const existing = matches.get(id);
         if (existing && existing.value !== undefined) {
@@ -403,7 +404,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
           const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
           mergeTiers(existing, row, sign);
           if (row.bloodforged) existing.bloodforged = true;
-          if (row.source === 'fractured') existing.source = 'fractured';
+          if (row.source === 'fractured' || existing.source === 'explicit') existing.source = row.source;
           if (prior && 'pair' in prior && prior.pair) {
             prior.pair = match.pair ? [prior.pair[0] + sign * match.pair[0], prior.pair[1] + sign * match.pair[1]] : undefined;
           }

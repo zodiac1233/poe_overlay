@@ -550,8 +550,14 @@ dialog::backdrop { background: #0c0d10ad; }
 }
 
 #itemLine { display: flex; align-items: center; gap: 7px; min-width: 0; }
-#base { flex: 0 1 auto; max-width: 210px; padding: 0 2px; height: 23px; font-size: 12px; }
-#base:disabled { opacity: 1; background: none; border-color: transparent; appearance: none; }
+#base {
+  display: block; flex: 0 1 auto; max-width: 210px; height: 23px; padding: 0;
+  overflow: hidden; text-overflow: ellipsis; text-align: left; text-underline-offset: 3px;
+  border: 0; border-radius: 0; background: none; opacity: 1;
+  color: #dddde2; font-size: 12.5px; font-weight: 600;
+}
+#base[aria-pressed=false]:hover { text-decoration: underline dotted; color: #fff3d3; }
+#base[aria-pressed=true] { color: var(--gold); text-decoration: underline solid; }
 #subtitle { flex: 0 2 auto; }
 #levelFilter { flex: none; }
 #levelFilter .row { display: flex; padding: 0; min-height: 0; gap: 4px; border: none; background: none; }
@@ -565,8 +571,10 @@ dialog::backdrop { background: #0c0d10ad; }
 #pick { border-radius: 4px 0 0 4px; }
 #pickSettings { border-radius: 0 4px 4px 0; border-left: none; padding: 0 6px; }
 #pickSettings svg { display: block; }
-@container (max-width: 510px) {
+@container (max-width: 550px) {
   #subtitle { display: none; }
+}
+@container (max-width: 510px) {
   .gear-line { gap: 6px; padding-inline: 6px; flex-wrap: wrap; }
   #status { max-width: 116px; }
   #runes .rune-icon:nth-child(n+2) { display: none; }

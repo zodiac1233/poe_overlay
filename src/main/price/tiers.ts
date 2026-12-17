@@ -46,7 +46,7 @@ export function tierIndex(sections: ModifierData[], resolve: Resolve) {
           if (!b || a.id !== b.id || a.inverted !== b.inverted) continue;
           const rest = templates.filter((_, n) => n !== part);
           const label = templates[part] + (rest.length ? ' · Hybrid with ' + rest.join(' / ') : '');
-          const id = [domain, side, (mod as { family?: string }).family || mod.family_name || templates.join('/'), part, a.id].join(':');
+          const id = [domain, side, (mod as { family?: string }).family || mod.family_name || templates.join('/'), part, a.ruleId ?? a.id].join(':');
           const effect = effectOf(templates);
           const familyKey = id + ':' + effect;
           let f = families.get(familyKey);

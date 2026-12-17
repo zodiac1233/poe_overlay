@@ -317,16 +317,30 @@ Adds 16 to 23 Fire Damage (fractured)
     return { padding: rect('#results').bottom - rect('.search-preview > :last-child').bottom,
       editor: rect('#rows').height, stacked: innerHeight >= 680 };
   })()`);
-  const original = await layout();
   await js(`(() => {
     const total = document.querySelector('[data-key=p-dps] input[type=number]');
     total.value = '299';
     total.dispatchEvent(new Event('input'));
   })()`);
   const beforePreset = await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)");
+  const scopeText = () => js("document.querySelector('.search-preview > p').textContent");
+  const baseColor = () => js("getComputedStyle(document.querySelector('#base')).color");
+  const offColor = await baseColor();
+  assert.equal(await js("document.querySelector('#base').textContent"), 'Warmonger Bow');
+  assert.match(await scopeText(), /^Bows ·/);
+  await click('#base');
+  assert.notEqual(await baseColor(), offColor);
+  assert.match(await scopeText(), /^Warmonger Bow ·/);
+  await shot('price-base-on',1536,960);
+  await click('#base');
+  assert.equal(await baseColor(), offColor);
+  assert.match(await scopeText(), /^Bows ·/);
+  assert.equal(await js("document.querySelector('#base').textContent"), 'Warmonger Bow');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)"), beforePreset);
+  const original = await layout();
   await click('#baseItem');
   assert.equal(await js("document.querySelector('#range').value"), '2');
-  assert.equal(await js("document.querySelector('#base').value"), 'base');
+  assert.equal(await js("document.querySelector('#base').getAttribute('aria-pressed')"), 'true');
   assert.equal(await js("document.querySelector('#baseItem').getAttribute('aria-pressed')"), 'true');
   assert.equal(await js("document.querySelectorAll('.conditions li').length"), 1);
   assert.match(await js("document.querySelector('.conditions').textContent"), /Adds 16 to 23 Fire Damage/);
@@ -335,11 +349,12 @@ Adds 16 to 23 Fire Damage (fractured)
     assert.ok(compact.padding >= 6 && compact.padding < 20, JSON.stringify(compact));
     assert.ok(compact.editor > original.editor, 'removing a condition gives its space to the filters');
   }
-  await change('#base', 'category');
+  await click('#base');
+  assert.equal(await js("document.querySelector('#base').getAttribute('aria-pressed')"), 'false');
   assert.equal(await js("document.querySelector('#baseItem').getAttribute('aria-pressed')"), 'true');
   await click('#baseItem');
   assert.equal(await js("document.querySelector('#range').value"), '10');
-  assert.equal(await js("document.querySelector('#base').value"), 'category');
+  assert.equal(await js("document.querySelector('#base').getAttribute('aria-pressed')"), 'false');
   assert.equal(await js("document.querySelector('[data-key=p-dps] input[type=number]').value"), '299');
   assert.deepEqual(await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)"), beforePreset);
   await click('.more-toggle');
