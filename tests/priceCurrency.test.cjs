@@ -172,3 +172,31 @@ test('a warm snapshot returns while another league is awaiting its provider',asy
     assert.ok(rates.chaos && rates.exalted);
   } finally {release();await cold;}
 });
+
+test('equivalent prices can finish a small search or defer just an expensive missing currency', () => {
+  const { equivalentPage, mergePage } = require('../src/renderer/price/currencySearch.ts');
+  const time = 100 * HOUR_MS;
+  const rates = { divine:{value:1,time}, chaos:{value:0.01,time}, exalted:{value:0.001,time} };
+  const units = ['exalted','chaos','divine'];
+  const rows = Array.from({length:10},(_,i)=>({ listingId:String(i), price:{amount:1+i,currency:'exalted'} }));
+  const page = { rows, checkedAt:time, total:100 };
+  const plan = (changes={}, quotes=rates) => equivalentPage({...page,...changes}, units, quotes, time);
+  const short = plan({complete:true,total:2,rows:[rows[0],{listingId:'r',price:{amount:1,currency:'regal'}}]});
+  assert.deepEqual(short.remaining,[]);
+  assert.deepEqual(short.skipped,[]);
+  assert.equal(short.page.total,1);
+  assert.deepEqual(plan().skipped,['divine']);
+  assert.deepEqual(plan().remaining,['chaos']);
+  for (const changes of [{total:19},{rows:rows.slice(0,9)}, {rows:[...rows.slice(1),rows[1]]},
+    {rows:[...rows.slice(1),{listingId:'z',price:{amount:100,currency:'exalted'}}]}]) {
+    assert.deepEqual(plan(changes).skipped,[]);
+  }
+  for (const quote of [{daily:true},{time:time-24*HOUR_MS},{value:0}]) {
+    assert.deepEqual(plan({}, {...rates,exalted:{...rates.exalted,...quote}}).skipped,[]);
+  }
+  assert.deepEqual(plan({}, {}).skipped,[]);
+  const extra = {listingId:'d',price:{amount:1,currency:'divine'}};
+  const resumed = mergePage(plan().page,{...page,rows:[extra],total:1},['divine']);
+  assert.deepEqual(resumed.rows,[...rows, extra]);
+  assert.equal(resumed.total,11);
+});

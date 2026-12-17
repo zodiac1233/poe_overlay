@@ -451,7 +451,12 @@ export class PriceMarket {
       }
       controller.signal.throwIfAborted();
       const total = Number.isSafeInteger(search.total) && search.total >= 0 ? search.total : ids.length;
-      const result = { rows, total, inexact: !!search.inexact, checkedAt: this.now() };
+      // Only an exact search whose entire ID set survived the fetch can
+      // establish that no other currency has listings beyond this page.
+      const received = new Set(rows.map(row => row.listingId));
+      const complete = !search.inexact && search.total === ids.length && search.result.length === ids.length &&
+        received.size === ids.length && rows.length === ids.length && ids.every(id => received.has(id));
+      const result = { rows, total, complete, inexact: !!search.inexact, checkedAt: this.now() };
       for (const [key, cached] of this.cache) {
         if (this.now() - cached.result.checkedAt >= maxAge || this.cache.size >= 12) this.cache.delete(key);
       }

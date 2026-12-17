@@ -402,7 +402,9 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
     }
     for (const offer of offers) offer.updateRates(result.rates);
   }
-  info.textContent = (result.cached ? 'Cached · ' : '') + result.rows.length + ' of '
-    + result.total.toLocaleString() + (result.inexact ? '+' : '');
+  const count = result.inexact && result.rows.length === result.total
+    ? result.rows.length + ' shown'
+    : result.rows.length + ' of ' + result.total.toLocaleString() + (result.inexact ? '+' : '');
+  info.textContent = (result.cached ? 'Cached · ' : '') + count;
   info.title = 'Checked ' + new Date(result.checkedAt).toLocaleTimeString() + '. Identical searches are cached for 60 seconds.';
 }

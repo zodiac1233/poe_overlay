@@ -9,6 +9,7 @@ const {priceCatalog}=require('../src/main/price/catalog.ts');
 const {listingRuneArt}=require('../src/main/price/equipment.ts');
 const {PriceMarket}=require('../src/main/price/market.ts');
 const {groupedCurrencies}=require('../src/shared/price.ts');
+const {equivalentPage,mergePage}=require('../src/renderer/price/currencySearch.ts');
 const read = name => fs.readFileSync(path.join(__dirname,'../src',name),'utf8');
 function compiled(source) {
   return ts.transpile(source,{target:ts.ScriptTarget.ES2022});
@@ -60,7 +61,12 @@ async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers
   const market=new PriceMarket(async (_,init)=>{
     calls.push(now-start);
     const post=init.method==='POST';
-    const data=post && fetchUsed!==undefined ? {id:'sale',result:['item'],total:1} : {result:[],total:0};
+    const ids=Array.from({length:10},(_,i)=>'item'+i);
+    const pair=game==='poe1' ? 'chaos' : 'exalted';
+    const last=game==='poe1' ? 'exalted' : 'chaos';
+    const currency=id=>calls.length>2 ? last : id==='item1' ? pair : 'divine';
+    const data=fetchUsed===undefined ? {result:[],total:0} : post ? {id:'sale',result:ids,total:25}
+      : {result:ids.map(id=>({id:currency(id)+id,item:{typeLine:'Gold Ring'},listing:{price:{amount:1,currency:currency(id)}}}))};
     return Response.json(data,{status, headers:headers ? {
       'X-Rate-Limit-IP':'15:60:60','X-Rate-Limit-IP-State':(post ? used : fetchUsed)+':60:0'
     } : {}});
@@ -71,7 +77,7 @@ async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers
     queueMicrotask,deferredUntil:0,retryAt:0,nextAuto:0,limits:{update(){}},generation:0,context:{game,item:{}},
     document:{hidden:false},modalOpen:()=>false,Date:{now:()=>now},cancel(){},updateButtons(){},
     showMessage(m){if(m==='Search unavailable') errors.push(m);},get:()=>({scrollIntoView(){}}),
-    groupedCurrencies,waitForBudget:async until=>{now=until;},batchRates:undefined,snapshot:undefined,
+    groupedCurrencies,equivalentPage,mergePage,waitForBudget:async until=>{now=until;},batchRates:undefined,snapshot:undefined,
     result:null,results(){painted.push(calls.length);},api:{rates:async()=>({}),search:(r,automatic)=>market.search({
       game,league:r.league,signedInMode:false,
       body:{query:{stats:[],filters:{trade_filters:{filters:{price:{option:r.currencies.join('_')}}}}},sort:{price:'asc'}}
@@ -81,14 +87,14 @@ async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers
   await go(false,reason);
   assert.deepEqual(errors,[]);
   if (calls.length>1 && used<15 && headers && (fetchUsed===undefined || fetchUsed<15)) {
-    assert.equal(painted[0],fetchUsed===undefined ? 2 : 3,'start the next search before rendering partial results');
+    assert.equal(painted[0],3,'start the next search before rendering partial results');
   }
   return calls;
 }
 test('combined searches use remaining search and fetch capacity without an inter-currency timer',async()=>{
   for (const game of ['poe1','poe2']) {
     for (const reason of [undefined,'currency','edit','item']) {
-      assert.deepEqual(await replay(reason,13,{game}),[0,0]);
+      assert.deepEqual(await replay(reason,13,{game}),[0],'an exact empty unrestricted search needs no follow-up');
       assert.deepEqual(await replay(reason,14,{game,fetchUsed:14}),[0,0,0,0]);
       assert.deepEqual(await replay(reason,1,{game,fetchUsed:13}),[0,0,0,0]);
     }
@@ -96,9 +102,11 @@ test('combined searches use remaining search and fetch capacity without an inter
 });
 test('combined searches respect hard limits, missing headers and HTTP 429',async()=>{
   for (const reason of [undefined,'edit']) {
-    assert.deepEqual(await replay(reason,15),[0,60000]);
+    assert.deepEqual(await replay(reason,15),[0]);
+    assert.deepEqual(await replay(reason,15,{fetchUsed:1}),[0,0,60000,60000]);
+    assert.deepEqual(await replay(reason,1,{headers:false,fetchUsed:1}),[0,0,1500,1500]);
     assert.deepEqual(await replay(reason,1,{fetchUsed:15}),[0,0,60000,60000]);
-    assert.deepEqual(await replay(reason,1,{headers:false}),[0,1500]);
+    assert.deepEqual(await replay(reason,1,{headers:false}),[0]);
     assert.deepEqual(await replay(reason,1,{status:429}),[0]);
   }
 });

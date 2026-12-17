@@ -2,7 +2,9 @@ import { setupStayOpen } from './stayOpen';
 import { searchLimits } from './limits';
 import { configurePick } from './pickers';
 import { baseItemPick, groupedCurrencies, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
-  type PriceContext, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
+  type PriceContext, type PriceCurrency, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
+import { equivalentPage, mergePage } from './currencySearch';
+import { units } from './comparison';
 import { HOUR_MS } from '../../shared/historyPrices';
 import { drawFilters, type FilterRow } from './filters';
 import { exchangePanel, unitQuote } from './exchange';
@@ -79,6 +81,7 @@ function updateButtons() {
   const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
   open.disabled = !current || loading;
   search.disabled = !current || busy || wait > 0 || loading;
+  button('continueSearch').disabled = search.disabled;
   get('searchText').textContent = wait ? 'Wait ' + wait + 's' : busy ? 'Searching' : 'Search';
   help.classList.toggle('pending', !!due);
   if (current && !loading) {
@@ -103,6 +106,8 @@ function unschedule() {
 
 function cancel() {
   generation++;
+  get('skippedSearch').hidden = true;
+  button('continueSearch').onclick = null;
   wake?.();
   deferredUntil = 0;
   paused = undefined;
@@ -465,14 +470,14 @@ function lookupSales(selection: PriceSelection, order: number) {
   }).catch(() => { /* A missing history file never blocks Trade. */ });
 }
 
-async function run(inBrowser = false, reason?: Intent) {
+async function run(inBrowser = false, reason?: Intent, resume?: PriceCurrency[]) {
   if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
   if (!inBrowser && busy) return;
   cancel();
   const order = generation;
   busy = true;
   updateButtons();
-  if (!inBrowser) {
+  if (!inBrowser && !resume) {
     showMessage('Checking Trade…', 'Looking for priced listings in ' + current.league + '.');
     // On a stacked panel, make the results visible on an explicit search.
     // A delayed automatic search should never scroll filters out from under the user.
@@ -484,12 +489,22 @@ async function run(inBrowser = false, reason?: Intent) {
       if (order === generation && message) showMessage('Could not open Trade', message);
     } else {
       const selection = current;
-      lookupSales(selection, order);
-      const queue = groupedCurrencies(context.game, selection.currencies);
+      if (!resume) lookupSales(selection, order);
+      const groups = groupedCurrencies(context.game, resume ?? selection.currencies);
+      // Never infer coverage of another currency from a restricted Ex/Div
+      // or Chaos/Div search. Start multi-searches with equivalent prices.
+      const equivalent = !resume && groups.length > 1;
+      const queue: PriceCurrency[][] = equivalent ? [[]] : groups;
       const automatic = reason === 'item' || reason === 'edit';
-      const seen = new Set<string>();
-      let combined: PriceResponse | undefined;
-      batchRates = undefined;
+      let combined: PriceResponse | undefined = resume ? result : undefined;
+      let skipped: PriceCurrency[] = [];
+      let rates: LocalRates = {};
+      if (!resume) batchRates = undefined;
+      if (equivalent) {
+        // Use the same quote as the listings. Never wait for a slow provider.
+        batchRates = snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
+        batchRates.then(value => { rates = value; });
+      }
       for (const [i, currencies] of queue.entries()) {
         const request = { ...selection, currencies, currency: currencies.length === 1 ? currencies[0] : undefined };
         let response: PriceResponse;
@@ -527,25 +542,21 @@ async function run(inBrowser = false, reason?: Intent) {
         } while (true);
         if (response.loginRequired) showLoginState(false);
         if (response.message) {
-          result = combined?.rows.length ? { ...combined, progress: 'Partial results · ' + response.message } : response;
+          result = combined?.rows.length ? { ...combined, inexact: true, progress: 'Partial results · ' + response.message } : response;
           results();
           break;
         }
-        const rows = response.rows.filter(row => {
-          if (!row.listingId) return true;
-          if (seen.has(row.listingId)) return false;
-          seen.add(row.listingId);
-          return true;
-        });
-        combined = {
-          rows: [...(combined?.rows ?? []), ...rows],
-          rates: combined?.rates,
-          checkedAt: Math.min(combined?.checkedAt ?? Infinity, response.checkedAt),
-          cached: (combined?.cached ?? true) && response.cached,
-          total: (combined?.total ?? 0) + response.total,
-          inexact: !!combined?.inexact || response.inexact,
-          progress: i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined
-        };
+        if (!i && equivalent) {
+          const first = equivalentPage(response, selection.currencies!, rates, Date.now());
+          skipped = first.skipped;
+          if (first.remaining.length) queue.push(...groupedCurrencies(context.game, first.remaining));
+          combined = first.page;
+          // A short/incomplete fetch will be replaced by all restricted pages.
+          if (!first.full && first.remaining.length) combined.inexact = false;
+        } else if (combined) {
+          combined = mergePage(combined, response, currencies);
+        } else combined = response;
+        combined.progress = i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined;
         result = combined;
         if (combined.progress) {
           // Dispatch the next search before pricing and painting this page.
@@ -557,6 +568,14 @@ async function run(inBrowser = false, reason?: Intent) {
             results();
           });
         } else results();
+      }
+      if (skipped.length && result?.rows.length && !result.progress) {
+        const thresholds = skipped.map(unit => '0.1 ' + units[unit]).join(' and ');
+        get('skippedReason').textContent = 'First 10 under ' + thresholds;
+        get('skippedSearch').hidden = false;
+        button('continueSearch').onclick = () => {
+          if (order === generation && current === selection) void run(false, undefined, skipped);
+        };
       }
     }
   } catch {

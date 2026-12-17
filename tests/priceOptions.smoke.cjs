@@ -140,12 +140,23 @@ async function main() {
             line('22% increased Stun Buildup with Maces','stun','S1')
           ]}}]});
       }
+      if (mode === 'cheap') {
+        const post = opts.method === 'POST';
+        const asked = (post ? calls.at(-1) : calls.at(-2)).body.query.filters.trade_filters?.filters.price?.option;
+        const ids = asked ? ['divine'] : Array.from({length:10},(_,i)=>'offer'+i);
+        if (post) return Response.json({id:'cheap',total:asked ? 1 : 500,result:ids},{headers:batchLimits.search});
+        const result = ids.map((id,i) => {
+          const hit = sale(1,game);
+          hit.id = id;
+          hit.listing.price = {amount:1,currency:asked || (i===0?'chaos':'exalted')};
+          hit.item.explicitMods.push(...Array.from({length:24},(_,j)=>mod('Extra modifier '+j,'S2')));
+          return hit;
+        });
+        return Response.json({result},{headers:batchLimits.fetch});
+      }
       if (mode === 'batch' && opts.method === 'GET') {
-        const currency = calls.at(-2).body.query.filters.trade_filters.filters.price.option;
-        const result = currency.split('_').map(id => ({
-          ...sale(['divine','exalted','chaos','regal'].indexOf(id), game), id
-        }));
-        if (currency === 'chaos') result[0].item.corrupted = true;
+        const result = ['divine','exalted','chaos','regal'].map((id,i) => ({ ...sale(i, game), id }));
+        result[2].item.corrupted = true;
         return Response.json({result},{headers:batchLimits.fetch});
       }
       if (mode === 'blocked') return new Response('', {status: 429, headers: {'Retry-After':'2'}});
@@ -158,6 +169,7 @@ async function main() {
         'X-Rate-Limit-Account':post ? '6:10:30' : '2:3:7',
         'X-Rate-Limit-Account-State':post ? '3:10:0' : '2:3:0'
       } : {};
+      if (mode === 'batch' && post) return Response.json({id:'mockBatch', total:4, result:['divine','exalted','chaos','regal']},{headers});
       if (post) return Response.json({id:'mock1', total: 6, result: ['a','b','c','d','e','f']},{headers});
       return Response.json({result: Array.from({length:6}, (_,i) => {
         const entry = sale(i,game);
@@ -718,6 +730,7 @@ Adds 16 to 23 Fire Damage (fractured)
     await close();
   }
   settings.clear();
+  settings.set('priceCheck',{poe2:{currencies:[]}});
   mode = 'boots';
   await show('poe2', ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',
     'Armour: 54','Energy Shield: 20','--------','Item Level: 78','--------','10% increased Movement Speed',
@@ -856,15 +869,13 @@ Adds 16 to 23 Fire Damage (fractured)
     await see("!document.querySelector('#search').disabled");
     await click('#search');
   }
-  await until(() => calls.length === start+4, 'complete two searches for three currencies', 12000);
+  await until(() => calls.length === start+2, 'one search and fetch for three currencies', 12000);
   await see("document.querySelectorAll('.offer').length===3");
   await see("document.querySelector('.offer.corrupted .listing-state img')?.alt==='Corrupted'");
-  const posts = calls.slice(start).filter(c=>c.body);
-  assert.deepEqual(posts.map(p=>p.body.query.filters.trade_filters.filters.price.option), ['exalted_divine','chaos']);
-  assert.ok(posts.every(c=>!c.body.query.filters.misc_filters?.filters.corrupted));
-  const gap = posts[1].time - calls[start+1].time;
-  console.log('Combined price lookup, first fetch to second search (mocked):', gap, 'ms');
-  assert.ok(gap < 1000, 'healthy budgets should not force a pause between currencies');
+  assert.equal(calls[start].body.query.filters.trade_filters?.filters.price, undefined);
+  assert.ok(!calls[start].body.query.filters.misc_filters?.filters.corrupted);
+  assert.equal(calls.length,start+2);
+  assert.match(await js("document.querySelector('#resultInfo').textContent"), /3 of 3/);
   await see("document.querySelector('.offer').textContent.includes('70 Exalted')");
   await shot('price-multi',1536,960);
   await close();
@@ -884,7 +895,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await js("document.querySelectorAll('#rows .text[data-source]').forEach(e=>e.closest('.row').querySelector('input').click())");
   await click('[data-currency=divine]');
   await see("document.querySelector('.trade-note')?.textContent.includes('Partial results')");
-  assert.equal(calls[beforeJewel].body.query.filters.trade_filters.filters.price.option,'exalted');
+  assert.equal(calls[beforeJewel].body.query.filters.trade_filters?.filters.price,undefined);
   await hover();
   assert.deepEqual((await table('#tooltip')).slice(0,6),
     ['Increased Damage with Swords','12%','10%','Increased Flammability Magnitude','18%','17%']);
@@ -923,6 +934,47 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('.offer summary');
   await checkGroups('.offer[open] .details', [1]);
   assert.deepEqual(await table('.offer[open]'),ringStats);
+  await close();
+  mode = 'cheap';
+  settings.clear();
+  const begin = calls.length;
+  await show('poe2',bow,itemPoint);
+  await click('#clear');
+  await click('#search');
+  await see("!!document.querySelector('.offer') || document.querySelector('#results').textContent.includes('cooling down')");
+  if (calls.length === begin) {
+    await see("!document.querySelector('#search').disabled");
+    await click('#search');
+  }
+  await see("!document.querySelector('#skippedSearch').hidden");
+  assert.match(await js("document.querySelector('#skippedReason').textContent"),/0.1 Div/);
+  assert.equal(calls.length,begin+2);
+  await shot('price-continue',1280,720);
+  await hover();
+  assert.ok(await js(`(() => {
+    const tip = document.querySelector('#tooltip');
+    document.querySelector('.offer summary').dispatchEvent(new WheelEvent('wheel',{deltaY:3000,bubbles:true,cancelable:true}));
+    const last = tip.querySelector('.details > div:last-child');
+    return tip.scrollTop > 0 && last.textContent.includes('Extra modifier 23') && last.getBoundingClientRect().bottom <= tip.getBoundingClientRect().bottom;
+  })()`), 'all modifiers reachable from hover, including on unusually long items');
+  await click('#continueSearch');
+  await see("document.querySelectorAll('.offer').length===11");
+  assert.equal(calls.length,begin+4);
+  assert.equal(calls[begin+2].body.query.filters.trade_filters.filters.price.option,'divine');
+  assert.ok(await js("document.querySelector('#skippedSearch').hidden"));
+  assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),3);
+  // A single snapshot should decay in place while the pointer stays put.
+  win().webContents.send('price-limits', {readyAt:0,autoAt:0,windows:[{
+    endpoint:'search',observedAt:Date.now()-3400,rules:[
+      {rule:'account',seconds:5,used:3,limit:3},{rule:'ip',seconds:60,used:5,limit:15}
+    ]
+  }]});
+  await limitHover();
+  await see("!document.querySelector('#tradeLimits').hidden && !!document.querySelector('#tradeLimits tr[data-level=full]')");
+  await see("document.querySelector('#tradeLimits tbody td:last-child').textContent==='3'");
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#tradeLimits tbody td:last-child'),td=>td.textContent)"),['3','10']);
+  assert.equal(await js("document.querySelector('#tradeLimits .limit-meter').style.getPropertyValue('--usage')"),'0%');
+  assert.equal(calls.length,begin+4);
   await close();
   assert.equal(traffic,0);
   assert.deepEqual(errors,[]);

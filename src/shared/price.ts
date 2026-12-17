@@ -209,6 +209,7 @@ export type PriceResponse = {
   loginRequired?: boolean;
   total: number;
   inexact: boolean;
+  complete?: boolean;
   checkedAt: number;
   cached?: boolean;
   message?: string;
