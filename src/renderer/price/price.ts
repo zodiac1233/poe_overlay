@@ -253,6 +253,7 @@ function loadingItem(state: boolean) {
   loading = state;
   get('workbench').inert = get('itemLine').inert = state;
   button('preferences').disabled = state;
+  button('pin').disabled = state;
   if (state) {
     cancel();
     snapshot = undefined;
@@ -604,6 +605,11 @@ async function start() {
   api.onViewport(updateViewport);
   api.onCapture(text => { if (context.stayOpen) void paste(text, true); });
   const syncStayOpen = setupStayOpen(api, context);
+  button('pin').onclick = () => {
+    context.stayOpen = !context.stayOpen;
+    save();
+    syncStayOpen();
+  };
   setupSettings(context, prefs => {
     const leagueChanged = context.league !== league.value;
     context.league = league.value;

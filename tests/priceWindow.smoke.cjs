@@ -394,13 +394,15 @@ async function main() {
     return win.width < bounds.width && box.x === 0 && box.y === 0 &&
       Math.abs(win.width - box.width) <= 1 && Math.abs(win.height - box.height) <= 1;
   };
-  await click('#preferences');
-  await click('#stayOpen');
-  await click('#savePrefs');
+  const pinned = () => js("document.querySelector('#pin').getAttribute('aria-pressed') === 'true'");
+  assert.equal(await pinned(),false);
+  await click('#pin');
+  assert.ok(await pinned());
   await click('#signed');
   await until(()=>panel.stayOpen,'saved Stay open');
   await until(panelFits,'native window fits visible panel');
   await click('#preferences');
+  assert.ok(await js("document.querySelector('#stayOpen').checked"));
   assert.ok(await panelFits(), 'settings do not block the rest of the game');
   await click('#cancelPrefs');
   assert.ok(await panelFits());
@@ -440,6 +442,7 @@ async function main() {
   await show('poe2',bow,inventory,source);
   await wait(150);
   assert.ok(panel.stayOpen);
+  assert.ok(await pinned(), 'saved pin is active on reopen');
   assert.equal(panel.focused,false,'pinned hotkey keeps focus with the game');
   windows.foregroundGame = foreground;
   await click('#search');
@@ -450,6 +453,11 @@ async function main() {
   await click('#stayOpen');
   await click('#savePrefs');
   await until(()=>!panel.stayOpen && active()[0].getContentBounds().width === bounds.width,'disabled Stay open');
+  assert.equal(await pinned(),false,'settings also update the pin');
+  await click('#pin');
+  await until(()=>panel.stayOpen,'pinned from header');
+  await click('#pin');
+  await until(()=>!panel.stayOpen,'unpinned from header');
   active()[0].emit('blur');
   await closed();
   for (const [event, count] of listeners) assert.equal(screen.listenerCount(event), count, event);

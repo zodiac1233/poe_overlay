@@ -4,6 +4,7 @@ import type { PriceBridge, PriceContext, PricePanel } from '../../shared/price';
 // stay inside that window, so they never take input over the rest of PoE.
 export function setupStayOpen(api: PriceBridge, context: PriceContext) {
   const panel = document.getElementById('panel')!;
+  const pin = document.getElementById('pin')!;
   const workbench = document.getElementById('workbench')!;
   let last = '';
   function update() {
@@ -24,6 +25,8 @@ export function setupStayOpen(api: PriceBridge, context: PriceContext) {
   return () => {
     last = '';
     document.body.classList.toggle('stay-open', !!context.stayOpen);
+    pin.setAttribute('aria-pressed', String(!!context.stayOpen));
+    pin.title = context.stayOpen ? 'Stay open is on. Click to unpin.' : 'Stay open until closed with X';
     document.getElementById('close')!.title = context.stayOpen ? 'Close Price Check' : 'Close (Esc)';
     document.getElementById('login')!.title = context.stayOpen ? 'Open the official sign-in window' : 'Close this panel and open the official sign-in window';
     update();

@@ -58,6 +58,7 @@ h1[data-rarity="Gem"] { color: #6dd4c3; }
 #subtitle:empty { display: none; }
 h2 { font-size: 14.5px; letter-spacing: .1px; font-weight: 600; }
 .tools { gap: 6px; }
+header .tools { flex: none; }
 input, select, button { font: inherit; }
 button, select {
   justify-content: center; gap: 6px; padding: 0 10px; height: 30px; cursor: pointer;
@@ -68,6 +69,10 @@ button:hover:not(:disabled), select:hover:not(:disabled) { color: #fff3d3; borde
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled, select:disabled { opacity: .62; cursor: default; }
 button.icon { padding: 0; width: 30px; background: transparent; border-color: transparent; color: #cbcbd1; }
+#pin { width: 32px; padding: 0; }
+#pin[aria-pressed=false] svg { transform: rotate(40deg); }
+#pin[aria-pressed=true] { color: var(--gold); background: #403425; border-color: #a1804e; }
+#pin[aria-pressed=true] svg { fill: currentColor; }
 button#close:hover { background: #673c39; border-color: #77443f; }
 button.primary { color: #261c0d; font-weight: 650; border-color: #f0c887; background: linear-gradient(#f1ce96, #d7a862); }
 button.primary:hover:not(:disabled) { background: #f6d8a3; border-color: #ffdc9f; color: #261c0d; }
@@ -453,6 +458,10 @@ dialog::backdrop { background: #0c0d10ad; }
   .eyebrow, .tips { display: none; }
   header { padding-block: 5px; }
   footer { padding-block: 4px; }
+}
+@container (max-width: 560px) {
+  body:not([data-source]) #paste span { display: none; }
+  body:not([data-source]) #paste { width: 32px; }
 }
 @container (max-width: 490px) {
   header { padding-inline: 10px; gap: 8px; }
