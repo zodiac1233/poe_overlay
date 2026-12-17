@@ -61,7 +61,7 @@ const POE1_BASETYPE_CATEGORY_OVERRIDES: Record<string, string> = {
 // Use whole base names only, without scanning flavour text or stat lines.
 const poe1SpecialBases = Object.keys(POE1_BASETYPE_CATEGORY_OVERRIDES);
 function poe1SpecialCategory(base: string, magic: boolean): string | undefined {
-    const key = base.toLowerCase();
+    const key = base.trim().toLowerCase().replace(/^(?:(?:superior|synthesised)\s+)+/, '');
     if (Object.hasOwn(POE1_BASETYPE_CATEGORY_OVERRIDES, key)) return POE1_BASETYPE_CATEGORY_OVERRIDES[key];
     if (!magic) return;
     const stem = ' ' + key.split(' of ', 1)[0];

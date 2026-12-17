@@ -11,11 +11,11 @@ function extract(name, from, to) {
 test('saving a changed league plus an ineffective gear default rebuilds the search',()=>{
   const project=extract('price/price.ts','async function project(', 'function display(');
   const setup=extract('price/price.ts','setupSettings(context, prefs =>', "for (const id of ['mode', 'preferences'])");
-  const gear={kind:'armour',quality20:false,runes:['Iron Rune']};
-  const context={item:{gear},league:'Standard',quality20:false};
+  const gear={kind:'armour',runes:['Iron Rune']};
+  const context={item:{gear},league:'Standard'};
   let refreshed=[];
   vm.runInNewContext(project+setup,{context,loading:false,league:{value:'Hardcore'},save(){},showMode(){},syncStayOpen(){},
-    setupSettings(ctx,fn){fn({quality20:true});}, applyDefaults:()=>gear,refresh(){refreshed.push(context.league);}});
+    setupSettings(ctx,fn){fn({defaults:{armour:'Iron Rune'}});}, applyDefaults:()=>gear,refresh(){refreshed.push(context.league);}});
   assert.deepEqual(refreshed,['Hardcore']);
 });
 global.window={__overlayVersionMode:'poe2'};

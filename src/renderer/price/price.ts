@@ -31,6 +31,18 @@ const range = select('range');
 const signed = input('signed');
 const includeCorrupted = input('state');
 const help = get('help');
+const cancelPending = document.createElement('button');
+cancelPending.id = 'cancelPending';
+cancelPending.title = 'Cancel this search and keep automatic search enabled';
+cancelPending.setAttribute('aria-label', 'Cancel pending search');
+cancelPending.onclick = () => {
+  if (!due || !current || !context.item) return;
+  unschedule();
+  paused = undefined;
+  updateButtons();
+  preview(context.item, current, conditions(context.item, current, changeFilter));
+  search.focus();
+};
 const search = button('search');
 const open = button('open');
 const modalOpen = () => !!document.querySelector('dialog[open]');
@@ -59,7 +71,7 @@ let manualFilters = false;
 function save() {
   const prefs: PricePreferences = {
     signedInMode: signed.checked, tolerance: Number(beforeBase?.tolerance ?? range.value), searchOnOpen: context.searchOnOpen,
-    editDelay: context.editDelay, quality20: context.quality20, defaults: context.defaults,
+    editDelay: context.editDelay, defaults: context.defaults,
     stayOpen: context.stayOpen, salesExpanded: context.salesExpanded,
     detailedMods: context.detailedMods, pickRules: context.pickRules,
     currencies: context.currencies, tradeOrder: !compare.value,
@@ -86,10 +98,13 @@ function updateButtons() {
   help.classList.toggle('pending', !!due);
   if (current && !loading) {
     const later = Math.max(0, (due - now) / 1000);
-    help.textContent = deferredUntil > now ?
+    if (due) {
+      if (cancelPending.parentElement !== help) help.replaceChildren(cancelPending);
+      cancelPending.textContent = (wait ? 'Trade cooldown · ' : nextAuto > now ? 'Auto delay · ' : '') +
+        (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's ×';
+    } else help.textContent = deferredUntil > now ?
       'Trade cooldown · Next currency in ' + Math.ceil((deferredUntil - now) / 1000) + 's' :
-      busy ? 'Checking Trade…' : due ?
-      (wait ? 'Trade cooldown · ' : nextAuto > now ? 'Auto delay · ' : '') + (intent === 'currency' ? 'Search in ' : 'Auto-search in ') + later.toFixed(later > 5 ? 0 : 1) + 's' :
+      busy ? 'Checking Trade…' :
       context.loggedIn ? (signed.checked ? '' : 'Guest search · Change in Settings') :
       signed.checked ? 'Sign in to use your XileHUD login.' : 'Guest search · Sign in for more complex filters.';
   }
@@ -269,7 +284,7 @@ function draw(newItem: boolean, previousRows = rows) {
   const root = get('rows');
   if (newItem) root.classList.remove('more-properties', 'more-modifiers');
   const position = root.scrollTop;
-  gearPanel(context.item?.gear, context.game, edit => void project(edit), newItem);
+  gearPanel(context.item, context.game, edit => void project(edit), newItem);
   rows = drawFilters(root, context.item!, () => { manualFilters = true; refresh(); });
   const item = context.item!;
   button('pickSettings').disabled = !!beforeBase || !item.pickOptions?.length;
@@ -287,9 +302,9 @@ function draw(newItem: boolean, previousRows = rows) {
 }
 
 async function project(edit: GearEdit, refreshIfUnchanged = false) {
-  if (loading || !context.item?.gear) return;
+  if (loading || (!context.item?.gear && !context.item?.catalyst)) return;
   const gear = context.item.gear;
-  if (edit.quality20 === gear.quality20 && edit.runes.every((r, i) => gear.runes[i] === r)) {
+  if (edit.catalyst === context.item.catalyst?.selected && edit.runes.every((r, i) => gear?.runes[i] === r)) {
     if (refreshIfUnchanged) refresh();
     return;
   }
@@ -302,9 +317,9 @@ async function project(edit: GearEdit, refreshIfUnchanged = false) {
     context.item = response.item;
     draw(false);
   } else {
-    gearPanel(gear, context.game, edit => void project(edit));
+    gearPanel(context.item, context.game, edit => void project(edit));
     refresh('manual');
-    showMessage('Preview unchanged', response.message || 'Try a different rune.');
+    showMessage('Preview unchanged', response.message || 'Try another preview option.');
   }
 }
 
@@ -617,7 +632,7 @@ async function start() {
     if (loginChanged) signed.checked = input('useLogin').checked;
     const gear = context.item?.gear;
     const kind = gear?.kind;
-    const change = gear && kind && (prefs.defaults?.[kind] !== context.defaults?.[kind] || prefs.quality20 !== context.quality20);
+    const change = gear && kind && prefs.defaults?.[kind] !== context.defaults?.[kind];
     Object.assign(context, prefs);
     save();
     showMode(context);

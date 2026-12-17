@@ -33,7 +33,7 @@ import { FeatureService } from './services/featureService.js';
 import { FeatureLoader } from './features/featureLoader.js';
 import type { FeatureConfig } from './features/featureTypes.js';
 import { showFeatureSplash } from './ui/featureSplash.js';
-import { showSettingsSplash, captureSettingsShortcut } from './ui/settingsSplash.js';
+import { showSettingsSplash, captureSettingsShortcut, syncSettingsHotkeys } from './ui/settingsSplash.js';
 import { showOverlayVersionPrompt } from './ui/overlayVersionPrompt.js';
 import { HistoryPrices } from './services/historyPrices.js';
 import { readLocalRates } from './price/localRates.js';
@@ -52,6 +52,8 @@ import { rateLimiter } from './services/rateLimiter.js';
 import { POE1_SOFTCORE_LEAGUE, resolvePoe1Preference } from '../shared/poe1Leagues.js';
 import { POE2_SOFTCORE_LEAGUE, resolvePoe2Preference } from '../shared/poe2Leagues.js';
 import { isOverlayVersion, type OverlayVersion } from '../types/overlayVersion.js';
+
+const PRICE_PREWARM_GRACE_MS = 15_000;
 
 const CATALOG_CATEGORIES = new Set([
     'Currency', 'Stackable_Currency', 'Essences', 'Catalysts', 'Augments', 'Liquid_Emotions',
@@ -153,6 +155,8 @@ class OverlayApp {
     private priceWindow?: PriceWindow;
     private historyPrices?: HistoryPrices;
     private priceReady = false;
+    private quitting = false;
+    private returningToGame = false;
     private priceShortcut = new PriceShortcut(globalShortcut, () => !!this.priceWindow?.focused, () => void this.handleItemHotkey('price'));
     private modPopoutWindows: Set<BrowserWindow> = new Set();
     private historyPopoutWindow: BrowserWindow | null = null;
@@ -471,9 +475,12 @@ class OverlayApp {
 
             this.updateSplash('Creating tray');
             this.priceShortcut.onGameActive = active => this.prepareItemWindows(active);
-            app.once('before-quit', () => this.priceShortcut.dispose());
-            this.priceReady = !bindingError(this.getPriceHotkey(), this.getHotkeyKey())
-                && this.priceShortcut.set(this.getPriceHotkey());
+            app.once('before-quit', () => {
+                this.quitting = true;
+                this.priceShortcut.dispose();
+                this.priceWindow?.shutdown();
+            });
+            this.syncPriceShortcut(false);
             this.createAppTray();
             this.updateSplash('Registering shortcuts');
             this.registerShortcuts();
@@ -643,8 +650,10 @@ class OverlayApp {
 
             // Auto clean on quit
             app.on('will-quit', () => {
+                this.quitting = true;
                 this.activeCapture?.abort();
-                this.priceWindow?.close();
+                this.priceShortcut.dispose();
+                this.priceWindow?.shutdown();
                 try { globalShortcut.unregisterAll(); } catch {}
                 try { this.removeUiohookMouseDown?.(); } catch {}
                 this.removeUiohookMouseDown = null;
@@ -1002,17 +1011,21 @@ class OverlayApp {
         return this.levelingWindow;
     }
 
+    private getSavedGuideHotkeys(): string[] {
+        const saved = this.settingsService?.get(this.overlayVersion === 'poe1' ? 'levelingWindowPoe1' : 'levelingWindowPoe2');
+        if (!saved) return [];
+        const bindings: unknown[] = Object.values(saved.hotkeys ?? {});
+        if (Array.isArray(saved.customHotkeys)) bindings.push(...saved.customHotkeys.map(entry => entry?.hotkey));
+        return bindings.filter((key): key is string => typeof key === 'string' && !!key.trim() && !/^not set$/i.test(key.trim()));
+    }
+
     private registerSavedGuideHotkeys(): void {
         if (this.levelingOnlyMode || this.levelingWindow || !this.settingsService) return;
         try {
             const tools = this.featureService?.getConfig().tools;
             const poe1 = this.overlayVersion === 'poe1';
             if (!tools?.enabled || !(poe1 ? tools.subcategories.poe1Leveling : tools.subcategories.poe2Leveling)) return;
-            const saved = this.settingsService.get(poe1 ? 'levelingWindowPoe1' : 'levelingWindowPoe2');
-            if (!saved) return;
-            const bindings = Object.values(saved.hotkeys ?? {});
-            if (Array.isArray(saved.customHotkeys)) bindings.push(...saved.customHotkeys.map(entry => entry?.hotkey));
-            if (!bindings.some(key => typeof key === 'string' && key.trim() && !/^not set$/i.test(key.trim()))) return;
+            if (!this.getSavedGuideHotkeys().length) return;
             // The controller registers shortcuts without opening the guide.
             this.ensureLevelingWindow();
         } catch (error) {
@@ -1688,17 +1701,29 @@ class OverlayApp {
     private persistImageCacheMap() { this.imageCache.persist(); }
     private async downloadImageToCache(url: string): Promise<string | null> { return this.imageCache.download(url); }
 
+    private isSameGame(active: GameWindow | null | undefined, expected: GameWindow): active is GameWindow {
+        return !!active && active.hwnd === expected.hwnd && active.pid === expected.pid;
+    }
+
     // Prepare only empty UI while the game owns the shortcut. Item data,
     // sign-in checks and Trade stay behind an explicit lookup.
     private prepareItemWindows(active: boolean) {
+        if (this.quitting) {
+            this.priceWindow?.shutdown();
+            return;
+        }
         if (!active) {
-            this.priceWindow?.discardPrepared();
+            this.priceWindow?.discardPrepared(PRICE_PREWARM_GRACE_MS);
             return;
         }
         if (this.priceWindow?.open) return;
         this.ensureTargetIndicatorWindow();
+        if (this.priceWindow) {
+            this.priceWindow.prepare();
+            return;
+        }
         void import('./price/priceWindow.js').then(({ PriceWindow }) => {
-            if (!this.priceShortcut.enabledInGame || this.priceWindow?.open) return;
+            if (this.quitting || !this.priceShortcut.enabledInGame || this.priceWindow?.open) return;
             (this.priceWindow ??= new PriceWindow()).prepare();
         }).catch(() => console.warn('[Price] Will load the price panel on demand'));
     }
@@ -1709,7 +1734,17 @@ class OverlayApp {
             if (action !== 'price' || this.priceWindow.visible) this.priceWindow.close(true);
             return;
         }
-        const game = foregroundGame();
+        let game = foregroundGame();
+        if (!game && this.priceWindow?.stayOpen && this.priceWindow.focused) {
+            if (hasOpenOverlayDialog() || this.returningToGame || this.activeCapture) return;
+            this.returningToGame = true;
+            try {
+                game = await this.priceWindow.returnToGame();
+            } finally {
+                this.returningToGame = false;
+            }
+            if (!game) return;
+        }
         if (action === 'price' && !game) return;
         const capture = ItemCapture.start(this.activeCapture);
         if (!capture) return;
@@ -1719,7 +1754,7 @@ class OverlayApp {
             // Outside the game, Craft can still open the last saved view.
             if (game !== null) {
                 const { text, cursor, dismissMarker } = await this.captureItem(capture, game);
-                if (capture.signal.aborted || (game && foregroundGame()?.hwnd !== game.hwnd)) return;
+                if (capture.signal.aborted || (game && !this.isSameGame(foregroundGame(), game))) return;
                 if (action === 'price') {
                     if (text && game) keepMarker = await this.openPrice({ game, cursor, text, capture, dismissMarker });
                     return;
@@ -1737,7 +1772,7 @@ class OverlayApp {
                 }
             }
             await capture.released;
-            if (capture.signal.aborted || (game && foregroundGame()?.hwnd !== game.hwnd)) return;
+            if (capture.signal.aborted || (game && !this.isSameGame(foregroundGame(), game))) return;
             if (!this.isOverlayVisible && !this.restoreLastOverlayView({ focus: true })) {
                 this.showDefaultOverlay({ focus: true });
             }
@@ -1762,7 +1797,7 @@ class OverlayApp {
         const dismissMarker = () => {
             if (revision === this.indicatorRevision) this.hideTargetIndicator();
         };
-        const focused = () => !capture.signal.aborted && (!game || foregroundGame()?.hwnd === game.hwnd);
+        const focused = () => !capture.signal.aborted && (!game || this.isSameGame(foregroundGame(), game));
         const text = await capture.read({
             clipboard, sequence: clipboardSequence,
             sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown),
@@ -2190,7 +2225,31 @@ class OverlayApp {
     }
 
     private getPriceHotkey(): string {
-        return priceBinding(this.settingsService?.get('priceHotkey'), this.getHotkeyKey());
+        return priceBinding(this.settingsService?.get('priceHotkey'), this.getHotkeyKey(), {
+            reserved: this.getSavedGuideHotkeys(),
+            levelingOnly: this.levelingOnlyMode
+        });
+    }
+
+    private syncPriceShortcut(refreshUi = true): void {
+        if (this.quitting) return;
+        const priceKey = this.getPriceHotkey();
+        this.priceReady = !bindingError(priceKey, this.getHotkeyKey())
+            && this.priceShortcut.set(priceKey);
+        if (!this.priceReady) {
+            this.priceShortcut.set('');
+            this.priceWindow?.discardPrepared();
+        } else if (!priceKey) {
+            this.priceWindow?.discardPrepared();
+        }
+        if (refreshUi) {
+            this.createAppTray();
+            syncSettingsHotkeys({
+                currentHotkey: this.getHotkeyKey(),
+                priceHotkey: priceKey,
+                priceReady: this.priceReady
+            });
+        }
     }
 
     private saveHotkey(newKey: string, kind: 'craft' | 'price' = 'craft'): string | undefined {
@@ -2199,31 +2258,35 @@ class OverlayApp {
         const unavailable = 'Shortcut unavailable. Choose another key or free it in the other app.';
         if (kind === 'price') {
             if (!this.priceShortcut.set(newKey)) return unavailable;
+            if (!newKey) this.priceWindow?.discardPrepared();
             this.priceReady = true;
             this.settingsService?.set('priceHotkey', newKey);
+            this.createAppTray();
+            syncSettingsHotkeys({
+                currentHotkey: this.getHotkeyKey(),
+                priceHotkey: this.getPriceHotkey(),
+                priceReady: this.priceReady
+            });
         } else {
             if (!newKey || !this.registerShortcuts(newKey)) return unavailable;
-            if (this.settingsService?.get('priceHotkey') === undefined) {
-                this.settingsService?.set('priceHotkey', this.getPriceHotkey());
-            }
             this.settingsService?.set('hotkey', { key: newKey });
+            this.syncPriceShortcut();
         }
-        this.createAppTray();
     }
 
     // Only the tray opens an empty panel for an intentional paste.
     private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; capture: ItemCapture; dismissMarker: () => void }): Promise<boolean> {
         if (this.priceWindow?.open) {
             if (!this.priceWindow.stayOpen) { this.priceWindow.close(!!item); return false; }
-            if (!item || (!item.capture.signal.aborted && foregroundGame()?.hwnd === item.game.hwnd)) {
-                return this.priceWindow.revisit(item?.text, item?.dismissMarker);
+            if (!item || (!item.capture.signal.aborted && this.isSameGame(foregroundGame(), item.game))) {
+                return this.priceWindow.revisit(item?.text, item?.dismissMarker, item?.game);
             }
             return false;
         }
         if (!this.settingsService) return false;
         try {
             const { PriceWindow } = await import('./price/priceWindow.js');
-            if (item && (item.capture.signal.aborted || foregroundGame()?.hwnd !== item.game.hwnd)) return false;
+            if (item && (item.capture.signal.aborted || !this.isSameGame(foregroundGame(), item.game))) return false;
             this.startupWindowChosen = true;
             this.priceWindow ??= new PriceWindow();
             this.priceWindow.show({
@@ -2390,6 +2453,9 @@ class OverlayApp {
     // IPC handlers
     private setupIPC() {
         ipcMain.handle('get-bundled-image-path', (_event, localPath: string) => this.bundledImageUrl(localPath));
+        const resyncGuideHotkeys = () => setImmediate(() => this.syncPriceShortcut());
+        ipcMain.on('leveling-hotkey-update', resyncGuideHotkeys);
+        ipcMain.on('leveling-custom-hotkeys-update', resyncGuideHotkeys);
         // Shared by the overlay, guide and settings. Register once per app.
         ipcMain.on('settings-install-update-now', () => {
             if (!this.updateDownloaded) return;

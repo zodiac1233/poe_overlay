@@ -9,9 +9,10 @@ import { clusterBase, suggestItemLevel } from './itemLevel.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
 import { damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
+import { catalystMark, catalystPreview, catalystScale, catalystTags, scaleRoll } from './catalysts.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
-export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'alternatives' | 'inverted' | 'option' | 'template' | 'pair'>;
+export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'alternatives' | 'inverted' | 'option' | 'template' | 'pair' | 'origins'> & { mixed?: boolean };
 
 export interface PricePlan {
   card: PriceItem;
@@ -43,6 +44,7 @@ export const categories: Record<string, string> = {
 };
 
 interface Line {
+  tags?: string[];
   block: number;
   label: string;
   source: ModSource;
@@ -76,6 +78,7 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string, kn
         const side = line.match(/\b(prefix|suffix)\b/i)?.[1].toLowerCase();
         info = {
           block: ++blockId,
+          tags: line.match(/\s[—–-]\s+([^}]+)\}/)?.[1].split(',').map(t => t.trim()),
           bloodforged: /\b(?:Bloodforged|Bloodmark)\b/i.test(line) || undefined,
           source: (kind?.toLowerCase() as ModSource) || 'explicit',
           side: side === 'prefix' ? 'Prefix' : side === 'suffix' ? 'Suffix' : undefined,
@@ -179,7 +182,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const gem = rarity === 'Gem';
   const gear = /^(Normal|Rare|Magic|Unique|Relic)$/i.test(rarity);
   const catalog = priceCatalog(game);
-  const unidentified = /^Unidentified(?: \(Tier \d+\))?$/mi.test(raw);
+  const statusText = parts.flat().join('\n');
+  const unmodifiable = /^(?:Unmodifiable$|Modifiable only with )/mi.test(statusText);
+  const unidentified = /^Unidentified(?: \(Tier \d+\))?$/mi.test(statusText);
   const displayed = header[3] || header[2];
   const name = header[3] ? header[2] : '';
   const tieredMap = itemClass === 'Maps' || itemClass === 'Waystones';
@@ -204,8 +209,8 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   if (!base && !category) throw Error('Could not identify the base. Try copying with Ctrl+C.');
   const itemLevel = Number(raw.match(/^Item Level: (\d+)/mi)?.[1]) || undefined;
   const card: PriceItem = {
-    revision, itemClass, name, base, rarity, itemLevel, corrupted: /^(?:Twice )?Corrupted$/mi.test(raw),
-    mirrored: /^Mirrored$/mi.test(raw), sanctified: /^Sanctified$/mi.test(raw),
+    revision, itemClass, name, base, rarity, itemLevel, corrupted: /^(?:Twice )?Corrupted$/mi.test(statusText),
+    mirrored: /^Mirrored$/mi.test(statusText), sanctified: /^Sanctified$/mi.test(statusText),
     unidentified, canRelaxBase: !!category && !unique && !!base && !tieredMap,
     blight: itemClass !== 'Maps' ? undefined : /^Blight-ravaged /i.test(displayed) ? 'ravaged'
       : /^Blighted /i.test(displayed) ? 'blighted' : undefined,
@@ -295,9 +300,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const knownUniqueBlock = (lines: string[]) => lines.some((line, i) =>
     [1, ...catalog.continuationSizes(line)].some(size => i + size <= lines.length &&
       catalog.resolve(parseRoll(lines.slice(i, i + size).join('\n')), 'explicit', scope)));
-  let mods = gear && !unidentified ? modifierLines(parts, unique, itemClass, knownUniqueBlock) : [];
+  let mods = gear ? modifierLines(parts, unique, itemClass, knownUniqueBlock).filter(m => !unidentified || m.source === 'enchant' || m.source === 'implicit') : [];
   const rolls = damage && damageRolls(mods.filter(m => m.source !== 'rune').map(m => parseRoll(m.label).label));
-  const projection = gear && !/^Unmodifiable$/mi.test(raw) && previewEquipment(card, game, headerText, mods, prefs, edit);
+  const projection = gear && !unmodifiable && previewEquipment(card, game, headerText, mods, prefs, edit);
   if (projection) {
     for (const [property, value] of Object.entries(projection.next)) {
       const key = 'p-' + property;
@@ -316,6 +321,11 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         prop(property, label, group, value, step, fixed);
         card.filters[card.filters.length - 1].original = 0;
       }
+      const projected = row ?? card.filters.find(f => f.key === key);
+      if (projected && projection.qualityPreview && /^(?:quality|ar|ev|es|ward|dps|pdps)$/.test(property) &&
+          (projection.unpolished?.[property] ?? projected.original) !== value) {
+        projected.qualityPreview = projection.qualityPreview;
+      }
     }
     if (projection.effects) {
       mods = mods.filter(m => m.source !== 'rune');
@@ -323,16 +333,21 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       mods.unshift(...additional);
     }
   }
+  const catalyst = gear && !unmodifiable ? catalystPreview(card, game, headerText, mods, edit?.catalyst) : undefined;
+  const mark = catalyst?.selected ? catalystMark(game, catalyst) : undefined;
+  let pool: ReturnType<typeof catalystTags> | undefined;
   addOpenAffixes(plan, mods);
   const matches = new Map<string, PriceFilter>();
   const properties = new Map(card.filters.map(row => [row.key, row]));
   const resistance: PriceFilter = { key: 'total-res', label: 'Total elemental resistance %', source: 'total' };
+  const nativeRes: PriceFilter = { key: 'native-res', label: 'Explicit + implicit elemental resistance %', source: 'total' };
   const lastBlock = new Map<string, number>();
-  let totalRes = 0, resLines = 0;
+  let totalRes = 0, originalRes = 0, native = 0, copiedNative = 0;
   let index: ReturnType<typeof tierIndex> | undefined;
   if (readTiers && gear && !unique && parsed.itemClass === itemClass && parsed.category && parsed.category !== 'unknown') {
     try {
       const sections = await readTiers(parsed.category);
+      if (mark) pool = catalystTags(sections);
       recoverTiers(mods, sections);
       const scopeKey = JSON.stringify([game, scope]);
       const cached = tierIndexes.get(sections);
@@ -347,7 +362,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     } catch { /* Copied bounds remain available without a local catalog. */ }
   }
   for (let i = 0; i < Math.min(mods.length, 80); i++) {
-    const { block, ...mod } = mods[i];
+    const { block, tags, ...mod } = mods[i];
     let roll = parseRoll(mod.label);
     let match = catalog.resolve(roll, mod.source, scope);
     for (const size of catalog.continuationSizes(roll.label)) {
@@ -361,19 +376,44 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       i += size - 1;
       break;
     }
+    const copiedLabel = roll.label;
+    const scale = catalyst?.selected && match && !roll.label.includes('\n') ?
+      catalystScale(catalyst, mods[i], pool) : undefined;
+    if (match && scale) {
+      const label = scaleRoll(mod.label, match, scale);
+      const projected = parseRoll(label);
+      const resolved = catalog.resolve(projected, mod.source, scope);
+      if (resolved?.id === match.id) {
+        mods[i].label = label;
+        match = resolved;
+        roll = projected;
+      }
+    }
+    originalRes += elementalResistance(copiedLabel) ?? 0;
     const res = elementalResistance(roll.label);
+    const nativeSource = mod.source === 'explicit' || mod.source === 'implicit';
     if (res !== undefined) {
       totalRes += res;
-      resLines++;
+      if (nativeSource) {
+        native += res;
+        copiedNative += elementalResistance(copiedLabel) ?? 0;
+      }
     }
     const key = 'm-' + card.filters.length;
     const row: PriceFilter = { ...mod, label: roll.label, key };
+    if (roll.label !== copiedLabel) {
+      row.copiedLabel = copiedLabel;
+      row.qualityPreview = mark;
+    }
     // Collect before merging Trade IDs so each actual affix retains its roll
     // and tier. A hybrid can affect several totals, but only once per total.
     if (mod.source !== 'rune') {
       const keys = localProperties(roll.label);
       const totals = keys.map(k => properties.get('p-' + k));
-      if (res !== undefined) totals.push(resistance);
+      if (res !== undefined) {
+        totals.push(resistance);
+        if (nativeSource) totals.push(nativeRes);
+      }
       if (mod.tier) for (const total of totals) {
         if (!total || lastBlock.get(total.key) === block) continue;
         lastBlock.set(total.key, block);
@@ -396,14 +436,26 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.bounds = bounds;
       index?.attach(row, match, roll.label, mod.affix
         ? mods.filter(line => line.block === block).map(line => parseRoll(line.label).label) : undefined);
+      if (scale && row.tierGroups) {
+        row.tierGroups = row.tierGroups.map(g => ({ ...g,
+          choices: g.choices.map(c => ({ ...c, min: scale(c.min, true), max: scale(c.max, true) })) }));
+      }
       copiedRange(row, block);
       row.fixed = /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
       if (option == null && value != null) {
         const existing = matches.get(id);
         if (existing && existing.value !== undefined) {
+          if (existing.copiedLabel || row.copiedLabel) {
+            existing.copiedLabel = (existing.copiedLabel ?? existing.label) + ' + ' + copiedLabel;
+            existing.qualityPreview = mark;
+          }
           existing.label += ' + ' + roll.label;
           if (!row.secondary) existing.secondary = false;
           const prior = targets.get(existing.key);
+          if (prior && 'id' in prior) {
+            prior.origins ??= match.origins;
+            if (row.source !== existing.source) prior.mixed = true;
+          }
           const sign = prior && 'id' in prior && !!prior.inverted !== inverted ? -1 : 1;
           mergeTiers(existing, row, sign);
           if (row.bloodforged) existing.bloodforged = true;
@@ -422,7 +474,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
         }
         matches.set(id, row);
       }
-      targets.set(key, { id, inverted, option, template: match.template, pair: match.pair, alternatives: match.alternatives });
+      targets.set(key, { id, inverted, option, template: match.template, pair: match.pair, alternatives: match.alternatives, origins: match.origins });
     }
     card.filters.push(row);
   }
@@ -433,10 +485,23 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.minimumSuggested = Math.floor(row.value / 100) * 100;
     }
   }
-  if (totalRes > 0 && resLines > 1) {
+  if (totalRes > 0) {
     resistance.value = totalRes;
+    if (mark && originalRes !== totalRes) {
+      resistance.original = originalRes;
+      resistance.qualityPreview = mark;
+    }
     const first = card.filters.findIndex(r => r.source !== 'property');
     card.filters.splice(first, 0, resistance);
+    if (native > 0) {
+      nativeRes.value = native;
+      if (mark && copiedNative !== native) {
+        nativeRes.original = copiedNative;
+        nativeRes.qualityPreview = mark;
+      }
+      card.filters.splice(first + 1, 0, nativeRes);
+      targets.set(nativeRes.key, { id: 'native-res', inverted: false, template: nativeRes.label });
+    }
     targets.set(resistance.key, { id: 'pseudo.pseudo_total_elemental_resistance', inverted: false, template: '#% Total elemental resistance' });
   }
   // Keep all values for projections, comparisons and manual searches.
@@ -455,7 +520,23 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   if (!unidentified && gear) {
     attachPropertyRolls(card, headerText, mods, index?.propertyFamilies ?? [], projection ? projection.before : undefined);
   }
+  if (mark && catalyst) {
+    const quality = properties.get('p-quality');
+    if (quality) quality.label = 'Copied quality %';
+    // Pool tier bounds are unqualified even if the copied jewellery already
+    // has quality. Scale only fresh choices, never the projected current roll.
+    for (const group of card.propertyRolls?.groups ?? []) {
+      if (!group.keys.includes('total-res') || !group.choices.some(c => c.requiredLevel !== undefined)) continue;
+      const apply = (label: string) => {
+        if (elementalResistance(label) == null) return label;
+        const scale = catalystScale({ ...catalyst, quality: 0 }, { label, source: 'explicit',
+          side: group.side === 'S' ? 'Suffix' : 'Prefix' }, pool);
+        return scale ? label.replace(/^([+-]?)(\d+)/, (_, sign, n) => sign + scale(Number(n), true)) : label;
+      };
+      group.choices = group.choices.map(c => ({ ...c, min: c.min.map(apply), max: c.max.map(apply) }));
+    }
+  }
   autoPick(card, rolls);
-  suggestItemLevel(plan, parsed, index?.breakpoints ?? [], /^Unmodifiable$/mi.test(raw));
+  suggestItemLevel(plan, parsed, index?.breakpoints ?? [], unmodifiable);
   return plan;
 }

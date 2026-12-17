@@ -1,5 +1,5 @@
-import type { PropertyGroup, PropertyTier } from '../../shared/priceStats';
-import { chooseBound } from './pickers';
+import { propertyRange, type PropertyGroup, type PropertyTier } from '../../shared/priceStats';
+import { chooseBound, linkedProperties } from './pickers';
 import { adjustValue, suggestedRange, type PriceItem, type PriceFilter, type PriceSelection, type Range } from '../../shared/price';
 import { filterSide, groupAffixes } from './affixes';
 
@@ -72,7 +72,7 @@ export class FilterRow {
   private values: Partial<Record<keyof Range, HTMLInputElement>> = {};
   private edited = false;
   private rolls: Partial<Record<keyof Range, Map<PropertyGroup, PropertyTier | null>>> = {};
-  constructor(readonly filter: PriceFilter, private onChange: () => void, item: PriceItem) {
+  constructor(readonly filter: PriceFilter, private onChange: () => void, item: PriceItem, rows: FilterRow[]) {
     const { key, label, value, source, unavailable } = filter;
     this.el.dataset.key = key;
     if (filter.secondary) this.el.classList.add('secondary');
@@ -93,6 +93,15 @@ export class FilterRow {
       }
       main.append(element('b', String(value) + suffix));
     }
+    if (filter.qualityPreview) {
+      const mark = element('img', '', 'quality-mark');
+      mark.src = 'local-image:///' + filter.qualityPreview.image;
+      mark.alt = mark.title = filter.qualityPreview.title;
+      main.append(mark);
+      main.title = mark.title + (filter.copiedLabel ? '\nCopied: ' + filter.copiedLabel : '');
+      if (filter.copiedLabel) main.classList.add('catalysed');
+    }
+    if (key === 'native-res') main.title = 'Adds a separate requirement for explicit and implicit resistances only. Excludes runes and other sources.';
     text.append(main);
     annotate(filter, text);
     wrapper.append(this.checkbox, text);
@@ -169,6 +178,19 @@ export class FilterRow {
               this.values[side]!.value = String(range[side]);
               this.rolls[side] = rolls;
             }
+            if (rolls) {
+              const linked = linkedProperties(item, key);
+              for (const other of rows) {
+                if (other === this || !linked.includes(other.filter.key)) continue;
+                const next = propertyRange(item, other.filter.key, rolls);
+                for (const side of fields) {
+                  if (range[side] === undefined || !other.values[side]) continue;
+                  other.values[side]!.value = String(next[side]);
+                  other.rolls[side] = new Map(rolls);
+                }
+                other.edited = true;
+              }
+            }
             this.edited = this.checkbox.checked = true;
             onChange();
           }, this.rolls[field]);
@@ -192,7 +214,7 @@ export class FilterRow {
   // identity, not array index. Original roll suggestions change with the item.
   get identity() {
     const f = this.filter;
-    return f.source === 'property' || f.source === 'total' ? f.key : [f.source, f.label, f.side, f.affix].join('|');
+    return f.source === 'property' || f.source === 'total' ? f.key : [f.source, f.copiedLabel ?? f.label, f.side, f.affix].join('|');
   }
 
   restore(old: FilterRow, includeChecks: boolean) {
@@ -203,6 +225,7 @@ export class FilterRow {
     for (const key of fields) {
       const input = this.values[key];
       if (input) input.value = old.values[key]?.value ?? '';
+      if (this.filter === old.filter && old.rolls[key]) this.rolls[key] = new Map(old.rolls[key]);
     }
   }
 
@@ -236,7 +259,7 @@ export class FilterRow {
     const { min, max } = selected;
     if (this.filter.key === 'p-lvl' && (!max || error)) error = 'Choose a maximum required level from 1 to 100.';
     if (min !== undefined && max !== undefined && min > max) error = 'Minimum cannot exceed maximum.';
-    if (!error && min === undefined && max === undefined && this.filter.source === 'property') {
+    if (!error && min === undefined && max === undefined && (this.filter.source === 'property' || this.filter.key === 'native-res')) {
       error = 'Enter a minimum or maximum for ' + this.filter.label + '.';
     }
     this.el.classList.toggle('invalid', !!error);
@@ -254,7 +277,7 @@ export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => 
   for (const filter of item.filters) {
     if (filter.source === 'rune' || filter.hiddenSocketCount) continue;
     if (filter.key === 'p-ilvl') {
-      const row = new FilterRow(filter, onChange, item);
+      const row = new FilterRow(filter, onChange, item, rows);
       level.append(row.el);
       rows.push(row);
       continue;
@@ -298,7 +321,7 @@ export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => 
         else line.classList.add('implicit-divider');
         root.append(line);
       }
-      const row = new FilterRow(filter, onChange, item);
+      const row = new FilterRow(filter, onChange, item, rows);
       if (group === 'Modifiers') {
         row.el.classList.add('modifier');
         if (filter.source !== 'implicit') row.el.dataset.side = filterSide(filter) ?? 'other';

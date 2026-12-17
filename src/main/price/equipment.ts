@@ -314,8 +314,8 @@ export function previewEquipment(card: PriceItem, game: OverlayVersion, header: 
   const fixed = corrupted || sanctified || mirrored;
   const clean = mods.map(m => ({ source: m.source, label: parseRoll(m.label).label }));
   const quality = card.filters.find(row => row.key === 'p-quality')?.value ?? 0;
-  const canImprove = !fixed && !unidentified && quality < 20 && !/^Quality \(/mi.test(header)
-    && !clean.some(m => /(?:quality .*instead|quality (?:does not|cannot)|per \d+% quality|no (?:physical damage|quality))/i.test(m.label))
+  const canImprove = slot === itemClass && !fixed && !unidentified && quality < 20 && !/^Quality \(/mi.test(header)
+    && !clean.some(m => /(?:quality .*instead|quality (?:does not|cannot)|cannot (?:have|gain|be modified by) quality|maximum quality is (?:[01]?\d)%|per \d+% quality|no (?:physical damage|quality))/i.test(m.label))
     && card.filters.some(f => ['p-ar', 'p-ev', 'p-es', 'p-pdps', 'p-ward'].includes(f.key));
   if (!poe2 && !canImprove) return;
   const tokens = header.match(/^Sockets:[ \t]*([SJG \t]*)$/mi)?.[1]?.toUpperCase() ?? '';
@@ -369,8 +369,7 @@ export function previewEquipment(card: PriceItem, game: OverlayVersion, header: 
     if (limits.has(limit)) throw Error('Choose only one ' + limit + '.');
     limits.add(limit);
   }
-  const quality20 = canImprove && (edit ? edit.quality20 === true : prefs?.quality20 === true);
-  const gear: PriceGear = { kind, sockets, capacity, quality, quality20, canImprove, choices, locked, original: names, runes, notes };
+  const gear: PriceGear = { kind, sockets, capacity, quality, canImprove, choices, locked, original: names, runes, notes };
   if (uncertain.length) {
     gear.uncertain = runes.map((r, i) => !!uncertain[i] && names[i] === r);
     if (gear.uncertain.some(Boolean)) notes.push('Several augments give this bonus. Outlined sockets show an estimate.');
@@ -378,7 +377,7 @@ export function previewEquipment(card: PriceItem, game: OverlayVersion, header: 
   card.gear = gear;
   const changed = runes.some((n, i) => n !== names[i]);
   const split = copied.length !== runeLines.length;
-  if (!changed && !quality20 && !split) return;
+  if (!changed && !canImprove && !split) return;
   const scale = (name: string) => otherLines.reduce((v, l) => {
     const m = l.match(/^(\d+)% increased effect of Socketed (Runes|Augment Items|Soul Cores)$/i);
     if (!m || (/^Runes$/i.test(m[2]) && !/\bRune\b/.test(name)) ||
@@ -393,5 +392,11 @@ export function previewEquipment(card: PriceItem, game: OverlayVersion, header: 
     if (count > sockets) notes.push('Assumes ' + (count - sockets) + ' additional socket' + (count - sockets > 1 ? 's' : '') + '.');
     next.rune_sockets = count;
   }
-  return { next, before: runeLines, effects: changed || split ? effects : undefined };
+  // Isolate the quality contribution even when runes change at the same time.
+  const unpolished = canImprove && changed ? projectStats(card, header, otherLines, runeLines, effects, false) : undefined;
+  const qualityPreview = canImprove ? {
+    image: (poe2 ? '' : 'poe1/') + 'currency/' + (isArmour ? 'armourers_scrap' : 'blacksmiths_whetstone') + '.webp',
+    title: '20% quality preview · copied at ' + quality + '%'
+  } : undefined;
+  return { next, unpolished, qualityPreview, before: runeLines, effects: changed || split ? effects : undefined };
 }

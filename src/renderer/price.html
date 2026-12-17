@@ -81,8 +81,8 @@
                 <span id="runeTitle"></span>
               </button>
               <label id="stateBox" title="Checked includes all items. Unchecked excludes corrupted items."><input type="checkbox" id="state">Include corrupted</label>
-              <label id="qualityLabel"><input type="checkbox" id="quality20">20% quality</label>
-              <button id="asCopied" title="Restore the copied sockets and quality" aria-label="As copied">↺</button>
+              <select id="catalyst" hidden aria-label="Catalyst quality preview"></select>
+              <button id="asCopied" title="Restore copied augments and catalyst" aria-label="As copied">↺</button>
               <select id="status" aria-label="Listing type" title="Listing type">
                 <option value="securable">Instant buyout</option>
                 <option value="available">Buyout + online</option>
@@ -169,7 +169,6 @@
         <label id="loginPreference" hidden><input type="checkbox" id="useLogin">Use XileHUD login for Trade searches</label>
         <h3>Item preview</h3>
         <label><input type="checkbox" id="detailedMods">Show modifier details on a second line</label>
-        <label><input type="checkbox" id="defaultQuality">Preview 20% quality when possible</label>
         <div id="runeDefaults">
           <label class="setting-field">Martial weapons<select id="defaultWeapon"></select></label>
           <label class="setting-field">Armour<select id="defaultArmour"></select></label>

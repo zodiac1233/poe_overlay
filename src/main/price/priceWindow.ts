@@ -57,7 +57,6 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
     salesExpanded: prefs?.salesExpanded === true,
     searchOnOpen: prefs?.searchOnOpen === true,
     editDelay: editDelays.find(t => t === prefs?.editDelay) ?? 0,
-    quality20: prefs?.quality20 === true,
     detailedMods: prefs?.detailedMods === true,
     defaults: game === 'poe2' ? validDefaults(prefs?.defaults) : undefined,
     pickRules: savedRules(prefs?.pickRules),
@@ -81,9 +80,26 @@ function selectionMessage(error: unknown) {
   return error instanceof SelectionError ? error.message : 'Could not open this search. Try fewer filters.';
 }
 
+const SALES_CACHE_TTL_MS = 60_000;
+
+function sameGame(active: GameWindow | null | undefined, expected: GameWindow): active is GameWindow {
+  return !!active && active.hwnd === expected.hwnd && active.pid === expected.pid;
+}
+
 export class PriceWindow {
   private win?: BrowserWindow;
   private dispose?: (restore: boolean) => void;
+  private restoreGame?: () => Promise<GameWindow | undefined>;
+  private rebindSource?: (source: GameWindow) => void;
+  private discardTimer?: NodeJS.Timeout;
+  private salesCache?: {
+    reader: ReturnType<typeof saleReader>;
+    pathFor?: (league: string) => string;
+    timer?: NodeJS.Timeout;
+    expiresAt?: number;
+  };
+
+  constructor(private readonly salesCacheTtlMs = SALES_CACHE_TTL_MS) {}
 
   private pinned = false;
   get stayOpen() { return this.open && this.pinned; }
@@ -91,9 +107,59 @@ export class PriceWindow {
   get visible() { return this.open && !!this.win?.isVisible(); }
   get focused() { return this.open && !!this.win?.isFocused(); }
   close(restore = false) { this.dispose?.(restore); }
+  returnToGame() { return this.restoreGame?.() ?? Promise.resolve(undefined); }
 
   private prepared?: ReturnType<PriceWindow['createPage']>;
   private dismissMarker?: () => void;
+
+  private acquireSaleReader(pathFor: (league: string) => string) {
+    if (this.salesCache?.expiresAt !== undefined && Date.now() >= this.salesCache.expiresAt) {
+      this.clearSalesCache();
+    }
+    if (this.salesCache) {
+      clearTimeout(this.salesCache.timer);
+      this.salesCache.timer = undefined;
+      this.salesCache.expiresAt = undefined;
+      this.salesCache.pathFor = pathFor;
+    } else {
+      const cache: NonNullable<PriceWindow['salesCache']> = {
+        pathFor,
+        reader: saleReader(league => cache.pathFor!(league))
+      };
+      this.salesCache = cache;
+    }
+    const cache = this.salesCache;
+    return (league: string) => {
+      if (this.salesCache !== cache) return Promise.resolve([]);
+      cache.pathFor = pathFor;
+      return cache.reader(league);
+    };
+  }
+
+  private scheduleSalesExpiry() {
+    const cache = this.salesCache;
+    if (!cache || this.open) return;
+    cache.pathFor = undefined;
+    clearTimeout(cache.timer);
+    if (this.salesCacheTtlMs <= 0) {
+      this.clearSalesCache();
+      return;
+    }
+    cache.expiresAt = Date.now() + this.salesCacheTtlMs;
+    cache.timer = setTimeout(() => {
+      if (this.salesCache === cache) this.clearSalesCache();
+    }, this.salesCacheTtlMs);
+    cache.timer.unref?.();
+  }
+
+  private clearSalesCache() {
+    const cache = this.salesCache;
+    this.salesCache = undefined;
+    if (!cache) return;
+    clearTimeout(cache.timer);
+    cache.timer = undefined;
+    cache.pathFor = undefined;
+  }
 
   // Only the static page is prepared. Its first IPC waits for a real
   // lookup, and each page handles one opening before being destroyed.
@@ -131,33 +197,65 @@ export class PriceWindow {
   }
 
   prepare() {
+    clearTimeout(this.discardTimer);
+    this.discardTimer = undefined;
     if (this.open || this.prepared) return;
     const page = this.prepared = this.createPage(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
     page.win.once('closed', () => {
-      if (this.prepared === page) this.prepared = undefined;
+      if (this.prepared === page) {
+        this.prepared = undefined;
+        clearTimeout(this.discardTimer);
+        this.discardTimer = undefined;
+      }
     });
   }
 
-  discardPrepared() {
+  discardPrepared(graceMs = 0) {
+    if (!this.prepared) {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = undefined;
+      return;
+    }
+    if (graceMs > 0) {
+      if (this.discardTimer) return;
+      this.discardTimer = setTimeout(() => {
+        this.discardTimer = undefined;
+        this.discardPrepared();
+      }, graceMs);
+      this.discardTimer.unref?.();
+      return;
+    }
+    clearTimeout(this.discardTimer);
+    this.discardTimer = undefined;
     const page = this.prepared;
     this.prepared = undefined;
-    if (page && !page.win.isDestroyed()) page.win.destroy();
+    if (!page.win.isDestroyed()) page.win.destroy();
   }
 
-  revisit(text?: string, dismissMarker?: () => void) {
-    if (!this.visible || !this.pinned) return false;
+  shutdown() {
+    this.discardPrepared();
+    this.close(false);
+    this.clearSalesCache();
+  }
+
+  revisit(text?: string, dismissMarker?: () => void, source?: GameWindow) {
+    if (!this.visible || !this.pinned || !this.win || this.win.isDestroyed()) return false;
+    if (source) this.rebindSource?.(source);
     if (text) {
       this.dismissMarker?.();
       this.dismissMarker = dismissMarker;
-      this.win?.webContents.send('price-capture', text);
-    } else this.win?.focus();
+      this.win.webContents.send('price-capture', text);
+    } else this.win.focus();
     return true;
   }
 
   show(options: OpenOptions) {
     if (options.source && !options.text?.trim()) return;
     this.close();
-    const { game, source, settings, league } = options;
+    clearTimeout(this.discardTimer);
+    this.discardTimer = undefined;
+    const { game, settings, league } = options;
+    let source = options.source;
     // Check local sign-in while the window loads. The saved search preference
     // can stay checked after sign-out or a cancelled login.
     const sessionReady = options.hasSession().catch(() => false);
@@ -169,7 +267,7 @@ export class PriceWindow {
     const win = this.win = page.win;
     this.dismissMarker = options.dismissMarker;
     const ipc = win.webContents.ipc;
-    const release = source && trackGameReturn(win, source);
+    let release = source && trackGameReturn(win, source);
     let plan: PricePlan | undefined;
     let copy = '';
     let rateSource: { league: string; currencies: string[] } | undefined;
@@ -201,6 +299,34 @@ export class PriceWindow {
       close(false);
     };
     const deadline = setTimeout(fail, 10_000);
+    this.rebindSource = (next: GameWindow) => {
+      if (disposed || win.isDestroyed()) return;
+      source = next;
+      release?.(false);
+      release = trackGameReturn(win, next);
+    };
+    this.restoreGame = async () => {
+      if (disposed || !this.stayOpen || !this.focused || !this.visible || !source || !release || win.isDestroyed()) return;
+      const modal = await win.webContents.executeJavaScript("Boolean(document.querySelector('dialog[open]'))").catch(() => true);
+      if (modal || disposed || !this.stayOpen || !this.focused || !this.visible || !source || !release || win.isDestroyed()) return;
+      const expected = source;
+      const restore = release;
+      release = undefined;
+      restore(true);
+      const match = () => {
+        const active = foregroundGame();
+        return sameGame(active, expected) ? active : undefined;
+      };
+      let active = match();
+      for (let i = 0; !active && i < 5; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        if (disposed || win.isDestroyed()) return;
+        active = match();
+      }
+      if (!active) return;
+      if (!disposed && !win.isDestroyed()) release = trackGameReturn(win, active);
+      return active;
+    };
     const close = this.dispose = (restore: boolean) => {
       if (disposed) return;
       disposed = true;
@@ -208,6 +334,8 @@ export class PriceWindow {
       this.dismissMarker = undefined;
       this.win = undefined;
       this.dispose = undefined;
+      this.restoreGame = undefined;
+      this.rebindSource = undefined;
       clearTimeout(deadline);
       clearTimeout(settle);
       screen.removeListener('display-metrics-changed', refreshViewport);
@@ -218,7 +346,9 @@ export class PriceWindow {
       copy = '';
       rateSource = undefined;
       release?.(restore);
+      release = undefined;
       if (!win.isDestroyed()) win.destroy();
+      this.scheduleSalesExpiry();
       options.onFocusChange?.();
     };
     win.on('focus', () => options.onFocusChange?.());
@@ -234,7 +364,7 @@ export class PriceWindow {
     win.on('close', () => close(true));
     let prefs = preferences(game, league, settings.get('priceCheck')?.[game]);
     this.pinned = !!prefs.stayOpen;
-    const readSales = options.historyFile && saleReader(options.historyFile);
+    const readSales = options.historyFile && this.acquireSaleReader(options.historyFile);
     ipc.on('price-panel-layout', (_, layout: PricePanel) => {
       if (disposed || !this.pinned || !layout || !['left', 'right'].includes(layout.side) ||
           typeof layout.welcome !== 'boolean') return;
@@ -300,7 +430,7 @@ export class PriceWindow {
       clearTimeout(deadline);
       // A fresh clipboard write may still be incomplete or unreadable.
       // Never reveal the paste screen or take game focus on a missed hotkey.
-      const lostSource = () => options.capture?.signal.aborted || (source && foregroundGame()?.hwnd !== source.hwnd);
+      const lostSource = () => options.capture?.signal.aborted || (source && !sameGame(foregroundGame(), source));
       if ((source && !plan) || lostSource()) return close(false);
       // Paint passively just like Craft. Only keyboard focus must wait for
       // the synthetic key-up so no part of Ctrl+C lands in the panel.
@@ -327,8 +457,8 @@ export class PriceWindow {
     });
     ipc.handle('price-project', (_, sourceRevision: number, edit: GearEdit) => {
       const current = plan?.card;
-      if (!current?.gear || current.revision !== sourceRevision || !copy || disposed ||
-          !Array.isArray(edit?.runes) || edit.runes.length !== current.gear.capacity) {
+      if ((!current?.gear && !current?.catalyst) || current.revision !== sourceRevision || !copy || disposed ||
+          !Array.isArray(edit?.runes) || edit.runes.length !== (current.gear?.capacity ?? 0)) {
         return { message: 'The item changed. Check the current preview.' };
       }
       return parse(copy, edit);

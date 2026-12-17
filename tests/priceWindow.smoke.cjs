@@ -262,9 +262,9 @@ async function main() {
   assert.equal(await js("document.querySelectorAll('.conditions li').length"), 3);
   assert.equal(await js("document.querySelector('.tier').textContent"), 'S1');
   await click('.conditions li button');
-  assert.equal(await js("document.activeElement.value"), '252');
+  assert.equal(await js("document.activeElement.value"), '302');
   await js("document.activeElement.dispatchEvent(new WheelEvent('wheel',{deltaX:-1,shiftKey:true}))");
-  assert.equal(await js('document.activeElement.value'), '262');
+  assert.equal(await js('document.activeElement.value'), '312');
   await js("document.activeElement.dispatchEvent(new MouseEvent('contextmenu'))");
   assert.equal(await js("document.querySelectorAll('.row.on').length"), 2);
   await click('.remove-filter');
@@ -291,7 +291,7 @@ async function main() {
   assert.equal(requests.length, 2);
   assert.equal(requests[0].signed, false);
   const props = JSON.parse(requests[0].options.body).query.filters.equipment_filters.filters;
-  assert.equal(props.dps.min, 252);
+  assert.equal(props.dps.min, 302);
   assert.equal(props.pdps, undefined, 'base damage alone must not activate a physical filter');
   assert.doesNotMatch(requests[0].options.body, /Dusk Flight|~price/);
   // The mock has no budget headers. Let the short unconfirmed-request

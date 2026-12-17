@@ -48,7 +48,9 @@ export function tierIndex(sections: ModifierData[], game: OverlayVersion, resolv
         const example = lines(top.text_plain || mod.text_plain || '', top.tier_level)[0] || '';
         breakpoints.push({ domain, level: top.tier_level, example });
       }
-      if (!tiers.length || tiers.length > 50) continue;
+      // Tri-defence pools hold more than 50 tiers across several variants.
+      if (!tiers.length) continue;
+      const familyId = (mod as { family?: string }).family ?? mod.family_name;
       const families = new Map<string, Family>();
       const effects = new Map<string, PropertyFamily>();
       for (let i = tiers.length - 1; i >= 0; i--) {
@@ -62,12 +64,12 @@ export function tierIndex(sections: ModifierData[], game: OverlayVersion, resolv
           const effect = effectOf(lowLines);
           let family = effects.get(effect);
           if (!family) {
-            family = { effect, domain, side, choices: [] };
+            family = { effect, domain, side, familyId, choices: [] };
             effects.set(effect, family);
             propertyFamilies.push(family);
           }
-          family.choices.push({ name: t.tier_name, tier: tiers.length - i, min: lowLines,
-            max: parts.map(p => p.replace(range, '$2')) });
+          family.choices.push({ name: t.tier_name, tier: family.choices.length + 1, requiredLevel: t.tier_level,
+            min: lowLines, max: parts.map(p => p.replace(range, '$2')) });
         }
         const templates = parts.map(s => s.replace(range, '#').replace(/[+-]?(?:#|\d+(?:\.\d+)?)/g, '#'));
         for (const [part, text] of parts.entries()) {
@@ -85,7 +87,7 @@ export function tierIndex(sections: ModifierData[], game: OverlayVersion, resolv
           let f = families.get(familyKey);
           if (!f) {
             const key = keyOf(low);
-            f = { id, label, effect, key, template: a.template, domain, side, count: tiers.length, choices: [], names: new Set() };
+            f = { id, label, effect, key, template: a.template, domain, side, count: 0, choices: [], names: new Set() };
             families.set(familyKey, f);
             if (!byKey.has(key)) byKey.set(key, []);
             byKey.get(key)!.push(f);
@@ -98,9 +100,11 @@ export function tierIndex(sections: ModifierData[], game: OverlayVersion, resolv
             }
             options.set(id, f);
           }
+          f.count++;
           if (t.tier_name) f.names.add(clean(t.tier_name));
           if (a.value == null || b.value == null) continue;
-          f.choices.push({ name: t.tier_name, tier: tiers.length - i, min: Math.min(a.value, b.value), max: Math.max(a.value, b.value) });
+          f.choices.push({ name: t.tier_name, tier: f.choices.length + 1, requiredLevel: t.tier_level,
+            min: Math.min(a.value, b.value), max: Math.max(a.value, b.value) });
         }
       }
     }
@@ -156,7 +160,7 @@ export function mergeTiers(existing: PriceFilter, row: PriceFilter, sign: number
   }
 }
 
-type PropertyFamily = { effect: string; domain: string; side: string; choices: PropertyTier[] };
+type PropertyFamily = { familyId?: string; effect: string; domain: string; side: string; choices: PropertyTier[] };
 type Part = Pick<PriceFilter, 'label' | 'side' | 'tier' | 'affix' | 'source'> & { block: number };
 
 function groupLabel(lines: string[]) {
@@ -168,6 +172,8 @@ function groupLabel(lines: string[]) {
     .replace(/ Rating$/i, '')).join(' + ');
 }
 
+const flatDefence = /^# to (?:maximum )?(?:armour|evasion rating|energy shield|(?:runic )?ward)$/;
+
 // Build the calculator before the separate Trade rows lose their provenance.
 // The copied header includes the old runes. The chosen rolls use the new ones.
 export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[], families: PropertyFamily[], oldRunes?: string[]) {
@@ -177,6 +183,14 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
   const fixed: string[] = [], before: string[] = [...(oldRunes ?? [])];
   const groups: PropertyGroup[] = [];
   const used = new Set<PropertyFamily>();
+  const variants = new Map<string, PropertyGroup[]>();
+  function add(group: PropertyGroup, family?: PropertyFamily) {
+    groups.push(group);
+    if (!family?.familyId || family.domain !== 'normal' || !/^BaseLocalDefences(?:AndLife)?$/.test(family.familyId)) return;
+    const related = variants.get(family.familyId) ?? [];
+    related.push(group);
+    variants.set(family.familyId, related);
+  }
   const occupied = new Set<string>();
   const blocks = new Map<number, Part[]>();
   for (const [i, mod] of mods.entries()) {
@@ -191,12 +205,43 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
     if (!blocks.has(id)) blocks.set(id, []);
     blocks.get(id)!.push(mod);
   }
+  // On dual-defence gear, plain copies split the two flat defence lines of
+  // a single prefix. Pair them with their normal multi-line family when the
+  // pool has no matching single-line normal family.
+  const normalEffects = new Set(families.filter(f => f.domain === 'normal').map(f => f.effect));
+  const plainFlats = [...blocks.entries()].flatMap(([id, block]) => {
+    if (id >= 0 || block.length !== 1) return [];
+    const [{ label, source }] = block;
+    if (source !== 'explicit' && source !== 'fractured') return [];
+    const key = keyOf(parseRoll(label).label);
+    return flatDefence.test(key) && !normalEffects.has(key) ? [{ id, key, source }] : [];
+  });
+  if (plainFlats.length > 1) {
+    const paired = new Set<number>();
+    for (const family of families) {
+      if (family.domain !== 'normal') continue;
+      const parts = family.effect.split('/');
+      if (parts.length < 2 || !parts.every(p => flatDefence.test(p) && !normalEffects.has(p))) continue;
+      for (const source of new Set(plainFlats.map(p => p.source))) {
+        const matched = parts.map(part => plainFlats.find(p => !paired.has(p.id) && p.source === source && p.key === part));
+        if (matched.some(m => !m)) continue;
+        const [first, ...rest] = matched as Array<{ id: number; key: string; source: ModSource }>;
+        for (const entry of rest) {
+          blocks.get(first.id)!.push(...blocks.get(entry.id)!);
+          blocks.delete(entry.id);
+          paired.add(entry.id);
+        }
+        paired.add(first.id);
+      }
+    }
+  }
   for (const block of blocks.values()) {
     const rolls = block.map(m => parseRoll(m.label));
     const current = rolls.map(r => r.label);
     const keys = keysFor(current);
     if (!keys.length) { fixed.push(...current); continue; }
     const { side, tier, affix, source } = block[0];
+    if (source === 'explicit' && keys.includes('total-res') && available.has('native-res')) keys.push('native-res');
     const effect = current.map(keyOf).sort().join('/');
     const domain = source === 'crafted' ? 'master' : source === 'desecrated' ? source : 'normal';
     const candidates = families.filter(f => f.effect === effect && (!side || f.side === side[0]));
@@ -213,9 +258,12 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
     occupied.add(effect);
     if (!choices?.length) { fixed.push(...current); continue; }
     if (family) used.add(family);
-    const selected = choices.findIndex(c => tier ? c.tier === tier : !!affix && !!c.name && clean(c.name) === clean(affix));
-    groups.push({ label: groupLabel(current), side: side?.[0] ?? family?.side ?? 'T', keys, choices, current,
-      selected: selected >= 0 ? selected : undefined });
+    const byAffix = (c: PropertyTier) => !!affix && !!c.name && clean(c.name) === clean(affix);
+    let selected = tier ? choices.findIndex(c => c.tier === tier && (!affix || !c.name || byAffix(c))) : -1;
+    if (selected < 0 && affix) selected = choices.findIndex(byAffix);
+    if (selected < 0 && tier) selected = choices.findIndex(c => c.tier === tier);
+    add({ label: groupLabel(current), side: side?.[0] ?? family?.side ?? 'T', keys, choices, current,
+      selected: selected >= 0 ? selected : undefined }, family);
   }
   // Offer the slot's other normal local rolls, e.g. hybrid physical damage
   // alongside pure physical damage. Don't invent new mods on uniques.
@@ -225,7 +273,22 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
     const keys = keysFor(lines).filter(k => k !== 'total-res');
     if (!keys.length) continue;
     occupied.add(family.effect);
-    groups.push({ label: groupLabel(lines), side: family.side, keys, choices: family.choices, current: [] });
+    add({ label: groupLabel(lines), side: family.side, keys, choices: family.choices, current: [] }, family);
+  }
+  // The six single/paired flat variants on a tri-defence base share
+  // a prefix family. Pick one, or keep the complete copied contribution.
+  for (const [id, options] of variants) {
+    if (options.length < 2) continue;
+    const current = options.flatMap(o => o.current);
+    const occupied = options.filter(o => o.current.length);
+    const choices = options.flatMap(o => o.choices.map(c => ({ ...c, variant: o.label })));
+    const selected = occupied.length === 1 && occupied[0].selected !== undefined
+      ? choices.findIndex(c => c.variant === occupied[0].label && c.tier === occupied[0].choices[occupied[0].selected!].tier) : -1;
+    const first = groups.indexOf(options[0]);
+    for (const option of options) groups.splice(groups.indexOf(option), 1);
+    groups.splice(first, 0, { label: id === 'BaseLocalDefences' ? 'Flat defences' : 'Hybrid flat defences',
+      side: options[0].side, keys: [...new Set(options.flatMap(o => o.keys))], current, choices,
+      selected: selected < 0 ? undefined : selected });
   }
   if (groups.length) {
     const damage = header.split('\n').filter(l => /^(Physical|Fire|Cold|Lightning|Elemental|Chaos) Damage:/i.test(l));

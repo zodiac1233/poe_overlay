@@ -18,14 +18,13 @@ export type PriceRate = { value: number; time: number; daily?: boolean };
 export type LocalRates = Record<string, PriceRate>;
 export type GearKind = 'armour' | 'weapon' | 'caster';
 export type RuneDefaults = Partial<Record<GearKind, string>>;
-export type GearEdit = { quality20: boolean; runes: string[] };
+export type GearEdit = { catalyst?: string; runes: string[] };
 export type RuneArt = { name: string; imageLocal: string };
 export type RuneChoice = RuneArt & { effect: string; limit?: string };
 export interface PriceGear {
   kind: GearKind;
   quality: number;
   canImprove: boolean;
-  quality20: boolean;
   sockets: number;
   capacity: number;
   original: string[];
@@ -38,7 +37,7 @@ export interface PriceGear {
 }
 export const editDelays = [0, 400, 750, 1000, 1500, 2000, 3000, 5000] as const;
 export type PickRules = { properties: boolean; thresholds: Record<string, number> };
-export type TierChoice = { tier?: number; name?: string; min: number; max: number };
+export type TierChoice = { requiredLevel?: number; tier?: number; name?: string; min: number; max: number };
 export type TierGroup = { id: string; label: string; choices: TierChoice[] };
 export type PickOption = { id: string; label: string; side: string; count: number; domain: string };
 export interface PriceSettings {
@@ -50,7 +49,6 @@ export interface PriceSettings {
   salesExpanded?: boolean;
   editDelay?: number;
   defaults?: RuneDefaults;
-  quality20?: boolean;
   detailedMods?: boolean;
   compare?: ComparisonUnit;
 }
@@ -63,6 +61,8 @@ export type PriceFilter = {
   runeArt?: RuneArt[];
   value?: number;
   original?: number;
+  copiedLabel?: string;
+  qualityPreview?: { image: string; title: string };
   step?: number;
   direction?: -1 | 0 | 1;
   fixed?: boolean;
@@ -112,6 +112,7 @@ export interface PriceItem {
   pickCategory?: string;
   pickOptions?: PickOption[];
   gear?: PriceGear;
+  catalyst?: { types: string[]; selected?: string; copied?: string; quality: number; maximum: number };
 }
 
 type PixelSize = { width: number; height: number };

@@ -77,12 +77,23 @@ export function captureSettingsShortcut(key: string): boolean {
   return true;
 }
 
+export function syncSettingsHotkeys(state: { currentHotkey: string; priceHotkey: string; priceReady: boolean }): void {
+  if (activeSettingsWindow && !activeSettingsWindow.isDestroyed()) {
+    activeSettingsWindow.webContents.send('settings-hotkeys-synced', state);
+  }
+}
+
 /**
  * Show settings splash and wait for user interaction
  */
 export async function showSettingsSplash(params: SettingsSplashParams): Promise<void> {
   // If a settings window is already open, focus it instead of creating a new one
   if (activeSettingsWindow && !activeSettingsWindow.isDestroyed()) {
+    syncSettingsHotkeys({
+      currentHotkey: params.currentHotkey,
+      priceHotkey: params.priceHotkey,
+      priceReady: params.priceReady
+    });
     bringToFront('settings');
     activeSettingsWindow.focus();
     return;
@@ -2014,13 +2025,20 @@ function buildSettingsSplashHtml(
         }
       });
       
+      function updatePriceDisplay(key, ready) {
+        priceDisplay.textContent = key ? 'Current: ' + key + (ready ? '' : ' (unavailable)') : 'Disabled';
+        disablePrice.disabled = !key;
+      }
+      ipcRenderer.on('settings-hotkeys-synced', (_, state) => {
+        if (!state) return;
+        if (typeof state.currentHotkey === 'string') currentHotkeyDisplay.textContent = 'Current: ' + state.currentHotkey;
+        if (typeof state.priceHotkey === 'string') updatePriceDisplay(state.priceHotkey, state.priceReady !== false);
+      });
       // Listen for hotkey saved confirmation
       ipcRenderer.on('settings-hotkey-saved', (event, newKey, kind) => {
         hotkeyCapture.style.display = 'none';
-        if (kind === 'price') {
-          priceDisplay.textContent = newKey ? 'Current: ' + newKey : 'Disabled';
-          disablePrice.disabled = !newKey;
-        } else currentHotkeyDisplay.textContent = 'Current: ' + newKey;
+        if (kind === 'price') updatePriceDisplay(newKey, true);
+        else currentHotkeyDisplay.textContent = 'Current: ' + newKey;
         capturedKey = null;
       });
       ipcRenderer.on('settings-hotkey-error', (_, message) => {

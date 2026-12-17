@@ -1,6 +1,18 @@
 import { type damageRolls, elementalResistance } from '../../shared/priceStats.js';
 import type { PriceFilter, PriceItem } from '../../shared/price.js';
 
+function bestTier(f: PriceFilter): number | undefined {
+  let best = f.tier && f.tier > 0 ? f.tier : undefined;
+  for (const part of f.contributors ?? []) {
+    if (part.tier && part.tier > 0 && (best === undefined || part.tier < best)) best = part.tier;
+  }
+  return best;
+}
+
+function isPureElementalResistance(label: string) {
+  return label.split(' + ').every(part => elementalResistance(part) !== undefined && !/\bchaos\b/i.test(part));
+}
+
 // Suggest a short, deterministic first search. Local damage rolls already
 // contributed to displayed DPS, as did local defences to the armour totals.
 export function autoPick(card: PriceItem, rolls?: ReturnType<typeof damageRolls>) {
@@ -39,21 +51,22 @@ export function autoPick(card: PriceItem, rolls?: ReturnType<typeof damageRolls>
     if (f.key === 'total-res') return 83;
     if (f.source === 'property' || f.source === 'implicit' || f.source === 'enchant') return 0;
     const label = f.label;
+    const tier = bestTier(f);
     if (/\blevel of (?:all|socketed|.+ gems)|surpassing chance to fire an additional projectile/i.test(label) ||
         (/additional (?:arrows?|projectiles?|bolts?)\b/i.test(label) && !/\bchance\b/i.test(label))) return 119;
     if (/movement speed penalty|reduced attribute requirements|stun and block recovery|light radius/i.test(label)) return 0;
     if (/\bincreased movement speed\b/i.test(label)) return 101;
     if (/to maximum life\b|increased maximum life\b|to spirit\b|damage over time multiplier/i.test(label)) return 90;
     if (/to (?:all )?maximum .*resistances?\b|chance to suppress spell damage/i.test(label)) return 85;
+    if (/to (?:(?:fire|cold|lightning) and )?chaos resistances?\b|to all resistances\b/i.test(label)) return 68;
     // Suppress only the components already covered by total-res.
-    if (elementalResistance(label) !== undefined) return value('total-res') ? 0 : 68;
-    if (/to chaos resistance\b|to all resistances\b/i.test(label)) return 68;
+    if (isPureElementalResistance(label)) return value('total-res') ? 0 : 68;
     if (/\b(?:spell damage|spell critical (?:strike|hit) chance|cast speed|critical (?:spell )?(?:damage|strike multiplier)|increased maximum energy shield|to all attributes)\b/i.test(label) ||
         /^Adds .+ damage to (?:spells|attacks)\b/i.test(label)) return 70;
-    if (/to maximum mana\b/i.test(label) && f.tier && f.tier <= 2) return 70;
+    if (/to maximum mana\b/i.test(label) && tier && tier <= 2) return 70;
     if (f.source === 'fractured') return 65;
     if (dps && /accuracy rating|damage leeched|per enemy killed/i.test(label)) return 0;
-    return f.tier === 1 ? 54 : f.tier === 2 ? 35 : 0;
+    return tier === 1 ? 54 : tier === 2 ? 35 : 0;
   }
   const ranked = rows.map(row => ({ row, rank: score(row) })).filter(x => x.rank > 0);
   ranked.sort((a, b) => b.rank - a.rank);

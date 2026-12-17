@@ -1,3 +1,4 @@
+import { elementalResistance } from '../../shared/priceStats.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
@@ -11,6 +12,7 @@ type Translation = { entry: Entry; matcher: Matcher; tokens: string[] };
 export interface StatMatch {
   id: string;
   alternatives?: string[];
+  origins?: string[];
   template: string;
   pair?: [number, number];
   value?: number;
@@ -26,7 +28,7 @@ export interface StatMatch {
 // Only trusted local templates are indexed. The signature groups identical
 // wording, but numeric constants still have to agree before selecting a stat.
 const token = /#|[+-]?\d+(?:\.\d+)?/g;
-function signature(s: string) {
+export function signature(s: string) {
   return s.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').replace(token, '#').trim();
 }
 function average(values: number[]): number {
@@ -120,6 +122,23 @@ class PriceCatalog {
     return best;
   }
 
+  // Use the same templates and factors as the clipboard and listing totals.
+  // Some combined resistances have no implicit ID in the Trade catalog.
+  private resistanceWeights = new Map<string, number>();
+  get resistanceFilters() {
+    if (!this.resistanceWeights.size) {
+      for (const [key, entries] of this.byText) {
+        if (!key.startsWith('#% to ')) continue;
+        const weight = elementalResistance(key.replace('#', '1'));
+        if (!weight) continue;
+        for (const { entry: [ids] } of entries) {
+          for (const id of [ids.explicit, ids.implicit]) if (id) this.resistanceWeights.set(id, weight);
+        }
+      }
+    }
+    return Array.from(this.resistanceWeights, ([id, weight]) => ({ id, value: { weight } }));
+  }
+
   continuationSizes(label: string) {
     const sizes = this.multiline.get(signature(label));
     return sizes ? Array.from(sizes).sort((a, b) => b - a) : [];
@@ -173,6 +192,8 @@ class PriceCatalog {
       matches.push({ id, direction: negate && direction ? (direction === 1 ? -1 : 1) : direction,
         inverted: inverted !== negate, value, step, bounds, score, template: matcher[0],
         pair: pair ? [values[0], values[1]] : undefined,
+        origins: this.game === 'poe1' && source === 'explicit' && origin !== source && !usesOption ?
+          [ids.fractured, ids.crafted].filter((other): other is string => !!other && other !== id) : undefined,
         option: usesOption ? constant! : undefined, ruleId: ids[origin] });
     }
     matches.sort((a, b) => b.score - a.score);

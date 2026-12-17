@@ -46,6 +46,30 @@ function valueText(range: Bounds, mode: Mode) {
   return mode === 'both' ? range.min + ' – ' + range.max : String(range[mode]);
 }
 
+const defences = new Map([['p-ar', 'Armour'], ['p-ev', 'Evasion'], ['p-es', 'ES'], ['p-ward', 'Ward'], ['p-block', 'Block']]);
+
+// Only couple defences that actually share a roll. Attack speed affecting
+// several weapon totals shouldn't enable a handful of extra filters.
+export function linkedProperties(item: PriceItem, key: string) {
+  if (!defences.has(key)) return [key];
+  const keys = new Set([key]);
+  for (const k of keys) {
+    for (const group of item.propertyRolls?.groups ?? []) {
+      if (group.keys.includes(k)) for (const linked of group.keys) if (defences.has(linked)) keys.add(linked);
+    }
+  }
+  return [...defences.keys()].filter(k => keys.has(k));
+}
+
+function warnLevel(el: HTMLButtonElement | HTMLOptionElement, required?: number, level?: number) {
+  if (!level || !required || required <= level) return;
+  const warning = 'Requires iLvl ' + required + '. This item is iLvl ' + level + '. You can still select this tier.';
+  el.classList.add('over-level');
+  el.title = warning + '\n' + el.title;
+  el.setAttribute('aria-description', warning);
+  if (el instanceof HTMLOptionElement) el.text += ' · iLvl ' + required;
+}
+
 export function chooseBound(input: HTMLInputElement, field: keyof Range, filter: PriceFilter, item: PriceItem,
     ctrl: boolean, clear: (both: boolean) => void, fill: (range: Range, rolls?: RollSelection) => void,
     saved?: RollSelection) {
@@ -61,13 +85,14 @@ export function chooseBound(input: HTMLInputElement, field: keyof Range, filter:
     fill(mode === 'both' ? range : { [field]: range[field] }, rolls);
   };
   reset.onclick = () => { dismiss(); clear(mode === 'both'); };
-  const groups = item.propertyRolls?.groups.filter(g => g.keys.includes(filter.key));
+  const keys = linkedProperties(item, filter.key);
+  const groups = item.propertyRolls?.groups.filter(g => keys.some(key => g.keys.includes(key)));
   const render = groups?.length
     ? propertyPicker(content, footer, dialog, item, filter, groups, commit, saved)
-    : tierColumns(content, footer, dialog, filter.tierGroups!, commit);
+    : tierColumns(content, footer, dialog, filter.tierGroups!, commit, item.itemLevel);
   const update = (both: boolean) => {
     mode = both ? 'both' : field;
-    const name = groups?.length ? filter.label : 'Tier';
+    const name = keys.length > 1 ? keys.map(k => defences.get(k)).join(' + ') : groups?.length ? filter.label : 'Tier';
     title.textContent = name + (both ? ' range' : field === 'min' ? ' minimum' : ' maximum');
     dialog.setAttribute('aria-label', title.textContent);
     hint.textContent = both ? 'Ctrl · Min + Max' : 'Hold Ctrl for both';
@@ -106,7 +131,7 @@ function tierButton(code: string, tier: number | undefined, name: string, title:
 }
 
 function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDialogElement, groups: TierGroup[],
-    commit: (range: Bounds) => void) {
+    commit: (range: Bounds) => void, level?: number) {
   const multi = groups.length > 1;
   dialog.classList.toggle('single', !multi);
   const apply = element('button', 'Apply', 'primary');
@@ -136,6 +161,7 @@ function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDial
       const code = choice.tier ? (/^[PS] · /.test(group.label) ? group.label[0] : 'T') + choice.tier : 'Roll';
       const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied',
         [choice.name, choice.min + ' to ' + choice.max].filter(Boolean).join(' · '));
+      warnLevel(button, choice.requiredLevel, level);
       amounts.set(amount, choice);
       if (multi) button.setAttribute('aria-pressed', 'false');
       button.onclick = () => {
@@ -160,11 +186,25 @@ function tierColumns(content: HTMLElement, footer: HTMLElement, dialog: HTMLDial
 function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLDialogElement,
     item: PriceItem, filter: PriceFilter, groups: PropertyGroup[],
     commit: (range: Bounds, rolls: RollSelection) => void, saved?: RollSelection) {
-  const multi = groups.length > 1;
+  const keys = linkedProperties(item, filter.key);
+  const hybrid = keys.length > 1;
+  const multi = hybrid || groups.length > 1;
   const chosen: RollSelection = new Map(saved);
-  const quality = item.gear?.quality20 ? 20 : item.gear?.quality ?? item.filters.find(f => f.key === 'p-quality')?.value;
-  const details = [item.base, quality && quality + '% quality', item.gear?.runes.some(Boolean) && 'Preview runes'].filter(Boolean);
-  const compact = groups.length > 4;
+  const quality = item.gear?.canImprove ? 20 : item.gear?.quality ?? item.filters.find(f => f.key === 'p-quality')?.value;
+  const qualityText = item.catalyst?.selected ? item.catalyst.maximum + '% ' + item.catalyst.selected + ' quality' : quality && quality + '% quality';
+  const details = [item.base, qualityText, item.gear?.runes.some(Boolean) && 'Preview runes'].filter(Boolean);
+  const compact = groups.length > 4 || groups.some(g => g.choices.some(c => c.variant));
+  const totals = element('div', '', 'linked-totals');
+  if (hybrid) {
+    dialog.classList.add('linked-picker');
+    for (const key of keys) {
+      const total = element('div', defences.get(key));
+      total.dataset.key = key;
+      total.append(element('strong'));
+      totals.append(total);
+    }
+    footer.prepend(totals);
+  }
   if (!compact) {
     dialog.classList.add('property-picker');
     dialog.style.setProperty('--effects', String(groups.length));
@@ -175,7 +215,8 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
   const note = element('p');
   if (multi) {
     if (compact) content.append(note);
-    else footer.prepend(note);
+    else if (!hybrid) footer.prepend(note);
+    else content.append(note);
     footer.append(apply);
     apply.onclick = () => commit(propertyRange(item, filter.key, chosen), chosen);
   }
@@ -188,13 +229,28 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
       (chosen.has(g) ? chosen.get(g) : g.current.length)).length;
     const tooMany = count('P') > 3 || count('S') > 3;
     apply.disabled = tooMany;
-    apply.textContent = 'Apply ' + valueText(propertyRange(item, filter.key, chosen), mode);
+    if (hybrid) {
+      keys.forEach((key, i) => {
+        totals.children[i].querySelector('strong')!.textContent = valueText(propertyRange(item, key, chosen), mode);
+      });
+      apply.textContent = 'Apply';
+    } else apply.textContent = 'Apply ' + valueText(propertyRange(item, filter.key, chosen), mode);
     note.textContent = tooMany ? 'Choose up to three prefixes and three suffixes.' :
+      hybrid ? 'Linked values update together. Only checked filters apply to Trade.' :
       compact ? 'Only the estimated total applies to Trade.' : 'Click a selected tier to remove it. Only the estimated total applies to Trade.';
     note.classList.toggle('invalid', tooMany);
   }
-  const effect = (lines: string[]) => lines.filter(l => propertyKeys(l).includes(filter.key))
-    .map(l => l.match(/[+-]?\d+(?:\.\d+)?%?/g)?.join('-')).join(' + ');
+  const values = (lines: string[], high?: string[], edge: Mode = 'both') => lines.flatMap((line, i) => {
+    const affected = propertyKeys(line).filter(k => keys.includes(k) || (k === 'total-res' && filter.key === 'native-res'));
+    if (!affected.length) return [];
+    const digits = (text: string) => text.match(/[+-]?\d+(?:\.\d+)?%?/g)?.join('-') ?? '';
+    const min = digits(line), max = high ? digits(high[i] ?? line) : min;
+    const value = edge === 'both' && min !== max ? min + '–' + max.replace(/^\+/, '') : edge === 'max' ? max : min;
+    const key = hybrid && affected.length === 1 ? affected[0] : '';
+    const label = key === 'p-ar' ? 'AR' : key === 'p-ev' ? 'EV' : defences.get(key);
+    return [{ key, value, text: label ? label + ' ' + value : value }];
+  });
+  const effect = (lines: string[], high?: string[]) => values(lines, high).map(v => v.text).join(hybrid ? ' / ' : ' + ');
   const hasCurrent = groups.some(g => g.current.length);
   for (const group of groups) {
     // An absent entry keeps the exact copied roll. Null omits the effect.
@@ -206,17 +262,26 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
       select.setAttribute('aria-label', group.label);
       if (group.current.length) select.add(new Option('Current · ' + effect(group.current), 'keep'));
       select.add(new Option('None', 'none'));
+      let section: HTMLOptGroupElement | undefined;
       for (const [i,c] of group.choices.entries()) {
         const code = c.tier ? group.side + c.tier : 'Roll';
         const low = effect(c.min), high = effect(c.max);
-        const option = new Option(code + ' · ' + (low === high ? low : low + ' – ' + high), String(i));
+        const range = hybrid ? effect(c.min, c.max) : low === high ? low : low + ' – ' + high;
+        const option = new Option(code + ' · ' + range, String(i));
         option.title = [c.name, ...c.min, ...c.max].filter(Boolean).join('\n');
-        select.add(option);
+        warnLevel(option, c.requiredLevel, item.itemLevel);
+        if (c.variant && section?.label !== c.variant) {
+          section = element('optgroup');
+          section.label = c.variant;
+          select.append(section);
+        }
+        (section ?? select).append(option);
       }
       const initial = chosen.get(group);
       select.value = initial === undefined ? 'keep' : initial === null ? 'none' : String(group.choices.indexOf(initial));
       const sync = () => {
         row.classList.toggle('selected', select.value !== 'none');
+        select.classList.toggle('over-level', select.selectedOptions[0].classList.contains('over-level'));
         select.title = select.selectedOptions[0].title || select.selectedOptions[0].text;
       };
       sync();
@@ -241,11 +306,24 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
       };
       const range = !multi && propertyRange(item, filter.key, select(new Map()));
       const low = choice ? effect(choice.min) : '', high = choice ? effect(choice.max) : '';
+      const lines = choice?.min ?? (choice === undefined ? group.current : []);
+      const split = hybrid && values(lines).length > 1;
+      if (split) button.classList.add('hybrid-roll');
       renderButtons.push(() => {
         if (multi && choice !== null) button.setAttribute('aria-pressed', String(chosen.get(group) === choice));
         if (multi && choice === null) button.disabled = chosen.get(group) === null;
         if (range) amount.textContent = valueText(range, mode);
-        else if (choice) amount.textContent = mode === 'both' && low !== high ? low + ' – ' + high : mode === 'max' ? high : low;
+        else if (split) {
+          button.classList.toggle('show-range', mode === 'both' && low !== high);
+          const parts = values(lines, choice?.max, mode);
+          amount.setAttribute('aria-label', parts.map(p => p.text).join(', '));
+          amount.replaceChildren(...parts.flatMap(({ key, value }, index) => {
+            const number = value.replace('–', '-');
+            const line = element('span', index ? number.replace(/^\+/, '') : number);
+            line.dataset.stat = key;
+            return index ? [' / ', line] : [line];
+          }));
+        } else if (choice) amount.textContent = mode === 'both' && low !== high ? low + ' – ' + high : mode === 'max' ? high : low;
       });
       button.onclick = () => {
         if (range) return commit(range, select(chosen));
@@ -272,6 +350,7 @@ function propertyPicker(content: HTMLElement, footer: HTMLElement, dialog: HTMLD
       const code = choice.tier ? group.side + choice.tier : 'Roll';
       const { button, amount } = tierButton(code, choice.tier, choice.name || 'Copied',
         [choice.name, ...choice.min, ...choice.max].filter(Boolean).join('\n'));
+      warnLevel(button, choice.requiredLevel, item.itemLevel);
       add(choice, button, amount);
     }
   }

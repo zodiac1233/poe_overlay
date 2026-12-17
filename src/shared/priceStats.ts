@@ -20,8 +20,10 @@ function defenceKeys(stat: string): Defence[] {
 }
 
 export function elementalResistance(label: string) {
-  const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning) Resistances?$/i);
-  return res ? Number(res[1]) * (/all/i.test(res[2]) ? 3 : / and /i.test(res[2]) ? 2 : 1) : undefined;
+  const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning|(?:Fire|Cold|Lightning) and Chaos) Resistances?$/i);
+  if (!res) return undefined;
+  const weight = /all/i.test(res[2]) ? 3 : / and /i.test(res[2]) && !/chaos/i.test(res[2]) ? 2 : 1;
+  return Number(res[1]) * weight;
 }
 
 export function localProperties(label: string): string[] {
@@ -88,10 +90,10 @@ export function damageRolls(affixes: string[]) {
 // Invert only what changes. The item header already includes all local
 // effects, quality and existing augments. Unknown effects remain baked in.
 // Work from the original copy every time to avoid accumulating rounding.
-export function projectStats(card: PriceItem, header: string, affixes: string[], before: string[], after: string[]) {
+export function projectStats(card: PriceItem, header: string, affixes: string[], before: string[], after: string[],
+    quality20 = card.gear?.canImprove) {
   const slot = card.gear?.kind ?? 'armour';
   const quality = card.gear?.quality ?? card.filters.find(f => f.key === 'p-quality')?.value ?? 0;
-  const quality20 = card.gear?.quality20;
   const next: Record<string, number> = {};
   const old = localBonuses([...affixes, ...before]);
   const changed = localBonuses([...affixes, ...after]);
@@ -159,7 +161,7 @@ export function projectStats(card: PriceItem, header: string, affixes: string[],
 
 // Keep both endpoints of added damage, and all effects of a hybrid, together.
 // Individual Trade filters use a midpoint which is insufficient for DPS.
-export type PropertyTier = { tier?: number; name?: string; min: string[]; max: string[] };
+export type PropertyTier = { variant?: string; requiredLevel?: number; tier?: number; name?: string; min: string[]; max: string[] };
 export type PropertyGroup = {
   label: string; side: string; keys: string[]; choices: PropertyTier[];
   current: string[]; selected?: number;
@@ -180,6 +182,16 @@ export function propertyKeys(line: string) {
 export function propertyRange(card: PriceItem, key: string, selection: Map<PropertyGroup, PropertyTier | null>) {
   const { header, before, fixed, groups } = card.propertyRolls!;
   const calculate = (edge: 'min' | 'max') => {
+    if (key === 'native-res') {
+      // Start with the explicit + implicit total. Replace only the selected
+      // explicit rolls so runes, enchants and other fixed effects stay out.
+      let total = card.filters.find(f => f.key === key)?.value ?? 0;
+      const sum = (lines: string[]) => lines.reduce((n, line) => n + (elementalResistance(line) ?? 0), 0);
+      for (const [group, choice] of selection) {
+        if (group.keys.includes(key)) total += sum(choice?.[edge] ?? []) - sum(group.current);
+      }
+      return total;
+    }
     const next = [...fixed];
     for (const group of groups) {
       const choice = selection.get(group);

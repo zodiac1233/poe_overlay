@@ -33,7 +33,6 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
   get('mode').onclick = get('preferences').onclick = () => {
     input('stayOpen').checked = !!ctx.stayOpen;
     input('onOpen').checked = !!ctx.searchOnOpen;
-    input('defaultQuality').checked = !!ctx.quality20;
     input('detailedMods').checked = !!ctx.detailedMods;
     delay.value = String(ctx.editDelay || 0);
     for (const kind of kinds) runeDefaults[kind].value = ctx.defaults?.[kind] ?? '';
@@ -46,7 +45,7 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
     for (const kind of kinds) if (runeDefaults[kind].value) defaults[kind] = runeDefaults[kind].value;
     dialog.close();
     apply({ stayOpen: input('stayOpen').checked, searchOnOpen: input('onOpen').checked, editDelay: Number(delay.value),
-      quality20: input('defaultQuality').checked, detailedMods: input('detailedMods').checked, defaults });
+      detailedMods: input('detailedMods').checked, defaults });
   };
   showMode(ctx);
 }
@@ -54,26 +53,39 @@ export function setupSettings(ctx: PriceContext, apply: (opts: PriceSettings) =>
 export function applyDefaults(gear: PriceGear, ctx: PriceContext): GearEdit {
   const name = ctx.item?.itemClass !== 'Sceptres' && ctx.defaults?.[gear.kind];
   const use = name && gear.choices.some(r => r.name === name) ? name : '';
-  return { quality20: !!ctx.quality20 && gear.canImprove, runes: gear.original.map((old, i) => old || (gear.locked[i] ? '' : use)) };
+  return { catalyst: ctx.item?.catalyst?.selected, runes: gear.original.map((old, i) => old || (gear.locked[i] ? '' : use)) };
 }
 
 const slots = get('slots');
-const quality = input('quality20');
-export function gearPanel(gear: PriceGear | undefined, game: PriceContext['game'],
+const catalyst = select('catalyst');
+export function gearPanel(item: PriceContext['item'], game: PriceContext['game'],
     project: (edit: GearEdit) => void, newItem = false) {
   const root = get('equipment');
   const runes = get('runes');
   const reset = get('asCopied') as HTMLButtonElement;
-  if (!gear) {
-    root.classList.remove('projected');
-    runes.hidden = get('qualityLabel').hidden = reset.hidden = true;
+  const gear = item?.gear;
+  const preview = item?.catalyst;
+  catalyst.hidden = !preview;
+  if (preview) {
+    const { types, selected, copied, quality, maximum } = preview;
+    const initial = copied ? 'As copied · ' + quality + 'Q ' + copied : 'Catalyst';
+    catalyst.replaceChildren(new Option(initial, ''), ...types.map(type => new Option(maximum + 'Q · ' + type, type)));
+    catalyst.value = selected ?? '';
+    catalyst.classList.toggle('active', !!selected);
+    catalyst.title = 'Preview catalyst quality on matching modifiers. Replaces existing quality.' +
+      (copied ? '\nCopied at ' + quality + '% ' + copied : '') + '\nEstimated from the copied rolls and modifier tags.';
+    catalyst.onchange = () => project({ catalyst: catalyst.value || undefined, runes: gear?.runes ?? [] });
   }
+  const changed = !!gear?.runes.some((v, i) => v !== gear.original[i]);
+  root.classList.toggle('projected', changed);
+  reset.hidden = !changed && !preview?.selected;
+  reset.onclick = () => project({ runes: gear?.original ?? [] });
+  runes.hidden = true;
   const scroll = slots.scrollTop;
   slots.replaceChildren();
   if (newItem) slots.hidden = true;
   if (!gear) return;
   const { capacity, sockets, original, notes, choices } = gear;
-  const changed = gear.quality20 || gear.runes.some((v, i) => v !== original[i]);
   const filled = gear.runes.filter(Boolean);
   const art = gear.runes.map((name, i) => {
     const choice = choices.find(c => c.name === name);
@@ -93,12 +105,6 @@ export function gearPanel(gear: PriceGear | undefined, game: PriceContext['game'
     slots.hidden = !slots.hidden;
     runes.setAttribute('aria-expanded', String(!slots.hidden));
   };
-  root.classList.toggle('projected', changed);
-  get('qualityLabel').hidden = !gear.canImprove;
-  quality.checked = gear.quality20;
-  quality.onchange = () => project({ quality20: quality.checked, runes: gear.runes });
-  reset.hidden = !changed;
-  reset.onclick = () => project({ quality20: false, runes: original });
   if (game === 'poe1') return;
   const meta = element('div', '', 'socket-info');
   meta.append(element('span', 'Sockets on item ' + sockets + ' · Maximum ' + capacity));
@@ -107,7 +113,7 @@ export function gearPanel(gear: PriceGear | undefined, game: PriceContext['game'
     fill.title = 'Fill all free slots with Greater Iron Runes';
     const fillName = 'Greater Iron Rune';
     if (choices.find(v => v.name === fillName) && gear.runes.some((v, i) => !v && !gear.locked[i])) {
-      fill.onclick = () => project({ quality20: gear.quality20,
+      fill.onclick = () => project({ catalyst: preview?.selected,
         runes: gear.runes.map((name, i) => name || (gear.locked[i] ? '' : fillName)) });
       meta.append(fill);
     }
@@ -132,7 +138,7 @@ export function gearPanel(gear: PriceGear | undefined, game: PriceContext['game'
     box.onchange = () => {
       const runes = gear.runes.slice();
       runes[i] = box.value;
-      project({ quality20: gear.quality20, runes });
+      project({ catalyst: preview?.selected, runes });
     };
     const summary = choice?.effect || (gear.locked[i] ? 'Kept as copied' :
       i < sockets ? 'Ready for an augment' : 'Requires an added socket');

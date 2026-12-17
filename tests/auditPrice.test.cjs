@@ -145,7 +145,7 @@ test('unrestricted stack searches request rates for currencies discovered on lis
 });
 
 test('both hotkeys mark once, copy once and route the same snapshot before key-up', async () => {
-  const body = fragment(read('main/main.ts'),'private async handleItemHotkey(', 'private async openCapturedCraft(');
+  const body = fragment(read('main/main.ts'),'private isSameGame(', 'private async openCapturedCraft(');
   const { ItemCapture } = require('../src/main/hotkeys/itemCapture.ts');
   const item = 'Item Class: Bows\nRarity: Rare\nDusk Flight\nGemini Bow';
   const point = { x: 88, y: 100 };

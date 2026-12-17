@@ -9,9 +9,24 @@ type Endpoint = 'search' | 'fetch';
 type RecordValue = Record<string, any>;
 type Cached = { result: PriceResponse; id?: string };
 const clean = (text: unknown) => typeof text === 'string' ? gameText(text.slice(0, 350)).trim() : '';
+const groupHashes = new WeakMap<object, readonly string[]>();
 
-function metrics(item: RecordValue, properties: Map<string, string>) {
-  const damage = weaponDamage(Array.from(properties, ([k, v]) => k + ': ' + v).join('\n'));
+export function detailHashes(line: object): readonly string[] | undefined {
+  return groupHashes.get(line);
+}
+
+export function copyDetailHashes(to: object, from: object) {
+  const hashes = groupHashes.get(from);
+  if (hashes) groupHashes.set(to, hashes);
+}
+
+function readGroupHashes(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map((entry: unknown) => clean(Array.isArray(entry) ? entry[0] : entry)) : [];
+}
+
+function metrics(item: RecordValue, properties: Map<string, string>, needDamage = true) {
+  const hasAps = needDamage && Array.from(properties.keys()).some(k => /^attacks per second$/i.test(k));
+  const damage = hasAps ? weaponDamage(Array.from(properties, ([k, v]) => k + ': ' + v).join('\n')) : undefined;
   const value = (name: string, fallback = 0) => {
     const v = item.extended?.[name];
     return Number.isFinite(v) && v > 0 ? Math.round(v) : fallback;
@@ -48,7 +63,8 @@ function metrics(item: RecordValue, properties: Map<string, string>) {
   push('quality', number('Quality'));
   push('gem_level', number('Level'));
   push('area_level', number('Area Level'));
-  push('map_tier', number('Waystone Tier', 'Map Tier'));
+  const tierFromName = Number((clean(item.baseType).match(/\(Tier (\d+)\)/i) ?? clean(item.typeLine).match(/\(Tier (\d+)\)/i))?.[1]);
+  push('map_tier', number('Waystone Tier', 'Map Tier') || tierFromName);
   push('map_packsize', number('Monster Pack Size', 'Pack Size'));
   push('map_iir', number('Item Rarity'));
   push('map_iiq', number('Item Quantity'));
@@ -110,6 +126,7 @@ function modifierDetail(item: RecordValue, key: string, index: number, prefix: s
   if (!text) return;
   const group = key.replace(/Mods$/, '');
   const hashes = item.extended?.hashes?.[group]?.[index];
+  const lineHash = clean(line?.hash) || undefined;
   const id = line?.hash ?? hashes?.[0];
   const mods: RecordValue[] = Array.isArray(line?.mods) ? line.mods.slice(0, 4) : Array.isArray(hashes?.[1])
     ? hashes[1].slice(0, 4).map((i: number) => item.extended?.mods?.[group]?.[i]) : [];
@@ -127,7 +144,7 @@ function modifierDetail(item: RecordValue, key: string, index: number, prefix: s
   }
   const label = origin ? origin[0].toUpperCase() + origin.slice(1) + ' · ' + text : text;
   const source = origin?.toLowerCase() ?? group;
-  return { text: label, tiers, ...(states.length && { states }), matched: selected.has(id), statId: clean(id) || undefined,
+  return { text: label, tiers, ...(states.length && { states }), matched: selected.has(id), statId: lineHash,
     source: /^(explicit|implicit|enchant|crafted|fractured|rune|desecrated|veiled|mutated|imbued)$/.test(source)
       ? source as ModSource : undefined };
 }
@@ -151,7 +168,54 @@ function propertyParts(prop: RecordValue, separator = '  ') {
   return { key, value, text };
 }
 
-export function listingRow(hit: RecordValue | null, selected = new Set<string>(), game: SearchRequest['game'] = 'poe1'): PriceListing | undefined {
+function itemRuneArt(item: RecordValue, base: string, title: string) {
+  const lines = Array.isArray(item.runeMods) ? item.runeMods.slice(0, 30) : [];
+  if (!lines.length) return [];
+  return listingRuneArt(base, title,
+    Array.isArray(item.sockets) ? item.sockets.length : 0,
+    Array.isArray(item.socketedItems) ? item.socketedItems.slice(0, 8).map((s: RecordValue) =>
+      [s?.name, s?.baseType, s?.typeLine].map(clean).filter(Boolean)) : [],
+    lines.map((m: unknown) => clean(modText(m))),
+    ['implicitMods', 'explicitMods', 'enchantMods'].flatMap(group => Array.isArray(item[group])
+      ? item[group].slice(0, 30).map((m: unknown) => clean(modText(m))) : []));
+}
+
+export function attachRuneArt(row: PriceListing, item: RecordValue, game: SearchRequest['game']) {
+  if (game !== 'poe2' || !Array.isArray(item.runeMods) || !item.runeMods.length) return;
+  const art = itemRuneArt(item, row.base, row.title);
+  const lines = item.runeMods.slice(0, 30);
+  let lineIndex = 0;
+  for (const detail of row.details) {
+    if (typeof detail === 'string' || detail.source !== 'rune') continue;
+    while (lineIndex < lines.length && !clean(modText(lines[lineIndex]))) lineIndex++;
+    detail.runeArt = art[lineIndex] ?? [];
+    lineIndex++;
+  }
+}
+
+export function itemRequiredLevel(item: RecordValue): number | undefined {
+  if (!Array.isArray(item.requirements)) return undefined;
+  let level: number | undefined;
+  for (const req of item.requirements.slice(0, 10)) {
+    const { key, value } = propertyParts(req, ' ');
+    if (/^Level$/i.test(key) && /^\d+$/.test(value)) level = Number(value);
+  }
+  return level;
+}
+
+export function itemPropertyValues(item: RecordValue, needDamage = true): Record<string, number> {
+  const properties = new Map<string, string>();
+  if (Array.isArray(item.properties)) {
+    for (const prop of item.properties.slice(0, 15)) {
+      const { key, value } = propertyParts(prop);
+      if (key && value) properties.set(key, value);
+    }
+  }
+  return metrics(item, properties, needDamage).values;
+}
+
+export function listingRow(hit: RecordValue | null, selected = new Set<string>(), game: SearchRequest['game'] = 'poe1',
+    options?: { runeArt?: boolean }): PriceListing | undefined {
   const item = hit?.item;
   const listing = hit?.listing;
   const price = listing?.price;
@@ -205,6 +269,7 @@ export function listingRow(hit: RecordValue | null, selected = new Set<string>()
       if (text && text !== title && text !== base && !details.includes(text)) details.push(text);
     }
   }
+  const wantRuneArt = options?.runeArt !== false;
   for (const [key, prefix] of [
     ['enchantMods', 'Enchant'], ['implicitMods', 'Implicit'], ['runeMods', 'Rune'],
     ['fracturedMods', 'Fractured'], ['explicitMods', ''], ['craftedMods', 'Crafted'],
@@ -213,16 +278,19 @@ export function listingRow(hit: RecordValue | null, selected = new Set<string>()
   ]) {
     if (!Array.isArray(item[key])) continue;
     const isRune = key === 'runeMods' && game === 'poe2';
-    const art = isRune && item[key].length ? listingRuneArt(base, title,
-      Array.isArray(item.sockets) ? item.sockets.length : 0,
-      Array.isArray(item.socketedItems) ? item.socketedItems.slice(0, 8).map((s: RecordValue) =>
-        [s?.name, s?.baseType, s?.typeLine].map(clean).filter(Boolean)) : [],
-      item[key].slice(0, 30).map((m: unknown) => clean(modText(m))),
-      ['implicitMods', 'explicitMods', 'enchantMods'].flatMap(group => Array.isArray(item[group])
-        ? item[group].slice(0, 30).map((m: unknown) => clean(modText(m))) : [])) : [];
+    const art = isRune && wantRuneArt && item[key].length ? itemRuneArt(item, base, title) : [];
+    const group = key.replace(/Mods$/, '');
+    const baseHashes = readGroupHashes(item.extended?.hashes?.[group]);
     for (let i = 0; i < Math.min(30, item[key].length); i++) {
       const detail = modifierDetail(item, key, i, isRune ? '' : prefix, selected, game);
-      if (detail) details.push(isRune ? { ...detail, runeArt: art[i] ?? [] } : detail);
+      if (!detail) continue;
+      const entry = isRune && wantRuneArt ? { ...detail, runeArt: art[i] ?? [] } : detail;
+      if (!entry.statId) {
+        const extraHashes = entry.source && entry.source !== group ? readGroupHashes(item.extended?.hashes?.[entry.source]) : [];
+        const hashes = extraHashes.length ? [...baseHashes, ...extraHashes] : baseHashes;
+        if (hashes.length) groupHashes.set(entry, hashes);
+      }
+      details.push(entry);
     }
   }
   const listedAt = Date.parse(listing.indexed);

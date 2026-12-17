@@ -27,7 +27,7 @@ test('default damage filters follow non-rune rolls while totals include runes', 
   const fields = { properties: 'Physical Damage: 100-200\nLightning Damage: 2-60\nAttacks per Second: 1.50',
     runes: 'Adds 2 to 60 Lightning Damage (rune)', mods: 'Adds 2 to 4 Fire Damage to Spells' };
   const plain = await check(fields);
-  assert.equal(value(plain,'dps'), 272);
+  assert.equal(value(plain,'dps'), 317);
   for (const key of ['ilvl','pdps','edps']) {
     assert.ok(filter(plain,key).secondary);
     assert.ok(!filter(plain,key).picked);
@@ -36,7 +36,7 @@ test('default damage filters follow non-rune rolls while totals include runes', 
   const rolled = await check({ ...fields, mods: '110(100-120)% increased Physical Damage' });
   assert.ok(!filter(rolled,'pdps').secondary);
   assert.ok(filter(rolled,'edps').secondary);
-  const preview = await check({mods:'12% increased Attack Speed'}, { defaults, quality20:true });
+  const preview = await check({mods:'12% increased Attack Speed'}, { defaults });
   assert.ok(filter(preview,'pdps').secondary);
   assert.ok(filter(preview,'quality').secondary);
   assert.ok(value(preview,'dps') > 450);
@@ -84,19 +84,17 @@ test('icons follow the actual effects on a copied sword, mixed previews and comp
 
 test('recompute from the original, invert local increases, and send projected properties to Trade', async () => {
   const p = await check({}, { defaults });
-  assert.equal(value(p,'pdps'), 531);
+  assert.equal(value(p,'pdps'), 637);
   assert.equal(filter(p,'pdps').original, 450);
   assert.deepEqual(gear(p).runes, pair);
   const body = buildRequest(p, { revision:1, league:'Standard', status:'securable', includeCorrupted:false,
     filters: [{key:'p-pdps', ...suggestedRange(filter(p,'pdps'), 10)}] }).body;
   assert.equal(body.query.filters.equipment_filters.filters.pdps.min, suggestedRange(filter(p,'pdps'), 10).min);
-  const polished = await check({}, { defaults, quality20: true });
-  assert.equal(value(polished,'pdps'), 637);
-  assert.equal(value(polished,'quality'), 20);
-  const reset = await check({}, { defaults, quality20: true }, { quality20:false, runes:['',''] });
-  assert.equal(value(reset,'pdps'), 450);
-  assert.equal(filter(reset,'pdps').original, undefined);
-  assert.equal(value(reset,'quality'), undefined);
+  assert.equal(value(p,'quality'), 20);
+  const reset = await check({}, { defaults }, { runes:['',''] });
+  assert.equal(value(reset,'pdps'), 540);
+  assert.equal(filter(reset,'pdps').original, 450);
+  assert.equal(value(reset,'quality'), 20);
 });
 
 test('detect summed bonuses and replace prefilled runes without double counting', async () => {
@@ -104,11 +102,11 @@ test('detect summed bonuses and replace prefilled runes without double counting'
     runes:'36% increased Physical Damage (rune)' };
   const current = await check(fields, { defaults });
   assert.deepEqual(gear(current).original, pair);
-  assert.equal(value(current, 'pdps'), 531);
-  assert.equal(filter(current, 'pdps').original, undefined);
+  assert.equal(value(current, 'pdps'), 637);
+  assert.equal(filter(current, 'pdps').original, 531);
   const changed = await check(fields, {}, { runes:['Perfect Iron Rune', 'Perfect Iron Rune'] });
-  assert.equal(value(changed, 'pdps'), 540);
-  assert.equal(value(await check(fields, {}, { runes:['',''] }), 'pdps'), 531);
+  assert.equal(value(changed, 'pdps'), 648);
+  assert.equal(value(await check(fields, {}, { runes:['',''] }), 'pdps'), 637);
   assert.match(gear(changed).notes.join(' '), /Replaces/);
   const partial = await check({runes:'16% increased Physical Damage (rune)'}, {defaults});
   assert.deepEqual(gear(partial).runes, ['Iron Rune', iron]);
@@ -116,15 +114,15 @@ test('detect summed bonuses and replace prefilled runes without double counting'
 
 test('new flat damage, new eDPS, attack speed and conditional bonuses have separate effects', async () => {
   const p = await check({}, {}, { runes:['Greater Tempered Rune', 'Greater Desert Rune'] });
-  assert.equal(value(p,'pdps'), 482);
+  assert.equal(value(p,'pdps'), 578);
   assert.equal(value(p,'edps'), 22);
-  assert.equal(value(p,'dps'), 503);
+  assert.equal(value(p,'dps'), 600);
   const q = await check({ properties:'Physical Damage: 200-400\nElemental Damage: 10-20, 20-30\nChaos Damage: 5-15\nAttacks per Second: 1.60' },
     {}, { runes:['Soul Core of Quipolatl', "Thane Leld's Rune of Spring"] });
   assert.equal(value(q,'aps'), 1.68);
-  assert.equal(value(q,'pdps'), 504);
+  assert.equal(value(q,'pdps'), 605);
   assert.equal(value(q,'edps'), 67);
-  assert.equal(value(q,'dps'), 588);
+  assert.equal(value(q,'dps'), 689);
   const elemental = {properties:'Fire Damage: 20-40\nAttacks per Second: 2.00', mods:'+25 to Dexterity'};
   const tempered = await check(elemental, {}, {runes:['Greater Tempered Rune','']});
   assert.equal(value(tempered,'pdps'),21);
@@ -140,7 +138,7 @@ test('one socket can supply several independent rune stats and can be replaced a
   const body = {cls:'Body Armours',base:'Simple Robe',sockets:'S S',
     properties:'Armour: 200\nEvasion Rating: 100',mods:'100% increased Armour'};
   const next = await check(body, {}, {runes:['Rune of Foundations','']});
-  assert.deepEqual(['ar','ev','es'].map(k=>value(next,k)), [260,130,10]);
+  assert.deepEqual(['ar','ev','es'].map(k=>value(next,k)), [312,156,12]);
   const rows = next.card.filters.filter(f=>f.source==='rune');
   assert.equal(rows.length,3);
   assert.ok(rows.every(f=>!f.unavailable && next.targets.has(f.key)));
@@ -151,11 +149,11 @@ test('one socket can supply several independent rune stats and can be replaced a
     const found = await check(input, {defaults});
     assert.deepEqual(gear(found).runes,['Rune of Foundations',iron]);
     const reset = await check(input,{}, {runes:pair});
-    assert.deepEqual(['ar','ev','es'].map(k=>value(reset,k)),[236,136,undefined]);
+    assert.deepEqual(['ar','ev','es'].map(k=>value(reset,k)),[283,163,undefined]);
   }
   const mace = await check({cls:'One Hand Maces',base:'Smithing Hammer',sockets:'S'}, {}, {runes:['Rune of Vital Flame']});
   assert.equal(value(mace,'edps'),22);
-  assert.equal(value(mace,'dps'),472);
+  assert.equal(value(mace,'dps'),562);
   assert.equal(mace.card.filters.filter(f=>f.source==='rune' && !f.unavailable).length,2);
 });
 
@@ -181,8 +179,8 @@ test('hybrid armour, new Runic Ward and quality preview change only the right pr
   const armour = {cls:'Body Armours', base:'Vaal Cuirass',
     properties:'Armour: 200\nEnergy Shield: 100\nEvasion Rating: 100', mods:'100% increased Armour'};
   const p = await check(armour, {defaults});
-  assert.deepEqual(['ar','es','ev'].map(k => value(p,k)), [236,136,136]);
-  const q = await check(armour, {}, { runes:[iron, 'Greater Ward Rune'], quality20:true });
+  assert.deepEqual(['ar','es','ev'].map(k => value(p,k)), [283,163,163]);
+  const q = await check(armour, {}, { runes:[iron, 'Greater Ward Rune'] });
   assert.deepEqual(['ar','es','ev','ward'].map(k => value(q,k)), [262,142,142,30]);
   const shield = await check({cls:'Shields', base:'Splintered Tower Shield', sockets:'S', properties:'Chance to Block: 40%\nArmour: 100',
     mods:'10% increased Armour'}, {}, {runes:['Ox Idol']});
@@ -193,7 +191,7 @@ test('normal maximum, existing oversockets, and fixed item states are independen
   const extend = await check({sockets:''}, {defaults});
   assert.deepEqual([gear(extend).sockets,gear(extend).capacity,value(extend,'rune_sockets')], [0,2,2]);
   for (const state of ['Corrupted', 'Mirrored', 'Sanctified']) {
-    const fixed = await check({sockets:'S',state}, {defaults,quality20:true});
+    const fixed = await check({sockets:'S',state}, {defaults});
     assert.equal(gear(fixed).canImprove,false);
     assert.equal(gear(fixed).capacity,1);
     assert.equal(gear(fixed).runes.length,1);
@@ -211,7 +209,7 @@ test('normal maximum, existing oversockets, and fixed item states are independen
   const unid = await check({state:'Unidentified (Tier 4)'}, {defaults});
   assert.deepEqual(gear(unid).runes, ['','']);
   assert.ok(gear(unid).locked.every(Boolean));
-  assert.equal(gear(await check({state:'Unmodifiable'}, {defaults, quality20:true})), undefined);
+  assert.equal(gear(await check({state:'Unmodifiable'}, {defaults})), undefined);
 });
 
 test('override caps, unique-only restrictions, and non-augment sockets beat saved defaults', async () => {
@@ -238,7 +236,7 @@ test('override caps, unique-only restrictions, and non-augment sockets beat save
 test('unknown or bound effects are retained. Invalid, limited and wrong-class choices cannot enter the preview', async () => {
   const p = await check({runes:'Adds one crafted modifier (rune)'}, {defaults}, {runes:pair});
   assert.deepEqual(gear(p).locked,[true,true]);
-  assert.equal(value(p,'pdps'),450);
+  assert.equal(value(p,'pdps'),540);
   assert.deepEqual(validDefaults({weapon:'bad',caster:'Greater Tempered Rune',armour:iron}), {armour:iron});
   assert.ok(gear(p).choices.every(c=>c.name!=="Serle's Triumph" && c.name!=='Masterwork Rune'));
   await assert.rejects(check({}, {}, {runes:['Greater Ward Rune']}), /Choose a rune/);
@@ -247,13 +245,13 @@ test('unknown or bound effects are retained. Invalid, limited and wrong-class ch
 
 test('PoE1 keeps socket links and never applies PoE2 defaults. Quality remains available.', async () => {
   const fields={base:'Spine Bow',sockets:'R-G-G-B-R-W'};
-  const p=await check(fields,{defaults,quality20:true},undefined,'poe1');
+  const p=await check(fields,{defaults},undefined,'poe1');
   assert.equal(value(p,'pdps'),540);
   assert.equal(value(p,'links'),6);
   assert.equal(value(p,'sockets'),6);
   assert.equal(value(p,'rune_sockets'),undefined);
   assert.deepEqual(gear(p).runes,[]);
-  const locked=await check({...fields,state:'Corrupted'},{defaults,quality20:true},undefined,'poe1');
+  const locked=await check({...fields,state:'Corrupted'},{defaults},undefined,'poe1');
   assert.equal(gear(locked),undefined);
   assert.equal(value(locked,'pdps'),450);
 });
@@ -295,7 +293,7 @@ test('occupied sockets disambiguate combined effects regardless of clipboard lin
     assert.deepEqual(gear(current).locked, [false, false]);
     const changed = await check(fields, {}, {runes:pair});
     assert.equal(value(changed,'edps'), undefined);
-    assert.equal(value(changed,'pdps'), 531);
+    assert.equal(value(changed,'pdps'), 637);
   }
   const triple = await check({runes:dex+'\n36% increased Physical Damage (rune)',sockets:'S S S',state:'Corrupted'}, {defaults});
   assert.deepEqual(gear(triple).original, ['Perfect Adept Rune',iron,iron]);
@@ -342,7 +340,7 @@ test('local defence rolls fold into totals and keep distinct affix tiers in both
         '{ Suffix Modifier "of Safety" (Tier: 2) }','30% increased Evasion Rating while moving'].join('\n')};
     const p = await check(fields, {}, undefined, game);
     const ev = filter(p,'ev');
-    assert.equal(ev.value,372);
+    assert.equal(ev.value,446);
     assert.deepEqual(ev.propertyTiers.map(x=>[x.tier,x.label]), [
       [9,'+56 to Evasion Rating'],[4,'+36 to Evasion Rating'],[4,'24% increased Evasion Rating']]);
     assert.deepEqual(filter(p,'ar').propertyTiers.map(x=>x.tier),[4]);
@@ -378,12 +376,12 @@ test('weapon tiers follow the local damage type, never socket effects or added s
 
 test('fractional socket effects contribute to final DPS and defence totals',async()=>{
   const w=await check({mods:'100% increased Physical Damage\n50% increased effect of Socketed Runes'}, {},
-    {quality20:false,runes:['Greater Tempered Rune','Greater Desert Rune']});
-  assert.equal(value(w,'pdps'),497);
+    {runes:['Greater Tempered Rune','Greater Desert Rune']});
+  assert.equal(value(w,'pdps'),596);
   assert.ok(value(w,'edps')>=32);
   const body=await check({cls:'Body Armours',base:'Vaal Cuirass',properties:'Armour: 200\nEvasion Rating: 100\nEnergy Shield: 50',
-    sockets:'S', mods:'25% increased effect of Socketed Runes'},{},{quality20:false,runes:['Rune of Foundations','']});
-  assert.deepEqual(['ar','ev','es'].map(k=>value(body,k)),[238,138,63]);
+    sockets:'S', mods:'25% increased effect of Socketed Runes'},{},{runes:['Rune of Foundations','']});
+  assert.deepEqual(['ar','ev','es'].map(k=>value(body,k)),[285,165,75]);
 });
 test('ambiguous rune choices prefer legal combinations, impossible copies stay readable',async()=>{
   const staff=await check({cls:'Staves',base:'Ashen Staff',properties:'',runes:'20% increased Critical Hit Chance for Spells (rune)',mods:'+10 to Intelligence'});
@@ -418,9 +416,9 @@ test('property tiers use endpoint rolls, local multipliers, APS, crit and invers
       'Adds 20(10-30) to 30(20-40) Fire Damage','20(10-30)% increased Attack Speed',
       '50(40-60)% increased Critical Hit Chance','90(80-100)% increased Critical Hit Chance for Spells',
       'Adds 10(1-20) to 30(25-40) Fire Damage to Spells'].join('\n')});
-  assert.deepEqual(firstTierRange(p,'p-pdps'),{min:511,max:683});
+  assert.deepEqual(firstTierRange(p,'p-pdps'),{min:613,max:820});
   assert.deepEqual(firstTierRange(p,'p-edps'),{min:25,max:68});
-  assert.deepEqual(firstTierRange(p,'p-dps'),{min:552,max:771});
+  assert.deepEqual(firstTierRange(p,'p-dps'),{min:654,max:908});
   assert.deepEqual(firstTierRange(p,'p-aps'),{min:1.65,max:1.95});
   assert.deepEqual(firstTierRange(p,'p-crit'),{min:7,max:8});
   assert.deepEqual(firstTierRange(p,'p-reload_time'),{min:1.11,max:1.31});
@@ -432,7 +430,7 @@ test('property tiers use endpoint rolls, local multipliers, APS, crit and invers
 test('property tiers retain quality and replacement runes exactly once and send only final bounds',async()=>{
   const p=await check({properties:'Physical Damage: 200-400\nAttacks per Second: 1.50\nFire Damage: 13-16',
     runes:'Adds 13 to 16 Fire Damage (rune)',mods:'100(90-110)% increased Physical Damage'},
-    {},{quality20:true,runes:['Greater Iron Rune','Greater Iron Rune']});
+    {},{runes:['Greater Iron Rune','Greater Iron Rune']});
   assert.equal(value(p,'dps'),637);
   assert.deepEqual(propertyRange(p.card,'p-dps',new Map()),{min:637,max:637});
   const range=firstTierRange(p,'p-dps');
@@ -452,9 +450,10 @@ test('shared hybrid effects, defensive properties, Spirit and resistance weights
         '+5% to all Elemental Resistances (implicit)','+40(36-41)% to Fire Resistance',
         '+10(9-12)% to Cold and Lightning Resistances'].join('\n--------\n')}, {},undefined,game);
     assert.equal(p.card.propertyRolls.groups.filter(g=>g.keys.includes('p-ar')).length,1);
-    assert.deepEqual(firstTierRange(p,'p-ar'),{min:266,max:336});
+    assert.deepEqual(firstTierRange(p,'p-ar'),{min:319,max:403});
     assert.deepEqual(firstTierRange(p,'p-block'),{min:29,max:31});
     assert.deepEqual(firstTierRange(p,'total-res'),{min:69,max:80});
+    assert.deepEqual(firstTierRange(p,'native-res'),{min:69,max:80});
   }
   const sceptre=await check({cls:'Sceptres',base:'Shrine Sceptre',properties:'Spirit: 150',
     mods:'50(40-60)% increased Spirit'});
@@ -469,6 +468,37 @@ test('both games offer pure and hybrid physical tiers even on a bow without thos
       async()=>['prefix','suffix'].map(side=>({side,domain:'normal',mods:data.filter(m=>m.domain==='normal'&&m.side===side)})));
     const percent=p.card.propertyRolls.groups.filter(g=>g.label.startsWith('% Physical Damage'));
     assert.equal(percent.length,2);
-    assert.deepEqual(propertyRange(p.card,'p-pdps',new Map(percent.map(g=>[g,g.choices[0]]))),{min:776,max:806});
+    assert.deepEqual(propertyRange(p.card,'p-pdps',new Map(percent.map(g=>[g,g.choices[0]]))),{min:932,max:967});
+  }
+});
+
+test('quality uses the copied state, and never applies a 20Q bonus to locked equipment', async () => {
+  const normal = await check({});
+  assert.match(filter(normal,'pdps').qualityPreview.title, /20%/);
+  for (const state of ['Corrupted', 'Mirrored', 'Sanctified', 'Unmodifiable', 'Unidentified']) {
+    const plan = await check({ state });
+    assert.ok(!gear(plan)?.canImprove, state);
+    assert.equal(filter(plan,'pdps')?.qualityPreview, undefined, state);
+  }
+  const high = await check({ properties: 'Quality: +26%\nPhysical Damage: 200-400\nAttacks per Second: 1.50' });
+  assert.equal(value(high,'pdps'), 450);
+  assert.ok(!gear(high)?.canImprove);
+});
+
+test('jewellery projects the selected catalyst from the original stats and respects game and slot', async () => {
+  const belt = { cls:'Belts', base:'Leather Belt', properties:'', sockets:'', mods:'+50 to maximum Life\n+30% to Fire Resistance' };
+  const boosted = await check(belt, undefined, {catalyst:'Life and Mana'}, 'poe1');
+  assert.equal(boosted.card.filters.find(f => f.label.includes('maximum Life')).value, 60);
+  assert.equal((await check(belt)).card.catalyst, undefined);
+  const ring = { ...belt, cls:'Rings', base:'Ruby Ring', properties:'Quality (Lightning Modifiers): +10%',
+    mods:'+33% to Lightning Resistance\n+50 to maximum Life' };
+  const changed = await check(ring, undefined, {catalyst:'Life'});
+  assert.equal(changed.card.filters.find(f=>f.key==='total-res').value,30);
+  assert.equal(changed.card.filters.find(f=>f.label.includes('maximum Life')).value,60);
+  const breach = await check({ ...ring, properties:'', base:'Breach Ring',
+    mods:'Maximum Quality is 40% (implicit)\n--------\n+50 to maximum Life' }, undefined, {catalyst:'Life'});
+  assert.equal(breach.card.filters.find(f=>f.label.includes('maximum Life')).value,70);
+  for (const state of ['Corrupted','Mirrored','Sanctified','Unidentified']) {
+    assert.equal((await check({...ring, state}, undefined, {catalyst:'Life'})).card.catalyst, undefined);
   }
 });

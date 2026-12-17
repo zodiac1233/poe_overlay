@@ -24,7 +24,10 @@ test('special affixes search and compare by stat without requiring their origin'
       else assert.equal(filter.source,source);
       const filters = [{key:filter.key,min:70,max:85}];
       const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query;
-      assert.deepEqual(query.stats,[{type:'and',filters:[{id:life,value:{min:70,max:85}}]}]);
+      if (game === 'poe1') {
+        assert.deepEqual(query.stats[1], {type:'count', value:{min:1}, filters:
+          ['explicit','fractured','crafted'].map(source=>({id:life.replace('explicit',source),value:{min:70,max:85}}))});
+      } else assert.deepEqual(query.stats,[{type:'and',filters:[{id:life,value:{min:70,max:85}}]}]);
       for (const group of ['explicit',...origins,'implicit']) {
         const key = ['bloodforged','bloodmark','cow'].includes(group) ? 'explicit' : group;
         const item = {baseType:'Iron Ring',[key+'Mods']:['+80 to maximum Life'],
@@ -50,6 +53,12 @@ test('special rolls preserve custom pick keys and merge with the ordinary roll o
     assert.equal(rows[0].source,source);
     assert.equal(rows[0].rules[0].id,domain+':P:Life:0:'+life.replace('explicit',source));
     assert.equal(plan.targets.get(rows[0].key).id,life);
+    if (game === 'poe1') {
+      const filters = [{key:rows[0].key,min:68,max:80}];
+      const group = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query.stats[1];
+      assert.deepEqual(group, { type:'weight', value:{min:68,max:80}, filters:
+        ['explicit','fractured','crafted'].map(source=>({id:life.replace('explicit',source),value:{weight:1}})) });
+    }
   }
 });
 
@@ -78,7 +87,7 @@ test('checked flat attack damage compares the actual range, even on a cached or 
     const original = structuredClone(cached);
     const [row] = compareListings(plan,selected,[cached]);
     assert.deepEqual(row.comparisons.map(s => [s.label.toLowerCase(),s.yours,s.listed,s.difference]),[
-      ['lightning damage to attacks','1–43','1–49',3], ['armour','54','69',15]
+      ['lightning damage to attacks','1–43','1–49',3], ['armour','65','69',4]
     ]);
     assert.deepEqual(row.details.filter(d=>d.matched).map(d=>d.text),['Adds 1 to 49 Lightning damage to Attacks']);
     const next = await planPriceCheck(copy.replace('1 to 43','2 to 42'),game,2);
@@ -129,7 +138,9 @@ test('selected resistance totals and explicit rolls keep their own scope and uni
   const item = {baseType:'Ruby Ring', implicitMods:['+20% to Fire Resistance'],
     explicitMods:['+35% to Fire Resistance','+9% to all Elemental Resistances']};
   const [row] = compareListings(plan,selected,[listingRow({...hit(),item})]);
-  assert.deepEqual(row.comparisons.map(s=>[s.yours,s.listed,s.difference]),[['77%','82%',5],['40%','35%',-5]]);
+  assert.deepEqual(row.comparisons.map(s=>[s.key,s.yours,s.listed,s.difference]),[
+    ['total-res','77%','82%',5],['native-res','77%','82%',5],[selected.at(-1).key,'40%','35%',-5]
+  ]);
 });
 const request = (extra = {}) => ({
   game: 'poe2', league: 'Standard', signedInMode: false, ...extra,
@@ -677,4 +688,34 @@ test('display estimates expire separately for staggered requests and different w
   assert.deepEqual(usage(116000),[0,0,5]);
   assert.deepEqual(usage(162000),[0,0,0]);
   assert.equal(market.nextSearchAt(),107000);
+});
+
+test('one elemental roll suggests total res, with a separate optional explicit and implicit weighted sum', async () => {
+  const item = ['Item Class: Boots','Rarity: Rare','Dusk Step','Apostle Leggings','--------','Item Level: 80','--------',
+    '+20% to Lightning Resistance'].join('\n');
+  for (const game of ['poe1','poe2']) {
+    const plan = await planPriceCheck(item,game,1);
+    assert.ok(plan.card.filters.find(f=>f.key==='total-res').picked);
+    assert.ok(!plan.card.filters.find(f=>f.label.includes('Lightning Resistance')).picked);
+  }
+  const plan = await planPriceCheck(item+'\n--------\n+8% to all Elemental Resistances (implicit)\n--------\n+12% to Fire Resistance (rune)','poe2',1);
+  const native = plan.card.filters.find(f=>f.key==='native-res');
+  assert.ok(!native.picked);
+  assert.equal(native.value,44);
+  assert.equal(plan.card.filters.find(f=>f.key==='total-res').value,56);
+  const filters = [{key:'total-res',min:50},{key:'native-res',min:40,max:54}];
+  const stats = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query.stats;
+  assert.equal(stats[0].filters[0].id,'pseudo.pseudo_total_elemental_resistance');
+  assert.equal(stats[1].type,'weight');
+  assert.deepEqual(stats[1].value,{min:40,max:54});
+  const weights = Object.fromEntries(stats[1].filters.map(f=>[f.id,f.value.weight]));
+  assert.equal(weights['implicit.stat_2901986750'],3);
+  assert.equal(weights['explicit.stat_4277795662'],2);
+  assert.equal(weights['explicit.stat_3393628375'],1);
+  assert.equal(weights['explicit.stat_1671376347'],1);
+  assert.ok(Object.keys(weights).every(id=>/^(implicit|explicit)\./.test(id)));
+  const row = listingRow({...hit(),item:{baseType:'Apostle Leggings',explicitMods:['+10% to Fire and Cold Resistances'],
+    implicitMods:['+6% to all Elemental Resistances'],runeMods:['+12% to Fire Resistance']}},new Set(),'poe2');
+  const [compared] = compareListings(plan,filters,[row]);
+  assert.deepEqual(compared.comparisons.map(c=>c.amount),[50,38]);
 });

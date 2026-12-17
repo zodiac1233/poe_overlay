@@ -3,16 +3,17 @@ import type { OverlayVersion } from '../../types/overlayVersion.js';
 import { groupedCurrencies, priceCurrencies, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
 import { POE1_TRADE_LEAGUES } from '../../shared/poe1Leagues.js';
 import { POE2_TRADE_LEAGUES } from '../../shared/poe2Leagues.js';
+import { priceCatalog } from './catalog.js';
 import type { PricePlan } from './item.js';
 
 export const leagueChoices = (game: OverlayVersion) => game === 'poe1' ? POE1_TRADE_LEAGUES : POE2_TRADE_LEAGUES;
 export const statuses: ListingStatus[] = ['securable', 'available', 'online', 'any'];
-type Field = Range & { option?: string | number };
+type Field = Range & { weight?: number; option?: string | number };
 type TradeQuery = {
   status: { option: ListingStatus };
   name?: string | { discriminator: string; option: string };
   type?: string | { discriminator: string; option: string };
-  stats: Array<({ type: 'and' } | { type: 'count'; value: { min: 1 } }) & { filters: Array<{ id: string; value?: Field }> }>;
+  stats: Array<({ type: 'and' } | { type: 'weight'; value: Range } | { type: 'count'; value: { min: 1 } }) & { filters: Array<{ id: string; value?: Field }> }>;
   filters: Record<string, { filters: Record<string, Field> }>;
 };
 export interface SearchRequest {
@@ -103,7 +104,15 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
         else value.option = target.option;
       }
       const filter = (id: string) => Object.keys(value).length ? { id, value } : { id };
-      if (target.alternatives) {
+      if (row.key === 'native-res') {
+        if (min === undefined && max === undefined) throw new SelectionError('Set a resistance minimum or maximum.');
+        query.stats.push({ type: 'weight', value, filters: priceCatalog(game).resistanceFilters });
+      } else if (target.origins?.length && !target.alternatives) {
+        const ids = [id, ...target.origins];
+        if (target.mixed && (min !== undefined || max !== undefined)) {
+          query.stats.push({ type: 'weight', value, filters: ids.map(id => ({ id, value: { weight: 1 } })) });
+        } else query.stats.push({ type: 'count', value: { min: 1 }, filters: ids.map(filter) });
+      } else if (target.alternatives) {
         query.stats.push({ type: 'count', value: { min: 1 }, filters: [id, ...target.alternatives].map(filter) });
       } else query.stats[0].filters.push(filter(id));
     }

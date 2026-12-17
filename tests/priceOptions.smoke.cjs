@@ -109,7 +109,7 @@ async function main() {
   const localFetch = session.defaultSession.fetch.bind(session.defaultSession);
   protocol.handle('local-image', request => {
     const path = new URL(request.url).pathname;
-    assert.match(path, /^\/(?:augments|(?:poe1\/)?currency)\/[a-z0-9_-]+\.webp$/);
+    assert.match(path, /^\/(?:augments|catalysts|(?:poe1\/)?currency)\/[a-z0-9_-]+\.webp$/);
     const url = resolveImage(path);
     assert.ok(url?.startsWith('file:'));
     return localFetch(url);
@@ -219,7 +219,7 @@ async function main() {
     if (win().getSize().join() !== [width,height].join()) win().setSize(width,height);
     await wait(110);
     const {rect,wide} = await js(`(() => {
-      const panel = document.getElementById('panel');
+      const panel = document.querySelector('dialog.linked-picker[open]') ?? document.getElementById('panel');
       const { x,y,width,height } = panel.getBoundingClientRect();
       const wide = Array.from(document.querySelectorAll('button,.row,#panel,#scope,.gear-line,#columns,.offer,.socket,.price-line,.stat-table,footer'))
         .filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className || e.id);
@@ -234,8 +234,8 @@ async function main() {
   async function show(version, text, cursor) {
     game = version;
     pw.show({game,text,cursor,settings,prices,league:'Standard',readTiers:async category=>{
-      if (category !== 'Bows') return [];
-      const data = require('../data/poe2/Rise of the Abyssal/Bows.json');
+      if (!['Bows','Boots_str_int','Body_Armours_str_dex_int'].includes(category)) return [];
+      const data = require('../data/poe2/Rise of the Abyssal/'+category+'.json');
       return ['prefix','suffix'].map(side => ({domain:'normal', side,
         mods:data.filter(m=>m.domain==='normal' && m.side===side)}));
     },hasSession:async()=>false,login:async()=>{}});
@@ -443,11 +443,11 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('#tradeLimits table').hidden"),true);
   assert.equal(await limitHover(false),false);
   await shot('price-basic');
-  assert.equal(await number(),302);
+  assert.equal(await number(),362);
   await click('#preferences');
   await click('#detailedMods');
   await click('#onOpen');
-  await click('#defaultQuality');
+  assert.equal(await js("!!document.querySelector('#defaultQuality, #quality20')"),false);
   await change('#defaultWeapon','Greater Iron Rune');
   await change('#defaultArmour','Greater Iron Rune');
   await click('#savePrefs');
@@ -478,10 +478,10 @@ Adds 16 to 23 Fire Damage (fractured)
   await checkArt('#runes', ['Greater Iron Rune','Perfect Iron Rune']);
   assert.equal(await number(),tuned);
   await click('#asCopied');
-  await see("!document.querySelector('#quality20').checked");
-  assert.equal(await js("document.querySelectorAll('#equipment img, #rows img').length"),0);
+  await see("document.querySelector('#asCopied').hidden");
+  assert.equal(await js("document.querySelectorAll('#equipment img, #rows img:not(.quality-mark)').length"),0);
   await click('#pick');
-  await untilMin(302);
+  await untilMin(362);
   assert.equal(calls.length,0);
   await close();
 
@@ -629,13 +629,17 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await twoLines(), false, 'layout is stored per game');
   assert.equal(await visible('quality'), false);
   assert.equal(await js("document.getElementById('runes').hidden"),true);
-  assert.equal(await js("document.getElementById('quality20').checked"),false);
+  assert.equal(await js("!!document.querySelector('[data-key=p-ar] .quality-mark')"),true);
   assert.equal(await js("document.getElementById('compare').value"),'chaos');
   await click('#preferences');
   assert.equal(await js("document.getElementById('runeDefaults').hidden"),true);
   await change('#delay','400');
   await click('#savePrefs');
-  await click('#quality20');
+  await click('#state');
+  await click('#cancelPending');
+  await wait(480);
+  assert.equal(calls.length,8);
+  await click('#state');
   await see("document.querySelector('[data-key=p-ar] b').textContent==='600'");
   await offered();
   assert.equal(calls.length,10);
@@ -749,7 +753,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(await js("document.querySelector('.offer summary .checked-stat').textContent"),'1–49 Lightning damage to Attacks');
   await hover();
   const table = root => js("Array.from(document.querySelector('" + root + " .stat-table').children, c=>c.textContent).slice(3)");
-  const cells = ['Lightning damage to Attacks','1–43','1–49','Armour','54','69','Energy Shield','20','25'];
+  const cells = ['Lightning damage to Attacks','1–43','1–49','Armour','65','69','Energy Shield','24','25'];
   assert.deepEqual(await table('#tooltip'),cells);
   assert.equal(await js("document.querySelector('#tooltip .higher').textContent"),'1–49');
   assert.match(await js("document.querySelector('#tooltip .matched').textContent"),/Adds 1 to 49/);
@@ -781,9 +785,9 @@ Adds 16 to 23 Fire Damage (fractured)
   await js("document.querySelectorAll('.roll-choice.selected select').forEach(s=>{s.value='0';s.dispatchEvent(new Event('change'))})");
   const checkTotal = () => js("document.querySelector('.tier-picker[open] .primary').textContent");
   await ctrl(true);
-  assert.equal(await checkTotal(),'Apply 397 – 486');
+  assert.equal(await checkTotal(),'Apply 477 – 582');
   await applyTier();
-  assert.deepEqual(await boundsOf('p-dps'),['397','486']);
+  assert.deepEqual(await boundsOf('p-dps'),['477','582']);
   await ctrl(false);
   await rightClick('p-pdps',false,false);
   await see("document.querySelectorAll('.property-picker .tier-columns > div').length === 4");
@@ -794,13 +798,13 @@ Adds 16 to 23 Fire Damage (fractured)
     if(t1.getAttribute('aria-pressed')!=='true') t1.click();
   })`);
   const preview = () => js("document.querySelector('.tier-picker[open] .primary').textContent");
-  assert.equal(await preview(), 'Apply 397');
+  assert.equal(await preview(), 'Apply 477');
   await click(firstRoll);
-  assert.notEqual(await preview(), 'Apply 397');
+  assert.notEqual(await preview(), 'Apply 477');
   await click(firstRoll);
-  assert.equal(await preview(), 'Apply 397');
+  assert.equal(await preview(), 'Apply 477');
   await ctrl(true);
-  assert.equal(await preview(), 'Apply 397 – 486');
+  assert.equal(await preview(), 'Apply 477 – 582');
   if (process.env.TIER_CAPTURE) {
     await wait(200);
     const rect = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
@@ -808,15 +812,15 @@ Adds 16 to 23 Fire Damage (fractured)
     fs.writeFileSync(process.env.TIER_CAPTURE,image.toPNG());
   }
   await applyTier();
-  assert.deepEqual(await boundsOf('p-pdps'),['397','486']);
+  assert.deepEqual(await boundsOf('p-pdps'),['477','582']);
   await ctrl(false);
   await rightClick('p-pdps',true,true);
-  assert.equal(await preview(),'Apply 397 – 486');
+  assert.equal(await preview(),'Apply 477 – 582');
   await ctrl(false);
-  assert.equal(await preview(),'Apply 486');
+  assert.equal(await preview(),'Apply 582');
   await click(picker+' .dialog-footer button');
   await see("!document.querySelector('.tier-picker')");
-  assert.deepEqual(await boundsOf('p-pdps'),['397','']);
+  assert.deepEqual(await boundsOf('p-pdps'),['477','']);
   await rightClick('p-aps',true,true);
   assert.equal(await js(`document.querySelector('${firstRoll} strong').textContent`),'1.4 – 1.42');
   await click(firstRoll);
@@ -975,6 +979,62 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.deepEqual(await js("Array.from(document.querySelectorAll('#tradeLimits tbody td:last-child'),td=>td.textContent)"),['3','10']);
   assert.equal(await js("document.querySelector('#tradeLimits .limit-meter').style.getPropertyValue('--usage')"),'0%');
   assert.equal(calls.length,begin+4);
+  await close();
+  settings.clear();
+  const boots = 'Item Class: Boots\nRarity: Rare\nGrim Step\nApostle Leggings\n--------\nArmour: 182\nEnergy Shield: 50\n--------\nItem Level: 50\n--------\n36% increased Armour and Energy Shield';
+  await show('poe2',boots,itemPoint);
+  await rightClick('p-ar',false,true);
+  const over = picker+' button.over-level';
+  assert.match(await js("document.querySelector('button.over-level').title"),/Requires iLvl \d+.*item is iLvl 50/);
+  const sanctified = () => js("Array.from(document.querySelectorAll('.hybrid-roll')).find(b=>b.textContent.includes('Sanctified')).querySelector('strong').textContent");
+  assert.equal(await sanctified(), '+47-71 / 16-21');
+  await click(over);
+  const totals = () => js("Array.from(document.querySelectorAll('.linked-totals strong'), e=>e.textContent.split(' – '))");
+  const linked = await totals();
+  assert.equal(linked.length,2);
+  const checkHybridLine = async () => assert.ok(await js(`Array.from(document.querySelectorAll('.hybrid-roll strong')).every(line => {
+    const cells = Array.from(line.children, el => el.getBoundingClientRect());
+    return cells.length === 2 && cells[0].top === cells[1].top && cells[0].right < cells[1].left &&
+      line.scrollWidth <= line.clientWidth + 1 && cells[1].right <= line.closest('button').getBoundingClientRect().right;
+  })`), 'both colored values must fit on one line');
+  await checkHybridLine();
+  await js("window.dispatchEvent(new KeyboardEvent('keyup',{key:'Control'}))");
+  await checkHybridLine();
+  assert.equal(await sanctified(), '+47 / 16');
+  assert.ok(await js("Array.from(document.querySelectorAll('.hybrid-roll')).every(b=>b.offsetHeight===30&&b.scrollWidth<=b.clientWidth+1)"));
+  await shot('dual-single');
+  await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Control'}))");
+  await checkHybridLine();
+  await shot('dual-picker');
+  await applyTier();
+  assert.deepEqual(await boundsOf('p-ar'),linked[0]);
+  assert.deepEqual(await boundsOf('p-es'),linked[1]);
+  await rightClick('p-es',true,true);
+  assert.deepEqual(await totals(),linked);
+  await applyTier();
+  await close();
+  await show('poe2',boots.replace('Boots','Body Armours').replace('Apostle Leggings','Grand Regalia')
+    .replace('Energy Shield: 50','Evasion Rating: 120\nEnergy Shield: 50').replace('Armour and','Armour, Evasion and'),itemPoint);
+  await rightClick('p-ev',false,true);
+  assert.equal(await js("document.querySelectorAll('.roll-choice optgroup').length"),6);
+  await js("(()=>{const opt=document.querySelector('optgroup option.over-level');opt.selected=true;opt.closest('select').dispatchEvent(new Event('change'))})()");
+  const tri = await totals();
+  await shot('tri-picker');
+  await applyTier();
+  assert.equal(tri.length,3);
+  for (const [i,key] of ['p-ar','p-ev','p-es'].entries()) assert.deepEqual(await boundsOf(key),tri[i]);
+  await close();
+  await show('poe2','Item Class: Rings\nRarity: Rare\nHavoc Eye\nIron Ring\n--------\nItem Level: 70\n--------\n+50 to maximum Life\n+30% to Cold Resistance',itemPoint);
+  await change('#catalyst','Life');
+  await see("document.querySelector('#rows').textContent.includes('+60 to maximum Life')");
+  await see("document.querySelector('.quality-mark').naturalWidth > 0");
+  assert.equal(await js("document.querySelector('[data-key=total-res] input').checked"),true);
+  assert.equal(await js("document.querySelector('[data-key=native-res] input').checked"),false);
+  await click('[data-key=native-res] input');
+  assert.equal(await js("document.querySelector('[data-key=native-res] input').checked"),true);
+  await shot('catalyst-picker');
+  await click('#asCopied');
+  await see("document.querySelector('#rows').textContent.includes('+50 to maximum Life')");
   await close();
   assert.equal(traffic,0);
   assert.deepEqual(errors,[]);

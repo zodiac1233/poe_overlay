@@ -1,12 +1,44 @@
 import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/price.js';
 import { listingStatId, parseRoll, priceCatalog } from './catalog.js';
-import type { PricePlan } from './item.js';
+import type { PricePlan, Target } from './item.js';
+import { copyDetailHashes, detailHashes } from './market.js';
 import { elementalResistance } from '../../shared/priceStats.js';
+
+type StatTarget = Extract<Target, { id: string }>;
 
 function statLabel(template: string) {
   const name = template.replace(/^Adds # (?:to|-) # /i, '').replace(/^#%? (?:to )?/, '')
     .replace(/#%? /g, '').replace(/\s+/g, ' ').trim();
   return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+function sourceBucket(source: string) {
+  return source === 'implicit' || source === 'enchant' || source === 'rune' ? source : 'explicit';
+}
+
+function statHashMatches(rawHash: string, target: StatTarget): 'match' | 'mismatch' | 'opaque' {
+  const [id, option] = listingStatId(rawHash).split('|');
+  const [targetId, suffix] = target.id.split('|');
+  const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
+  if (!id || !/^(?:[a-z]+\.)?stat_\d+$/i.test(id)) return 'opaque';
+  const normalized = id.toLowerCase();
+  const baseTarget = targetId.toLowerCase();
+  const idMatch = normalized === baseTarget || normalized === baseTarget.split('.')[1]
+    || !!target.alternatives?.some(other => {
+      const alt = other.toLowerCase();
+      return normalized === alt || normalized === alt.split('.')[1];
+    });
+  if (!idMatch) return 'mismatch';
+  if (expected !== undefined && option !== undefined && Number(option) !== expected) return 'mismatch';
+  return 'match';
+}
+
+function lineMatchesHash(line: { statId?: string }, hashes: readonly string[] | undefined, target: StatTarget) {
+  // A per-line hash from Trade is authoritative on every item class.
+  if (line.statId) return statHashMatches(line.statId, target) !== 'mismatch';
+  // Legacy extended.hashes arrays are unordered relative to display lines.
+  if (!hashes?.length) return true;
+  return hashes.some(h => statHashMatches(h, target) !== 'mismatch');
 }
 
 // A Trade query can be reused for two different rolls (including damage
@@ -18,16 +50,32 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
   const selected = card.filters.filter(f => keys.has(f.key) && !f.openAffix)
     .sort((a, b) => Number(a.source === 'property') - Number(b.source === 'property'));
   if (!selected.length) return rows;
-  const catalog = selected.some(f => f.source !== 'property') ? priceCatalog(game) : undefined;
+  const needTotal = selected.some(f => f.source === 'total');
+  const needStats = selected.some(f => f.source !== 'property' && f.source !== 'total');
+  const neededBuckets = needStats
+    ? new Set(selected.filter(f => f.source !== 'property' && f.source !== 'total').map(f => sourceBucket(f.source)))
+    : undefined;
+  const catalog = needStats ? priceCatalog(game) : undefined;
   return rows.map(row => {
     const scope = { category, itemClass: card.itemClass, name: row.title, base: row.base,
       unique: /^(Unique|Relic|Foil)$/i.test(row.rarity ?? card.rarity) };
-    const details = row.details.map(line => typeof line === 'string' ? line : { ...line });
-    const mods = catalog ? details.flatMap(line => {
+    const details = row.details.map(line => {
+      if (typeof line === 'string') return line;
+      const clone = { ...line };
+      copyDetailHashes(clone, line);
+      return clone;
+    });
+    const mods = (needStats || needTotal) ? details.flatMap((line, i) => {
       if (typeof line === 'string' || !line.source) return [];
+      const orig = row.details[i];
+      const hashes = orig && typeof orig === 'object' ? detailHashes(orig) : undefined;
+      if (hashes && !line.statId) line.matched = false;
+      const wantStat = !!neededBuckets?.has(sourceBucket(line.source));
+      if (!wantStat && !needTotal) return [];
       const roll = parseRoll(line.text.replace(/^[A-Za-z]+ · /, '').replace(/[\u200b\u200e\u200f\ufeff]/g, ''));
-      const match = catalog.resolve(roll, line.source, scope);
-      return [{ line, match, res: elementalResistance(roll.label) }];
+      const match = wantStat ? catalog!.resolve(roll, line.source, scope) : undefined;
+      const res = needTotal ? elementalResistance(roll.label) : undefined;
+      return match || res !== undefined ? [{ line, hashes, match, res }] : [];
     }) : [];
     const comparisons: ComparedStat[] = [];
     for (const filter of selected) {
@@ -46,6 +94,7 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
       } else if (filter.source === 'total') {
         for (const { res, line } of mods) {
           if (res === undefined) continue;
+          if (key === 'native-res' && line.source !== 'explicit' && line.source !== 'implicit') continue;
           line.matched = true;
           listed = (listed ?? 0) + res;
         }
@@ -55,21 +104,11 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
         unit = target.template.includes('#%') ? '%' : '';
         if (target.pair) yours = target.pair.join('–');
         let low = 0, high = 0;
-        for (const { match, line } of mods) {
+        for (const { match, line, hashes } of mods) {
           // Hashless listings must resolve to the same scoped stat and
           // option, not just contain a word like "Lightning".
           if (!match || match.id !== target.id || match.option !== target.option) continue;
-          // A display hash need not be a Trade filter ID. On jewels, a
-          // resolved, unambiguous line of the same source is authoritative
-          // even when the parallel hash array uses a different order.
-          const [id, option] = listingStatId(line.statId ?? '').split('|');
-          const [targetId, suffix] = target.id.split('|');
-          const expected = target.option ?? (suffix == null ? undefined : Number(suffix));
-          const jewel = category === 'jewel' || category?.startsWith('jewel.');
-          if (!jewel && id && /^(?:[a-z]+\.)?stat_\d+$/i.test(id)
-              && id !== targetId && id !== targetId.split('.')[1]
-              && !target.alternatives?.some(other => id === other || id === other.split('.')[1])) continue;
-          if (expected !== undefined && option !== undefined && Number(option) !== expected) continue;
+          if (!lineMatchesHash(line, hashes, target)) continue;
           line.matched = true;
           if (value === undefined) {
             theirs = 'Yes';

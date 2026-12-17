@@ -6,12 +6,34 @@ import { foregroundGame, watchForeground } from '../ui/windowsOverlay.js';
 function bindingId(key: string) {
   return key.toLowerCase().split('+').map(part => {
     const name = part.trim();
-    return /^(?:control|cmdorctrl|commandorcontrol)$/.test(name) ? 'ctrl' : name;
-  }).sort().join('+');
+    if (/^(?:control|cmdorctrl|commandorcontrol)$/.test(name)) return 'ctrl';
+    if (name === 'option') return 'alt';
+    return name;
+  }).filter(Boolean).sort().join('+');
 }
 
-export function priceBinding(stored: string | undefined, craft: string) {
-  return typeof stored === 'string' ? stored : bindingId(craft) === 'ctrl+d' ? 'Ctrl+Alt+D' : 'Ctrl+D';
+export interface PriceBindingOptions {
+  reserved?: readonly (string | null | undefined)[];
+  levelingOnly?: boolean;
+}
+
+export function priceBinding(stored: string | undefined, craft: string, options?: PriceBindingOptions) {
+  if (typeof stored === 'string') return stored;
+  if (options?.levelingOnly) return '';
+  const taken = new Set<string>();
+  const reserve = (key: string | null | undefined) => {
+    if (typeof key !== 'string') return;
+    const trimmed = key.trim();
+    if (!trimmed || /^not set$/i.test(trimmed)) return;
+    const id = bindingId(trimmed);
+    if (id) taken.add(id);
+  };
+  reserve(craft);
+  for (const key of options?.reserved ?? []) reserve(key);
+  for (const candidate of ['Ctrl+D', 'Ctrl+Alt+D']) {
+    if (!taken.has(bindingId(candidate))) return candidate;
+  }
+  return '';
 }
 
 export function bindingError(key: string, otherKey: string): string | undefined {
