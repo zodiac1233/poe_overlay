@@ -19,6 +19,16 @@ function defenceKeys(stat: string): Defence[] {
   return keys.every(k => defences.has(k)) ? keys.map(k => defences.get(k)!) : [];
 }
 
+// Only unconditional flat rolls contribute. A paired roll adds its value
+// twice and an all-attributes roll adds it once per attribute.
+export function attributeRoll(label: string) {
+  const match = /^([+-]?\d+) to (all Attributes|(?:Strength|Dexterity|Intelligence)(?: and (?:Strength|Dexterity|Intelligence))?)$/i.exec(label);
+  if (!match) return;
+  const names = match[2].toLowerCase() === 'all attributes'
+    ? ['strength', 'dexterity', 'intelligence'] : match[2].toLowerCase().split(' and ');
+  return { names, total: Number(match[1]) * names.length };
+}
+
 export function elementalResistance(label: string) {
   const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning|(?:Fire|Cold|Lightning) and Chaos) Resistances?$/i);
   if (!res) return undefined;
@@ -172,6 +182,7 @@ export type PropertyRolls = {
 
 export function propertyKeys(line: string) {
   if (elementalResistance(line) !== undefined) return ['total-res'];
+  if (attributeRoll(line)) return ['total-attributes'];
   const keys = localProperties(line);
   if (keys.includes('aps')) keys.push('pdps', 'edps', 'reload_time');
   if (keys.includes('pdps') || keys.includes('edps')) keys.push('dps');
@@ -198,6 +209,7 @@ export function propertyRange(card: PriceItem, key: string, selection: Map<Prope
       if (choice !== null) next.push(...(choice ? choice[edge] : group.current));
     }
     if (key === 'total-res') return next.reduce((n, line) => n + (elementalResistance(line) ?? 0), 0);
+    if (key === 'total-attributes') return next.reduce((n, line) => n + (attributeRoll(line)?.total ?? 0), 0);
     return projectStats(card, header, [], before, next)[key.slice(2)] ?? 0;
   };
   const low = calculate('min'), high = calculate('max');

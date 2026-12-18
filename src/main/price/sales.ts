@@ -5,7 +5,7 @@ import { currencyId } from '../../shared/historyPrices.js';
 import { canonicalTs } from '../../shared/historyTimestamp.js';
 import type { HistorySale } from '../../shared/historySales.js';
 import type { PriceSale, PriceSelection } from '../../shared/price.js';
-import { elementalResistance } from '../../shared/priceStats.js';
+import { attributeRoll, elementalResistance } from '../../shared/priceStats.js';
 import { parseRoll, priceCatalog, signature } from './catalog.js';
 import { compareListings } from './compare.js';
 import { categories, type PricePlan } from './item.js';
@@ -169,19 +169,25 @@ function precheckMods(
   if (totalFilters.length) {
     // Display lines can carry their own origin flags. Confirm exact sources
     // in compareListings after this lightweight check of the raw groups.
-    let total: number | undefined;
+    const needAttributes = totalFilters.some(f => f.key === 'total-attributes');
+    const needRes = totalFilters.some(f => f.key !== 'total-attributes');
+    let total: number | undefined, attributes: number | undefined;
     let baseRes = false;
     for (const k of SOURCE_MOD_KEYS) {
       const lines = item[k];
       if (!Array.isArray(lines)) continue;
       for (let i = 0; i < Math.min(30, lines.length); i++) {
-        const res = elementalResistance(fastModLabel(lines[i]));
+        const label = fastModLabel(lines[i]);
+        const attr = needAttributes ? attributeRoll(label) : undefined;
+        if (attr) attributes = (attributes ?? 0) + attr.total;
+        const res = needRes ? elementalResistance(label) : undefined;
         if (res === undefined) continue;
         total = (total ?? 0) + res;
         if (k === 'explicitMods' || k === 'implicitMods') baseRes = true;
       }
     }
-    if (!totalFilters.every(f => f.key === 'native-res' ? baseRes : inRange(total, f.min, f.max))) return false;
+    if (!totalFilters.every(f => f.key === 'native-res' ? baseRes :
+      inRange(f.key === 'total-attributes' ? attributes : total, f.min, f.max))) return false;
   }
   if (statPrechecks.length) {
     const sigsByKey = new Map<string, string[]>();

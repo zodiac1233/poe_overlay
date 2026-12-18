@@ -105,7 +105,7 @@ function equivalents(prices: Estimate[]) {
 
 function addDetails(container: HTMLElement, row: PriceRow, item: PriceItem, game: OverlayVersion, compact = false) {
   const { lines, firstSuffix } = groupAffixes(row.details, listingSide);
-  let previousBaseMod = false;
+  let previousBadge: string | undefined;
   for (const line of lines) {
     if (typeof line === 'string') {
       if (compact || (row.flags?.includes(line) && stateCurrency(line, item.itemClass))) continue;
@@ -113,10 +113,10 @@ function addDetails(container: HTMLElement, row: PriceRow, item: PriceItem, game
       continue;
     }
     const badge = line.source && sourceBadge(line.source, line.states?.includes('Corrupted'));
-    if ((previousBaseMod && !badge) || line === firstSuffix) {
+    if ((previousBadge && (!badge || previousBadge !== badge.className)) || line === firstSuffix) {
       container.append(element('hr', '', 'affix-divider'));
     }
-    previousBaseMod = !!badge;
+    previousBadge = badge?.className;
     const part = element('div', '', line.matched ? 'matched' : '');
     if (line.source) part.dataset.source = line.source;
     if (badge) part.append(badge, ' ');

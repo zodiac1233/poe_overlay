@@ -270,7 +270,7 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
   for (const family of families) {
     if (family.domain !== 'normal' || used.has(family) || occupied.has(family.effect)) continue;
     const lines = family.choices[0].min;
-    const keys = keysFor(lines).filter(k => k !== 'total-res');
+    const keys = keysFor(lines).filter(k => k !== 'total-res' && k !== 'total-attributes');
     if (!keys.length) continue;
     occupied.add(family.effect);
     add({ label: groupLabel(lines), side: family.side, keys, choices: family.choices, current: [] }, family);

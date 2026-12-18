@@ -15,7 +15,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
 export function sourceBadge(source: PriceFilter['source'], corruptedEnchant = false) {
   if (source !== 'implicit' && source !== 'enchant') return;
   const badge = source === 'implicit' ? element('span', 'IMP', 'source implicit')
-    : corruptedEnchant ? element('span', 'Corrupted enchant', 'source corrupted-enchant')
+    : corruptedEnchant ? element('span', 'Vaal', 'source corrupted-enchant')
     : element('span', 'Enchant', 'source enchant');
   badge.title = source === 'implicit' ? 'Implicit modifier'
     : corruptedEnchant ? 'Corruption Enhancement · Searched as an enchant' : 'Enchantment';
@@ -107,6 +107,7 @@ export class FilterRow {
       if (filter.copiedLabel) main.classList.add('catalysed');
     }
     if (key === 'native-res') main.title = 'Adds a separate requirement for explicit and implicit resistances only. Excludes runes and other sources.';
+    if (key === 'total-attributes') main.title = 'Adds flat Strength, Dexterity and Intelligence. Any combination can meet this total.';
     text.append(main);
     annotate(filter, text);
     wrapper.append(this.checkbox, text);
@@ -264,7 +265,8 @@ export class FilterRow {
     const { min, max } = selected;
     if (this.filter.key === 'p-lvl' && (!max || error)) error = 'Choose a maximum required level from 1 to 100.';
     if (min !== undefined && max !== undefined && min > max) error = 'Minimum cannot exceed maximum.';
-    if (!error && min === undefined && max === undefined && (this.filter.source === 'property' || this.filter.key === 'native-res')) {
+    if (!error && min === undefined && max === undefined && (this.filter.source === 'property' ||
+        this.filter.key === 'native-res' || this.filter.key === 'total-attributes')) {
       error = 'Enter a minimum or maximum for ' + this.filter.label + '.';
     }
     this.el.classList.toggle('invalid', !!error);
@@ -317,14 +319,17 @@ export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => 
     if (dropped) title.append(element('em', dropped + ' skipped'));
     head.append(title, element('span', 'Min'), element('span', 'Max'));
     root.append(head);
-    const beforeAffixes: PriceFilter[] = [], rest: PriceFilter[] = [];
+    const vaal: PriceFilter[] = [], beforeAffixes: PriceFilter[] = [], rest: PriceFilter[] = [];
     for (const f of groupFilters) {
-      if (f.source === 'enchant' || f.source === 'implicit') beforeAffixes.push(f);
+      if (f.corruptedEnchant) vaal.push(f);
+      else if (f.source === 'enchant' || f.source === 'implicit') beforeAffixes.push(f);
       else rest.push(f);
     }
     const { lines, firstSuffix } = groupAffixes(rest, filterSide);
-    for (const filter of [...beforeAffixes, ...lines]) {
-      if ((beforeAffixes.length && filter === lines[0]) || filter === firstSuffix) {
+    for (const filter of [...vaal, ...beforeAffixes, ...lines]) {
+      if (vaal.length && filter === beforeAffixes[0]) {
+        root.append(element('hr', '', 'affix-divider'));
+      } else if (((vaal.length || beforeAffixes.length) && filter === lines[0]) || filter === firstSuffix) {
         const line = element('hr', '', 'affix-divider');
         if (filter === firstSuffix) line.classList.add('suffix-divider');
         else line.classList.add('implicit-divider');

@@ -11,6 +11,49 @@ const { compareListings } = require('../src/main/price/compare.ts');
 const { groupAffixes, listingSide, filterSide } = require('../src/renderer/price/affixes.ts');
 
 const life = 'explicit.stat_3299347043';
+test('Total attributes combines distinct flat attributes and searches the sum in both games', async () => {
+  const { propertyRange } = require('../src/shared/priceStats.ts');
+  const { suggestedRange, selectedByRule } = require('../src/shared/price.ts');
+  const amulet = ['Item Class: Amulets','Rarity: Rare','Dawn Heart','Lapis Amulet','--------','Item Level: 80',
+    '--------','+14 to Intelligence (implicit)','--------','{ Suffix Modifier "of Dexterity" (Tier: 3) }',
+    '+26(25-28) to Dexterity','{ Suffix Modifier "of Strength" (Tier: 3) }','+27(25-28) to Strength',
+    '{ Suffix Modifier "of Frost" (Tier: 2) }','+39% to Cold Resistance'].join('\n');
+  const key = 'total-attributes';
+  for (const game of ['poe1','poe2']) {
+    const plan = await planPriceCheck(amulet,game,1);
+    const total = plan.card.filters.find(f=>f.key===key);
+    assert.equal(total.value,67);
+    assert.equal(total.source,'total');
+    assert.equal(!!total.picked,false);
+    assert.equal(selectedByRule(total,{properties:false,thresholds:{'property:total-attributes':0}}),true);
+    assert.deepEqual(total.propertyTiers.map(t=>t.tier),[3,3]);
+    assert.deepEqual(suggestedRange(total,10),{min:60});
+    const groups = plan.card.propertyRolls.groups.filter(g=>g.keys.includes(key));
+    assert.equal(groups.length,2);
+    assert.deepEqual(propertyRange(plan.card,key,new Map(groups.map(g=>[g,g.choices[0]]))),{min:64,max:70});
+    const filters = [{key,min:60,max:80},{key:'total-res',min:30}];
+    const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',filters}).body.query;
+    if (game==='poe2') assert.deepEqual(query.stats[0].filters[0],{id:'pseudo.pseudo_total_attributes',value:{min:60,max:80}});
+    else assert.deepEqual(query.stats[1],{type:'weight',value:{min:60,max:80},filters:
+      ['strength','dexterity','intelligence'].map(name=>({id:'pseudo.pseudo_total_'+name,value:{weight:1}}))});
+    const item = {baseType:'Lapis Amulet',implicitMods:['+12 to all Attributes'],
+      explicitMods:['+15 to Strength and Intelligence','+33% to Fire Resistance','10% increased Strength','+3 to Dexterity per Level']};
+    const [row] = compareListings(plan,filters,[listingRow({...hit(),item},new Set(),game)]);
+    assert.deepEqual(row.comparisons.map(c=>[c.key,c.listed,c.difference]),[['total-res','33%',-6],[key,'66',-1]]);
+    assert.equal(row.details.filter(line=>line.matched).length,3);
+  }
+  const ring = ['Item Class: Rings','Rarity: Rare','Dawn Heart','Iron Ring','--------','Item Level: 80','--------'];
+  for (const [lines,value] of [
+    [['+15 to Strength (implicit)','+25 to Strength','10% increased Intelligence'],undefined],
+    [['+23 to Strength','+24 to Dexterity'],47],
+    [['+12 to Strength and Intelligence'],24],
+    [['+10 to all Attributes'],30],
+  ]) {
+    const plan = await planPriceCheck([...ring,...lines].join('\n'),'poe2',1);
+    assert.equal(plan.card.filters.find(f=>f.key===key)?.value,value);
+  }
+});
+
 test('Death Rush corruption enhancement searches and compares only the enchant roll', async () => {
   const copy = [
     'Item Class: Rings','Rarity: Unique','Death Rush','Emerald Ring','--------','Requires: Level 26',
@@ -38,7 +81,7 @@ test('Death Rush corruption enhancement searches and compares only the enchant r
     .map(item=>listingRow({...hit(),item},new Set(),'poe2')));
   assert.equal(plain.comparisons[0].listed,undefined);
   assert.equal(enchanted.comparisons[0].listed,'24%');
-  assert.match(enchanted.comparisons[0].label,/^Corrupted enchant · /);
+  assert.match(enchanted.comparisons[0].label,/^Vaal · /);
   const ordinary = await planPriceCheck(copy.replace('{ Corruption Enhancement — Mana }','{ Enchant Modifier — Mana }'),'poe2',1);
   assert.equal(ordinary.card.filters.find(f=>f.source==='enchant').corruptedEnchant,undefined);
 });

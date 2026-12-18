@@ -9,7 +9,7 @@ import { attachPropertyRolls, copiedRange, mergeTiers, tierIndex } from './tiers
 import { clusterBase, suggestItemLevel } from './itemLevel.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
-import { damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
+import { attributeRoll, damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
 import { catalystMark, catalystPreview, catalystScale, catalystTags, scaleRoll } from './catalysts.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
@@ -346,6 +346,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const matches = new Map<string, PriceFilter>();
   const properties = new Map(card.filters.map(row => [row.key, row]));
   const resistance: PriceFilter = { key: 'total-res', label: 'Total elemental resistance %', source: 'total' };
+  const attributes: PriceFilter = { key: 'total-attributes', label: 'Total attributes', source: 'total' };
+  const attributeNames = new Set<string>();
+  let totalAttributes = 0, originalAttributes = 0;
   const nativeRes: PriceFilter = { key: 'native-res', label: 'Explicit + implicit elemental resistance %', source: 'total' };
   const lastBlock = new Map<string, number>();
   let totalRes = 0, originalRes = 0, native = 0, copiedNative = 0;
@@ -396,6 +399,12 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       }
     }
     originalRes += elementalResistance(copiedLabel) ?? 0;
+    const attr = attributeRoll(roll.label);
+    if (attr) {
+      for (const name of attr.names) attributeNames.add(name);
+      totalAttributes += attr.total;
+      originalAttributes += copiedLabel === roll.label ? attr.total : attributeRoll(copiedLabel)?.total ?? 0;
+    }
     const res = elementalResistance(roll.label);
     const nativeSource = mod.source === 'explicit' || mod.source === 'implicit';
     if (res !== undefined) {
@@ -416,6 +425,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     if (mod.source !== 'rune') {
       const keys = localProperties(roll.label);
       const totals = keys.map(k => properties.get('p-' + k));
+      if (attr) totals.push(attributes);
       if (res !== undefined) {
         totals.push(resistance);
         if (nativeSource) totals.push(nativeRes);
@@ -491,6 +501,16 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.minimumSuggested = Math.floor(row.value / 100) * 100;
     }
   }
+  if (attributeNames.size >= 2 && totalAttributes > 0) {
+    attributes.value = totalAttributes;
+    if (mark && originalAttributes !== totalAttributes) {
+      attributes.original = originalAttributes;
+      attributes.qualityPreview = mark;
+    }
+    card.filters.splice(card.filters.findIndex(r => r.source !== 'property'), 0, attributes);
+    targets.set(attributes.key, { id: poe2 ? 'pseudo.pseudo_total_attributes' : attributes.key,
+      inverted: false, template: '# Total attributes' });
+  }
   if (totalRes > 0) {
     resistance.value = totalRes;
     if (mark && originalRes !== totalRes) {
@@ -532,9 +552,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     // Pool tier bounds are unqualified even if the copied jewellery already
     // has quality. Scale only fresh choices, never the projected current roll.
     for (const group of card.propertyRolls?.groups ?? []) {
-      if (!group.keys.includes('total-res') || !group.choices.some(c => c.requiredLevel !== undefined)) continue;
+      if (!group.keys.some(k => k === 'total-res' || k === 'total-attributes') || !group.choices.some(c => c.requiredLevel !== undefined)) continue;
       const apply = (label: string) => {
-        if (elementalResistance(label) == null) return label;
+        if (elementalResistance(label) == null && !attributeRoll(label)) return label;
         const scale = catalystScale({ ...catalyst, quality: 0 }, { label, source: 'explicit',
           side: group.side === 'S' ? 'Suffix' : 'Prefix' }, pool);
         return scale ? label.replace(/^([+-]?)(\d+)/, (_, sign, n) => sign + scale(Number(n), true)) : label;
@@ -554,6 +574,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       }
     }
     for (const row of card.filters) if (canPickProperty(row)) choices.set(row.key, row.label);
+    if (index?.options.some(option => /to (?:Strength|Dexterity|Intelligence|all Attributes)\b/i.test(option.label))) {
+      choices.set(attributes.key, attributes.label);
+    }
     if (index?.options.some(option => /to (?:Fire|Cold|Lightning|all Elemental) Resistances?\b/i.test(option.label))) {
       choices.set(resistance.key, resistance.label);
       choices.set(nativeRes.key, nativeRes.label);

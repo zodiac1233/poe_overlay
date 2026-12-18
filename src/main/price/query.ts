@@ -104,7 +104,13 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
         else value.option = target.option;
       }
       const filter = (id: string) => Object.keys(value).length ? { id, value } : { id };
-      if (row.key === 'native-res') {
+      if (row.key === 'total-attributes' && game === 'poe1') {
+        // PoE 1 has no combined pseudo. "Total to all Attributes" is a
+        // different filter, so give each individual attribute equal weight.
+        if (min === undefined && max === undefined) throw new SelectionError('Set an attribute minimum or maximum.');
+        query.stats.push({ type: 'weight', value, filters: ['strength', 'dexterity', 'intelligence']
+          .map(name => ({ id: 'pseudo.pseudo_total_' + name, value: { weight: 1 } })) });
+      } else if (row.key === 'native-res') {
         if (min === undefined && max === undefined) throw new SelectionError('Set a resistance minimum or maximum.');
         query.stats.push({ type: 'weight', value, filters: priceCatalog(game).resistanceFilters });
       } else if (target.origins?.length && !target.alternatives) {

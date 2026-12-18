@@ -743,7 +743,8 @@ Adds 16 to 23 Fire Damage (fractured)
     '--------','{ Corruption Enhancement — Mana }','20(20-30)% increased Mana Regeneration Rate',
     '--------','{ Implicit Modifier — Attack }','+159(120-160) to Accuracy Rating',
     '--------','{ Unique Modifier — Attack }','+80(75-125) to Accuracy Rating','--------','Corrupted'].join('\n'));
-  assert.deepEqual(await js("Array.from(document.querySelectorAll('#rows .modifier .source'),el=>el.textContent)"),['Corrupted enchant','IMP']);
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#rows .modifier .source'),el=>el.textContent)"),['Vaal','IMP']);
+  assert.ok(await js("document.querySelector('.corrupted-enchant').closest('.row').nextElementSibling.matches('hr.affix-divider')"));
   await close();
   await show('poe2', ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',
     'Armour: 54','Energy Shield: 20','--------','Item Level: 78','--------','10% increased Movement Speed',

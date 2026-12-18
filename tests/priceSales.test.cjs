@@ -14,6 +14,16 @@ const ring = {name:'Dragon Coil',baseType:'Iron Ring',ilvl:82,frameType:2,
 const sale = (item,amount=9,currency='c',time=1700000000) => ({item,price:{amount,currency},time});
 const search = {revision:1,league:'Standard',exactBase:false,includeCorrupted:false,filters:[]};
 
+test('personal sales can satisfy total attributes with any split, independently of resistance', async () => {
+  const p = await planPriceCheck(copy+'\n+27 to Strength\n+26 to Dexterity','poe2',1);
+  const filters = [{key:'total-attributes',min:50,max:60},{key:'total-res',min:35}];
+  const entries = [[16,40],[18,39],[21,50],[18,25]].map(([all,res])=>sale({...ring,
+    implicitMods:['+'+all+' to all Attributes'],explicitMods:['+'+res+'% to Lightning Resistance']}));
+  const results = matchingSales(p,{...search,filters},entries);
+  assert.equal(results.length,1);
+  assert.deepEqual(results[0].comparisons.map(c=>c.amount),[39,54]);
+});
+
 test('personal sales match the selected ranges, not names of rares, sellers or affix origins', async () => {
   const p = await planPriceCheck(copy,'poe2',1);
   const life = p.card.filters.find(f=>f.source==='fractured').key;

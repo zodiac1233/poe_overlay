@@ -2,7 +2,7 @@ import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/pr
 import { listingStatId, parseRoll, priceCatalog } from './catalog.js';
 import type { PricePlan, Target } from './item.js';
 import { copyDetailHashes, detailHashes } from './market.js';
-import { elementalResistance } from '../../shared/priceStats.js';
+import { attributeRoll, elementalResistance } from '../../shared/priceStats.js';
 
 type StatTarget = Extract<Target, { id: string }>;
 
@@ -50,7 +50,9 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
   const selected = card.filters.filter(f => keys.has(f.key) && !f.openAffix)
     .sort((a, b) => Number(a.source === 'property') - Number(b.source === 'property'));
   if (!selected.length) return rows;
-  const needTotal = selected.some(f => f.source === 'total');
+  const needAttributes = keys.has('total-attributes');
+  const needRes = keys.has('total-res') || keys.has('native-res');
+  const needTotal = needAttributes || needRes;
   const needStats = selected.some(f => f.source !== 'property' && f.source !== 'total');
   const neededBuckets = needStats
     ? new Set(selected.filter(f => f.source !== 'property' && f.source !== 'total').map(f => sourceBucket(f.source)))
@@ -74,8 +76,9 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
       if (!wantStat && !needTotal) return [];
       const roll = parseRoll(line.text.replace(/^[A-Za-z]+ · /, '').replace(/[\u200b\u200e\u200f\ufeff]/g, ''));
       const match = wantStat ? catalog!.resolve(roll, line.source, scope) : undefined;
-      const res = needTotal ? elementalResistance(roll.label) : undefined;
-      return match || res !== undefined ? [{ line, hashes, match, res }] : [];
+      const res = needRes ? elementalResistance(roll.label) : undefined;
+      const attributes = needAttributes ? attributeRoll(roll.label)?.total : undefined;
+      return match || res !== undefined || attributes !== undefined ? [{ line, hashes, match, res, attributes }] : [];
     }) : [];
     const comparisons: ComparedStat[] = [];
     for (const filter of selected) {
@@ -92,16 +95,17 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
         if (key === 'p-lvl') label = 'Required level';
         if (key === 'p-reload_time') unit = 's';
       } else if (filter.source === 'total') {
-        for (const { res, line } of mods) {
-          if (res === undefined) continue;
+        for (const { res, attributes, line } of mods) {
+          const contribution = key === 'total-attributes' ? attributes : res;
+          if (contribution === undefined) continue;
           if (key === 'native-res' && line.source !== 'explicit' && line.source !== 'implicit') continue;
           line.matched = true;
-          listed = (listed ?? 0) + res;
+          listed = (listed ?? 0) + contribution;
         }
       } else {
         label = statLabel(target.template);
         if (filter.source === 'implicit') label = 'IMP · ' + label;
-        if (filter.source === 'enchant') label = (filter.corruptedEnchant ? 'Corrupted enchant' : 'Enchant') + ' · ' + label;
+        if (filter.source === 'enchant') label = (filter.corruptedEnchant ? 'Vaal' : 'Enchant') + ' · ' + label;
         unit = target.template.includes('#%') ? '%' : '';
         if (target.pair) yours = target.pair.join('–');
         let low = 0, high = 0;
