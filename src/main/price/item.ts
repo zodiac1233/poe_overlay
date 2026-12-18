@@ -49,6 +49,7 @@ interface Line {
   block: number;
   label: string;
   source: ModSource;
+  corruptedEnchant?: boolean;
   side?: PriceFilter['side'];
   bloodforged?: boolean;
   affix?: string;
@@ -58,13 +59,15 @@ interface Line {
 }
 
 const typeSuffix = /\s*\((implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued|bloodforged|bloodmark|cow)\)$/i;
+// PoE 2 prints this enchant header without the word "Modifier".
+const corruptionHeader = /^\{\s*Corruption Enhancement\b/i;
 function modifierLines(parts: string[][], unique: boolean, itemClass: string, known: (block: string[]) => boolean): Line[] {
   const out: Line[] = [];
   let afterLevel = false;
   let blockId = 0;
   for (const block of parts) {
     if (block.some(line => /^Item Level:/i.test(line))) { afterLevel = true; continue; }
-    const advanced = block.some(line => /^\{.*Modifier/i.test(line));
+    const advanced = block.some(line => /^\{.*Modifier/i.test(line) || corruptionHeader.test(line));
     if (!afterLevel && !advanced && !block.some(line => typeSuffix.test(line))) continue;
     if (/^(?:Monster Level:|Chart Shape:|Foil \(|Open portals to |Unmodifiable$|Modifiable only with |Hunted by |")/i.test(block[0])) continue;
     if (!advanced && itemClass === 'Map Fragments' && !block.some(line => typeSuffix.test(line))) continue;
@@ -75,13 +78,15 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string, kn
     let reminder = false;
     for (const line of block) {
       if (/^\{/.test(line)) {
+        const corruptedEnchant = corruptionHeader.test(line);
         const kind = line.split(/\bModifier\b/i, 1)[0].match(/\b(implicit|enchant|rune|desecrated|fractured|crafted|veiled|mutated|imbued)\b/i)?.[1];
         const side = line.match(/\b(prefix|suffix)\b/i)?.[1].toLowerCase();
         info = {
           block: ++blockId,
           tags: line.match(/\s[—–-]\s+([^}]+)\}/)?.[1].split(',').map(t => t.trim()),
           bloodforged: /\b(?:Bloodforged|Bloodmark)\b/i.test(line) || undefined,
-          source: (kind?.toLowerCase() as ModSource) || 'explicit',
+          source: corruptedEnchant ? 'enchant' : (kind?.toLowerCase() as ModSource) || 'explicit',
+          corruptedEnchant: corruptedEnchant || undefined,
           side: side === 'prefix' ? 'Prefix' : side === 'suffix' ? 'Suffix' : undefined,
           affix: line.match(/["“]([^"”]+)["”]/)?.[1],
           rank: Number(line.match(/\bRank:\s*(\d+)/i)?.[1]) || undefined,

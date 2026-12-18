@@ -145,6 +145,8 @@ section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .text.with-tiers { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .text.with-tiers .mod-detail { margin: 0; gap: 4px; }
 .source { color: #b8c9f5; background: #28334b; letter-spacing: .5px; font-size: 9.5px; }
+.source.enchant { color: #d6bfff; background: #3e3155; }
+.source.corrupted-enchant { color: #ffaaa6; background: #512a32; text-transform: none; letter-spacing: 0; font-size: 10.5px; }
 .source.fractured { color: #e1c89c; background: #4b3d29; }
 .source.desecrated { color: #b8dbae; background: #2d4131; }
 .source.crafted { color: #bcdfff; background: #213c56; }

@@ -739,6 +739,12 @@ Adds 16 to 23 Fire Damage (fractured)
   settings.clear();
   settings.set('priceCheck',{poe2:{currencies:[]}});
   mode = 'boots';
+  await show('poe2', ['Item Class: Rings','Rarity: Unique','Death Rush','Emerald Ring','--------','Item Level: 67',
+    '--------','{ Corruption Enhancement — Mana }','20(20-30)% increased Mana Regeneration Rate',
+    '--------','{ Implicit Modifier — Attack }','+159(120-160) to Accuracy Rating',
+    '--------','{ Unique Modifier — Attack }','+80(75-125) to Accuracy Rating','--------','Corrupted'].join('\n'));
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#rows .modifier .source'),el=>el.textContent)"),['Corrupted enchant','IMP']);
+  await close();
   await show('poe2', ['Item Class: Boots','Rarity: Unique','Wake of Destruction','Secured Leggings','--------',
     'Armour: 54','Energy Shield: 20','--------','Item Level: 78','--------','10% increased Movement Speed',
     '31% increased Armour and Energy Shield','Adds 1 to 43(30-50) Lightning damage to Attacks',

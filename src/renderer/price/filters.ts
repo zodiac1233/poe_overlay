@@ -12,9 +12,13 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return el;
 }
 
-export function implicitBadge() {
-  const badge = element('span', 'IMP', 'source implicit');
-  badge.title = 'Implicit modifier';
+export function sourceBadge(source: PriceFilter['source'], corruptedEnchant = false) {
+  if (source !== 'implicit' && source !== 'enchant') return;
+  const badge = source === 'implicit' ? element('span', 'IMP', 'source implicit')
+    : corruptedEnchant ? element('span', 'Corrupted enchant', 'source corrupted-enchant')
+    : element('span', 'Enchant', 'source enchant');
+  badge.title = source === 'implicit' ? 'Implicit modifier'
+    : corruptedEnchant ? 'Corruption Enhancement · Searched as an enchant' : 'Enchantment';
   return badge;
 }
 
@@ -22,7 +26,8 @@ function annotate(filter: PriceFilter, text: HTMLElement) {
   const { source, unavailable, bounds } = filter;
   const details = element('div', '', 'mod-detail');
   const hints: string[] = [filter.label];
-  if (source === 'implicit') details.append(implicitBadge());
+  const badge = sourceBadge(source, filter.corruptedEnchant);
+  if (badge) details.append(badge);
   for (const part of filter.propertyTiers ?? filter.contributors ?? [filter]) {
     if (part.tier || part.side) {
       const code = part.side === 'Prefix' ? 'P' : part.side === 'Suffix' ? 'S' : 'T';
@@ -50,7 +55,7 @@ function annotate(filter: PriceFilter, text: HTMLElement) {
     hints.push(combined);
   }
   if (source !== 'property' && source !== 'explicit' && source !== 'total') {
-    hints.push(source[0].toUpperCase() + source.slice(1));
+    hints.push(badge?.title ?? source[0].toUpperCase() + source.slice(1));
   }
   if (unavailable) details.append(element('span', 'Skipped', 'skipped'));
   if (bounds) hints.push('Roll range ' + bounds.min + ' to ' + bounds.max);
@@ -312,10 +317,14 @@ export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => 
     if (dropped) title.append(element('em', dropped + ' skipped'));
     head.append(title, element('span', 'Min'), element('span', 'Max'));
     root.append(head);
-    const implicits = groupFilters.filter(f => f.source === 'implicit');
-    const { lines, firstSuffix } = groupAffixes(groupFilters.filter(f => f.source !== 'implicit'), filterSide);
-    for (const filter of [...implicits, ...lines]) {
-      if ((implicits.length && filter === lines[0]) || filter === firstSuffix) {
+    const beforeAffixes: PriceFilter[] = [], rest: PriceFilter[] = [];
+    for (const f of groupFilters) {
+      if (f.source === 'enchant' || f.source === 'implicit') beforeAffixes.push(f);
+      else rest.push(f);
+    }
+    const { lines, firstSuffix } = groupAffixes(rest, filterSide);
+    for (const filter of [...beforeAffixes, ...lines]) {
+      if ((beforeAffixes.length && filter === lines[0]) || filter === firstSuffix) {
         const line = element('hr', '', 'affix-divider');
         if (filter === firstSuffix) line.classList.add('suffix-divider');
         else line.classList.add('implicit-divider');
@@ -324,7 +333,7 @@ export function drawFilters(root: HTMLElement, item: PriceItem, onChange: () => 
       const row = new FilterRow(filter, onChange, item, rows);
       if (group === 'Modifiers') {
         row.el.classList.add('modifier');
-        if (filter.source !== 'implicit') row.el.dataset.side = filterSide(filter) ?? 'other';
+        if (filter.source !== 'implicit' && filter.source !== 'enchant') row.el.dataset.side = filterSide(filter) ?? 'other';
       }
       root.append(row.el);
       rows.push(row);

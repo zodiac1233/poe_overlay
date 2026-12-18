@@ -11,6 +11,38 @@ const { compareListings } = require('../src/main/price/compare.ts');
 const { groupAffixes, listingSide, filterSide } = require('../src/renderer/price/affixes.ts');
 
 const life = 'explicit.stat_3299347043';
+test('Death Rush corruption enhancement searches and compares only the enchant roll', async () => {
+  const copy = [
+    'Item Class: Rings','Rarity: Unique','Death Rush','Emerald Ring','--------','Requires: Level 26',
+    '--------','Item Level: 67','--------','{ Corruption Enhancement — Mana }',
+    '20(20-30)% increased Mana Regeneration Rate','--------','{ Implicit Modifier — Attack }',
+    '+159(120-160) to Accuracy Rating','--------','{ Unique Modifier — Attack }',
+    '+80(75-125) to Accuracy Rating','{ Unique Modifier — Evasion }','+78(75-125) to Evasion Rating',
+    '{ Unique Modifier — Life, Physical, Attack }','Leech 5% of Physical Attack Damage as Life',
+    '{ Unique Modifier }','You gain Onslaught for 4 seconds on Kill','--------',
+    'To truly appreciate life you must be there when it ends','--------','Corrupted'
+  ].join('\n');
+  const plan = await planPriceCheck(copy,'poe2',1);
+  const mana = plan.card.filters.find(f=>f.label.includes('Mana Regeneration'));
+  assert.equal(mana.source,'enchant');
+  assert.equal(mana.corruptedEnchant,true);
+  assert.deepEqual(mana.bounds,{min:20,max:30});
+  assert.equal(plan.card.filters.filter(f=>f.corruptedEnchant).length,1);
+  assert.deepEqual(plan.card.filters.filter(f=>f.label.includes('Accuracy')).map(f=>f.source),['implicit','explicit']);
+  const filters = [{key:mana.key,min:20}];
+  const query = buildRequest(plan,{revision:1,league:'Standard',status:'securable',includeCorrupted:true,filters}).body.query;
+  assert.deepEqual(query.stats[0].filters,[{id:'enchant.stat_789117908',value:{min:20}}]);
+
+  const item = {name:'Death Rush',baseType:'Emerald Ring',corrupted:true,explicitMods:['25% increased Mana Regeneration Rate']};
+  const [plain,enchanted] = compareListings(plan,filters,[item,{...item,enchantMods:['24% increased Mana Regeneration Rate']}]
+    .map(item=>listingRow({...hit(),item},new Set(),'poe2')));
+  assert.equal(plain.comparisons[0].listed,undefined);
+  assert.equal(enchanted.comparisons[0].listed,'24%');
+  assert.match(enchanted.comparisons[0].label,/^Corrupted enchant · /);
+  const ordinary = await planPriceCheck(copy.replace('{ Corruption Enhancement — Mana }','{ Enchant Modifier — Mana }'),'poe2',1);
+  assert.equal(ordinary.card.filters.find(f=>f.source==='enchant').corruptedEnchant,undefined);
+});
+
 test('special affixes search and compare by stat without requiring their origin', async () => {
   for (const game of ['poe1','poe2']) {
     const origins = game === 'poe2' ? ['fractured','desecrated','crafted','mutated','bloodforged','bloodmark','cow']

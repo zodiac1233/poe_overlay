@@ -2,7 +2,7 @@ import type { OverlayVersion } from '../../types/overlayVersion';
 import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSale, PriceSelection } from '../../shared/price';
 import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
-import { element, implicitBadge } from './filters';
+import { element, sourceBadge } from './filters';
 import { runeIcons } from './runeArt';
 import { comparable, money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
 import { currencyId } from '../../shared/historyPrices';
@@ -36,7 +36,8 @@ export function conditions(item: PriceItem, search: PriceSelection, change: (key
     const edit = element('button');
     edit.title = 'Edit this filter';
     const name = element('strong', row.label.replace(/ %$/, ''));
-    if (row.source === 'implicit') name.prepend(implicitBadge(), ' ');
+    const badge = sourceBadge(row.source, row.corruptedEnchant);
+    if (badge) name.prepend(badge, ' ');
     edit.append(name, element('span', bounds + (pct ? '%' : '')));
     edit.onclick = () => change(key, 'edit');
     const remove = element('button', '×', 'remove-filter');
@@ -104,28 +105,28 @@ function equivalents(prices: Estimate[]) {
 
 function addDetails(container: HTMLElement, row: PriceRow, item: PriceItem, game: OverlayVersion, compact = false) {
   const { lines, firstSuffix } = groupAffixes(row.details, listingSide);
-  let previousImplicit = false;
+  let previousBaseMod = false;
   for (const line of lines) {
     if (typeof line === 'string') {
       if (compact || (row.flags?.includes(line) && stateCurrency(line, item.itemClass))) continue;
       container.append(element('div', line));
       continue;
     }
-    const implicit = line.source === 'implicit';
-    if ((previousImplicit && !implicit) || line === firstSuffix) {
+    const badge = line.source && sourceBadge(line.source, line.states?.includes('Corrupted'));
+    if ((previousBaseMod && !badge) || line === firstSuffix) {
       container.append(element('hr', '', 'affix-divider'));
     }
-    previousImplicit = implicit;
+    previousBaseMod = !!badge;
     const part = element('div', '', line.matched ? 'matched' : '');
     if (line.source) part.dataset.source = line.source;
-    if (implicit) part.append(implicitBadge(), ' ');
+    if (badge) part.append(badge, ' ');
     for (const t of line.tiers) {
       const tier = element('span', t, 'tier');
       tier.dataset.tier = t.match(/^[A-Za-z]*(\d+)$/)?.[1] ?? '';
       part.append(tier, ' ');
     }
     if (line.runeArt) part.append(runeIcons(line.runeArt));
-    const text = implicit ? line.text.replace(/^Implicit · /, '') : line.text;
+    const text = badge ? line.text.replace(/^(?:Implicit|Enchant) · /, '') : line.text;
     part.append(line.states?.length ? text.replace(/^(Fractured|Desecrated) · /, '') : text);
     for (const flag of line.states ?? []) {
       const mark = stateIcon(flag, item.itemClass, game);

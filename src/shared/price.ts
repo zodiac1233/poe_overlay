@@ -62,6 +62,7 @@ export type PriceFilter = {
   key: string;
   label: string;
   source: ModSource | 'property' | 'total';
+  corruptedEnchant?: boolean;
   runeArt?: RuneArt[];
   value?: number;
   original?: number;
