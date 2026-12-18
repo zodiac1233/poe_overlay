@@ -64,7 +64,7 @@ export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.
 node tools/windows/build.cjs /path/to/0.7.31/win-unpacked
 ```
 
-The local helper writes both installers to `dist_electron`. Keep them together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. GitHub Actions packages a standalone NSIS installer and its updater metadata.
+The local helper writes both installers to `dist_electron`. Keep them together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. GitHub Actions runs `build/releaseWindows.cjs` to download and verify the previous published Setup, build the fast patch worker and standalone patch when the diff is app-only, embed the worker inside Setup for automatic and manual updates, or fall back to full Setup alone when runtime or layout changes require it.
 
 ## Packaged resources
 
@@ -76,7 +76,7 @@ The installer writes the artwork archives directly. It packs PoE1 gem details by
 
 ## Releases from this fork
 
-The [Windows release workflow](https://github.com/zodiac1233/poe_overlay/actions/workflows/release.yml) builds on Windows with Node.js 22 and prepares a draft. It verifies the installer, block map and `latest.yml` before uploading them. Follow the [release steps](README.md#windows-releases) to publish a stable release. Update checks and manual downloads use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases).
+The [Windows release workflow](https://github.com/zodiac1233/poe_overlay/actions/workflows/release.yml) builds on Windows with Node.js 22 and Go 1.24 and prepares a draft. When compatible with the previous published release, it embeds the fast patch worker in Setup (used by both manual Setup and automatic GitHub updates) and attaches the matching standalone patch and Go license alongside the installer, block map and `latest.yml`. Follow the [release steps](README.md#windows-releases) to publish a stable release. Update checks and manual downloads use [zodiac1233/poe_overlay](https://github.com/zodiac1233/poe_overlay/releases).
 
 ## Included changes from 0.6.18
 

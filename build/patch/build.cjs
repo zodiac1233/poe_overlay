@@ -10,59 +10,137 @@ const { extractFile } = require('@electron/asar');
 const { UUID } = require('builder-util-runtime');
 const assert = require('node:assert/strict');
 const pkg = require('../../package.json');
-const out = path.resolve(__dirname, '../../dist_electron');
-const dest = path.join(out, 'win-unpacked');
-const base = path.resolve(process.argv[2]);
-const setup = process.argv[3];
-const asar = 'resources/app.asar';
-const hash = data => createHash('sha256').update(data).digest('hex');
+
+const ASAR = 'resources/app.asar';
+const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+
+const sha256 = data => createHash('sha256').update(data).digest('hex');
 const read = (root, name) => fs.readFileSync(path.join(root, name));
-const meta = root => JSON.parse(extractFile(path.join(root, asar), 'package.json'));
-const { version: from, name } = meta(base);
-const { version: to } = meta(dest);
-assert.equal(name, pkg.name);
-assert.equal(meta(dest).name, name);
-assert.equal(to, pkg.version);
-assert.match(from, /^\d+\.\d+\.\d+$/);
-assert.match(to, /^\d+\.\d+\.\d+$/);
-assert(from.localeCompare(to, 'en', { numeric: true }) < 0);
-const guid = pkg.build.nsis.guid || UUID.v5(pkg.build.appId, UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3'));
-const inventory = root => fs.readdirSync(root, { recursive: true }).filter(f => {
-  const stat = fs.lstatSync(path.join(root, f));
-  assert(!stat.isSymbolicLink());
-  return stat.isFile();
-}).map(f => f.split(path.sep).join('/')).sort();
-const paths = inventory(dest);
-assert.deepEqual(paths, inventory(base), 'File additions or removals require full setup');
-assert(paths.includes('XileHUD.exe') && paths.includes(asar));
-const files = [...paths.filter(f => f !== asar), asar].map(f => {
-  const old = hash(read(base, f));
-  const current = read(dest, f);
-  const next = hash(current);
-  if (old === next) return { path: f, old, new: next };
-  assert(f === asar || f === 'NOTICE.txt' || /^resources\/(data|price|bundled-images)\//.test(f),
-    'Runtime or installer change requires full setup: ' + f);
-  console.log('Patch', f, current.length);
-  return { path: f, old, new: next, data: current.toString('base64') };
-});
-assert(files.at(-1).data, 'Missing app version change');
-const payload = gzipSync(JSON.stringify({ from, to, guid, files }), { level: 9 });
-const tmp = fs.mkdtempSync(path.join(out, 'patch-build-'));
-try {
-  for (const f of ['engine.go','main_windows.go','progress_windows.go','go.mod','go.sum','engine_test.go']) {
-    fs.copyFileSync(path.join(__dirname, f), path.join(tmp, f));
+const readAsarMeta = root => JSON.parse(extractFile(path.join(root, ASAR), 'package.json').toString('utf8'));
+
+function compareVersions(a, b) {
+  const ma = VERSION_RE.exec(a);
+  const mb = VERSION_RE.exec(b);
+  assert(ma && mb, `Invalid semver: ${a} vs ${b}`);
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(ma[i]) - Number(mb[i]);
+    if (diff !== 0) return diff;
   }
-  fs.writeFileSync(path.join(tmp, 'patch.gz'), payload);
-  fs.writeFileSync(path.join(tmp, 'payload.go'), 'package main\nimport _ "embed"\n//go:embed patch.gz\nvar payload []byte\n');
-  const build = (args, env) => execFileSync('go', args, { cwd: tmp, stdio: 'inherit', env: { ...process.env, ...env } });
-  build(['test', '-count=1', '.'], { PATCH_BASE: base, PATCH_TARGET: dest });
-  const exe = setup ? `XileHUD-Patch-${from}-to-${to}.exe` : `XileHUD-fast-${to}.exe`;
-  let flags = `-s -w -H=windowsgui -X main.targetVersion=${to}`;
-  if (setup) {
-    assert.equal(path.basename(setup), `XileHUD-Setup-${to}.exe`);
-    flags += ' -X main.setupHash=' + hash(fs.readFileSync(setup));
+  return 0;
+}
+
+function inventory(root) {
+  return fs.readdirSync(root, { recursive: true }).filter(f => {
+    const stat = fs.lstatSync(path.join(root, f));
+    assert(!stat.isSymbolicLink(), `Symlink not supported in patchable build: ${f}`);
+    return stat.isFile();
+  }).map(f => f.split(path.sep).join('/')).sort();
+}
+
+function isPatchablePath(relPath) {
+  return relPath === ASAR || relPath === 'NOTICE.txt' || /^resources\/(data|price|bundled-images)\//.test(relPath);
+}
+
+function inspectPatchEligibility(base, dest, expectedPkg = pkg) {
+  const baseAsar = path.join(base, ASAR);
+  const destAsar = path.join(dest, ASAR);
+  if (!fs.existsSync(baseAsar) || !fs.existsSync(destAsar)) {
+    return { eligible: false, reason: 'Missing resources/app.asar in base or target' };
   }
-  build(['build','-trimpath','-buildvcs=false','-ldflags',flags,'-o',path.join(out,exe),'.'],
-    { GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' });
-  console.log(exe, fs.statSync(path.join(out, exe)).size);
-} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const baseMeta = readAsarMeta(base);
+  const destMeta = readAsarMeta(dest);
+  const from = baseMeta.version;
+  const to = destMeta.version;
+  if (baseMeta.name !== expectedPkg.name || destMeta.name !== expectedPkg.name) {
+    return { eligible: false, reason: 'Package name mismatch', from, to };
+  }
+  if (to !== expectedPkg.version) {
+    return { eligible: false, reason: `Target version ${to} does not match package.json ${expectedPkg.version}`, from, to };
+  }
+  if (!VERSION_RE.test(from) || !VERSION_RE.test(to)) {
+    return { eligible: false, reason: `Non-release version string (${from} -> ${to})`, from, to };
+  }
+  if (compareVersions(from, to) >= 0) {
+    return { eligible: false, reason: `Base version ${from} is not older than target ${to}`, from, to };
+  }
+
+  const destPaths = inventory(dest);
+  const basePaths = inventory(base);
+  const baseSet = new Set(basePaths);
+  const destSet = new Set(destPaths);
+  const added = destPaths.filter(f => !baseSet.has(f));
+  const removed = basePaths.filter(f => !destSet.has(f));
+  if (added.length || removed.length) {
+    return { eligible: false, reason: 'File additions or removals require full setup', from, to, added, removed };
+  }
+  if (!destSet.has('XileHUD.exe') || !destSet.has(ASAR)) {
+    return { eligible: false, reason: 'Missing XileHUD.exe or resources/app.asar', from, to };
+  }
+
+  const blockedChanges = [];
+  const changed = [];
+  const files = [...destPaths.filter(f => f !== ASAR), ASAR].map(f => {
+    const oldHash = sha256(read(base, f));
+    const current = read(dest, f);
+    const nextHash = sha256(current);
+    if (oldHash === nextHash) return { path: f, old: oldHash, new: nextHash };
+    if (!isPatchablePath(f)) blockedChanges.push(f);
+    changed.push({ path: f, size: current.length });
+    return { path: f, old: oldHash, new: nextHash, data: current.toString('base64') };
+  });
+
+  if (blockedChanges.length) {
+    return {
+      eligible: false,
+      reason: `Runtime or installer change requires full setup: ${blockedChanges.join(', ')}`,
+      from, to, blockedChanges,
+    };
+  }
+  if (!files.at(-1).data) {
+    return { eligible: false, reason: 'Missing app version change in resources/app.asar', from, to };
+  }
+  const guid = expectedPkg.build.nsis.guid || UUID.v5(expectedPkg.build.appId, UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3'));
+  return { eligible: true, from, to, guid, files, changed };
+}
+
+function buildPatchBinary(base, setup, options = {}) {
+  const out = options.outDir || path.resolve(__dirname, '../../dist_electron');
+  const dest = options.destDir || path.join(out, 'win-unpacked');
+  const plan = inspectPatchEligibility(base, dest);
+  assert(plan.eligible, plan.reason);
+  for (const item of plan.changed) console.log('Patch', item.path, item.size);
+
+  const payload = gzipSync(JSON.stringify({ from: plan.from, to: plan.to, guid: plan.guid, files: plan.files }), { level: 9 });
+  const tmp = fs.mkdtempSync(path.join(out, 'patch-build-'));
+  try {
+    for (const f of ['engine.go', 'main_windows.go', 'progress_windows.go', 'go.mod', 'go.sum', 'engine_test.go']) {
+      fs.copyFileSync(path.join(__dirname, f), path.join(tmp, f));
+    }
+    fs.writeFileSync(path.join(tmp, 'patch.gz'), payload);
+    fs.writeFileSync(path.join(tmp, 'payload.go'), 'package main\nimport _ "embed"\n//go:embed patch.gz\nvar payload []byte\n');
+    const runGo = (args, env) => execFileSync('go', args, { cwd: tmp, stdio: 'inherit', env: { ...process.env, ...env } });
+    runGo(['test', '-count=1', '.'], { PATCH_BASE: base, PATCH_TARGET: dest });
+    const exe = setup ? `XileHUD-Patch-${plan.from}-to-${plan.to}.exe` : `XileHUD-fast-${plan.to}.exe`;
+    let flags = `-s -w -H=windowsgui -X main.targetVersion=${plan.to}`;
+    if (setup) {
+      assert.equal(path.basename(setup), `XileHUD-Setup-${plan.to}.exe`);
+      flags += ' -X main.setupHash=' + sha256(fs.readFileSync(setup));
+    }
+    const outputPath = path.join(out, exe);
+    runGo(['build', '-trimpath', '-buildvcs=false', '-ldflags', flags, '-o', outputPath, '.'],
+      { GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' });
+    const size = fs.statSync(outputPath).size;
+    console.log(exe, size);
+    return { exe, outputPath, size, from: plan.from, to: plan.to, changed: plan.changed };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+module.exports = { compareVersions, isPatchablePath, inspectPatchEligibility, buildPatchBinary };
+
+if (require.main === module) {
+  const base = path.resolve(process.argv[2]);
+  const setup = process.argv[3] ? path.resolve(process.argv[3]) : undefined;
+  buildPatchBinary(base, setup);
+}

@@ -106,11 +106,48 @@ func inTray(list []windows.Handle) bool {
 	return windows.EnumWindows(cb, nil) == nil && !visible && len(ids) > 0
 }
 
-func stopApp(exe string, legacy bool, tray *bool) error {
+func waitClosed(exe string, list []windows.Handle, deadline time.Time) bool {
+	for _, h := range list {
+		wait := uint32(max(int64(0), time.Until(deadline).Milliseconds()))
+		result, e := windows.WaitForSingleObject(h, wait)
+		if e != nil || result != windows.WAIT_OBJECT_0 {
+			return false
+		}
+	}
+	for {
+		remaining, err := running(exe)
+		closeHandles(remaining)
+		if err != nil {
+			return false
+		}
+		if len(remaining) == 0 {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func stopApp(exe string, legacy, updated, silent bool, tray *bool) error {
 	list, err := running(exe)
 	defer closeHandles(list)
 	if err != nil || len(list) == 0 {
 		return err
+	}
+	// Updater launches already told the app to quit, and unattended silent
+	// installs must never force-close a running app. Wait for a clean exit;
+	// if it stays open, hand back to Setup's confirmation or silent cancel.
+	if updated || silent {
+		waitFor := 1300 * time.Millisecond
+		if updated {
+			waitFor = 3 * time.Second
+		}
+		if waitClosed(exe, list, time.Now().Add(waitFor)) {
+			return nil
+		}
+		return incompatible
 	}
 	*tray = inTray(list)
 	if legacy {
@@ -224,7 +261,7 @@ func reopen(app string, ui *feedback, tray bool) error {
 	return nil
 }
 
-func install(p patch, dest string, ui *feedback, tray *bool) error {
+func install(p patch, dest string, updated, silent bool, ui *feedback, tray *bool) error {
 	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\`+p.GUID, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return incompatible
@@ -263,7 +300,7 @@ func install(p patch, dest string, ui *feedback, tray *bool) error {
 			return e
 		}
 		return key2.SetStringValue("DisplayVersion", v)
-	}, func() error { return stopApp(app, p.From == "0.7.15", tray) }, ui.report}
+	}, func() error { return stopApp(app, p.From == "0.7.15", updated, silent, tray) }, ui.report}
 	changed, err := p.apply(i)
 	if err != nil {
 		return err
@@ -282,6 +319,15 @@ func install(p patch, dest string, ui *feedback, tray *bool) error {
 	return nil
 }
 func run() int {
+	var dest string
+	var updated, silent bool
+	if setupHash == "" {
+		var ok bool
+		dest, updated, silent, ok = parseSetupArgs(os.Args[1:])
+		if !ok {
+			return 2
+		}
+	}
 	var ui *feedback
 	if setupHash != "" {
 		ui = beginFeedback()
@@ -290,18 +336,14 @@ func run() int {
 
 	p, err := unpack(payload)
 	if err != nil {
+		if dest != "" {
+			return 2
+		}
 		ui.finish()
 		message("Invalid update. Run full Setup.", 0x10)
 		return 1
 	}
-	var dest string
 	var tray bool
-	if setupHash == "" {
-		if len(os.Args) != 3 || os.Args[1] != "--setup" || os.Args[2] == "" {
-			return 2
-		}
-		dest = os.Args[2]
-	}
 	// Setup already holds electron-builder's installer mutex.
 	if dest == "" {
 		name, _ := windows.UTF16PtrFromString(p.GUID)
@@ -311,10 +353,10 @@ func run() int {
 			message("Another installer is running. Try again when it finishes.", 0x30)
 			return 1
 		}
-		err = install(p, dest, ui, &tray)
+		err = install(p, dest, false, false, ui, &tray)
 		windows.CloseHandle(lock)
 	} else {
-		err = install(p, dest, ui, &tray)
+		err = install(p, dest, updated, silent, ui, &tray)
 	}
 	if err == nil {
 		// Internal Setup worker only. The public installer still returns zero.
@@ -343,7 +385,9 @@ func run() int {
 		ui.record("Stopped with an error")
 		ui.finish()
 	}
-	message(err.Error(), 0x10)
+	if !silent {
+		message(err.Error(), 0x10)
+	}
 	return 1
 }
 func main() { os.Exit(run()) }

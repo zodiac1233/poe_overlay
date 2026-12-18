@@ -44,6 +44,29 @@ const asar = "resources/app.asar"
 
 var incompatible = errors.New("installation needs full setup")
 
+func parseSetupArgs(args []string) (dest string, updated, silent, ok bool) {
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--setup":
+			if i+1 >= len(args) || args[i+1] == "" || dest != "" {
+				return "", false, false, false
+			}
+			i++
+			dest = args[i]
+		case "--updated":
+			updated = true
+		case "--silent":
+			silent = true
+		default:
+			return "", false, false, false
+		}
+	}
+	if dest == "" {
+		return "", false, false, false
+	}
+	return dest, updated, silent, true
+}
+
 func hash(r io.Reader) (string, error) {
 	h := sha256.New()
 	_, err := io.Copy(h, r)

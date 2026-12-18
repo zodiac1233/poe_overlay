@@ -216,3 +216,30 @@ func TestInterruptedCommit(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSetupArgs(t *testing.T) {
+	cases := []struct {
+		args            []string
+		dest            string
+		updated, silent bool
+		ok              bool
+	}{
+		{[]string{"--setup", `C:\Users\Test\AppData\Local\Programs\XileHUD`}, `C:\Users\Test\AppData\Local\Programs\XileHUD`, false, false, true},
+		{[]string{"--setup", `C:\XileHUD`, "--updated"}, `C:\XileHUD`, true, false, true},
+		{[]string{"--setup", `C:\XileHUD`, "--updated", "--silent"}, `C:\XileHUD`, true, true, true},
+		{[]string{"--silent", "--setup", `C:\XileHUD`}, `C:\XileHUD`, false, true, true},
+		{[]string{}, "", false, false, false},
+		{[]string{"--updated"}, "", false, false, false},
+		{[]string{"--setup"}, "", false, false, false},
+		{[]string{"--setup", ""}, "", false, false, false},
+		{[]string{"--setup", `C:\A`, "--setup", `C:\B`}, "", false, false, false},
+		{[]string{"--setup", `C:\A`, "--unknown"}, "", false, false, false},
+	}
+	for _, tc := range cases {
+		dest, updated, silent, ok := parseSetupArgs(tc.args)
+		if dest != tc.dest || updated != tc.updated || silent != tc.silent || ok != tc.ok {
+			t.Fatalf("parseSetupArgs(%q) = (%q, %v, %v, %v), want (%q, %v, %v, %v)",
+				tc.args, dest, updated, silent, ok, tc.dest, tc.updated, tc.silent, tc.ok)
+		}
+	}
+}

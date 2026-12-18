@@ -52,29 +52,64 @@
     ${IfNot} ${Silent}
       StrCpy $xileBanner 1
     ${EndIf}
-    ; Opt in only for a paired release. A repair, unattended setup and
-    ; electron-updater retain the normal NSIS process and restart policy.
+    ; Opt in for paired releases across manual installs and electron-updater
+    ; (both Install Now and silent install on quit). Use /FULL for repairs.
     !if "$%XILEHUD_FAST_SETUP%" == "1"
-      ${IfNot} ${Silent}
-      ${AndIfNot} ${isUpdated}
-      ${AndIf} ${FileExists} "$appExe"
+      ${If} ${FileExists} "$appExe"
         ${GetParameters} $R2
         ClearErrors
         ${GetOptions} $R2 "/FULL" $R3
         ${If} ${Errors}
           ClearErrors
+          StrCpy $R4 ""
+          ${If} ${isUpdated}
+            StrCpy $R4 "$R4 --updated"
+          ${EndIf}
+          ${If} ${Silent}
+            StrCpy $R4 "$R4 --silent"
+          ${EndIf}
           File /oname=$PLUGINSDIR\xile-patch.exe "${PROJECT_DIR}\dist_electron\XileHUD-fast-${VERSION}.exe"
-          ExecWait '"$PLUGINSDIR\xile-patch.exe" --setup "$INSTDIR"' $R0
+          ExecWait '"$PLUGINSDIR\xile-patch.exe" --setup "$INSTDIR"$R4' $R0
           ${IfNot} ${Errors}
             ${If} $R0 == 0
             ${OrIf} $R0 == 3
-              ; Exit 3 is a successful patch of a hidden or minimized app.
-              StrCpy $xileTray $R0
-              Call XileFinishProgress
-              ${If} $xileTray == 3
-                ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated --xilehud-update-tray"
-              ${Else}
-                ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated"
+              ; Preserve XILEHUD_UPDATE_TRAY when the updater passed it before
+              ; quitting. Otherwise exit 3 marks a hidden or minimized app.
+              ${If} $xileTray == ""
+                ${If} $R0 == 3
+                  StrCpy $xileTray 1
+                ${Else}
+                  StrCpy $xileTray 0
+                ${EndIf}
+              ${EndIf}
+              ; Keep electron-updater's cached installer aligned with the new
+              ; version so the next automatic update can download differentially.
+              !ifdef APP_INSTALLER_STORE_FILE
+                ${If} $installMode == "all"
+                  SetShellVarContext current
+                ${EndIf}
+                ${If} "$EXEPATH" != "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
+                  !insertmacro copyFile "$EXEPATH" "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
+                  ${IfNot} ${isUpdated}
+                    ${StdUtils.GetParentPath} $R5 "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
+                    Delete "$R5\current.blockmap"
+                  ${EndIf}
+                ${EndIf}
+                ${If} $installMode == "all"
+                  SetShellVarContext all
+                ${EndIf}
+                ClearErrors
+              !endif
+              ${IfNot} ${Silent}
+                Call XileFinishProgress
+              ${EndIf}
+              ${IfNot} ${Silent}
+              ${OrIf} ${isForceRun}
+                ${If} $xileTray == 1
+                  ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated --xilehud-update-tray"
+                ${Else}
+                  ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated"
+                ${EndIf}
               ${EndIf}
               !insertmacro quitSuccess
             ${ElseIf} $R0 != 2

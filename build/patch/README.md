@@ -1,6 +1,6 @@
 # XileHUD Windows app patches
 
-Run the app patch on a matching per-user x64 installation. Keep the same release's full Setup beside it for fresh installs and recovery. A source version mismatch is reported without applying a patch. Run full Setup directly for an upgrade from an older release. Use the full installer's `/FULL` switch to bypass patching for repairs. Silent installs and electron-updater continue through NSIS.
+Run the app patch on a matching per-user x64 installation. Keep the same release's full Setup beside it for fresh installs and recovery. A source version mismatch is reported without applying a patch. Run full Setup directly for an upgrade from an older release. Paired Setup embeds the fast patch worker for manual installs, automatic Install Now updates, and silent installs on quit, falling back to full NSIS automatically when the installed version or files do not match. Use the full installer's `/FULL` switch to bypass patching for repairs.
 
 ## Packaging
 
@@ -16,7 +16,7 @@ The script adds the standard elevation helper, runs the patch tests against a co
 
 ## Restart behavior
 
-The standalone patch checks the installed process windows before shutdown. A hidden or minimized overlay and guide return to the tray without a splash or a wait for a visible window. For paired Setup the internal worker returns 3 for this successful background case, 0 for a normal restart, 2 for full Setup fallback and 1 for failure. The public installer's success code stays 0. Full Setup checks the same window titles before closing a running app. Install Now passes the current state to Setup in the child environment.
+The standalone patch checks the installed process windows before shutdown. A hidden or minimized overlay and guide return to the tray without a splash or a wait for a visible window. For paired Setup the internal worker returns 3 for this successful background case, 0 for a normal restart, 2 for full Setup fallback and 1 for failure. The public installer's success code stays 0. Full Setup checks the same window titles before closing a running app. Install Now passes the current state to Setup in the child environment (`XILEHUD_UPDATE_TRAY`), which paired Setup preserves even if the app exits before the worker inspects processes. On `--updated` and `/S` launches, the worker waits for an already-exiting app without forcing a running instance closed, hands back to Setup's confirmation or silent-cancel policy if the app stays open, suppresses dialogs in silent mode, and updates `electron-updater`'s cached `installer.exe` so subsequent updates remain differential.
 
 The restart arguments apply to one launch. After initialization XileHUD briefly shows its new version in a silent, click-through panel above the lower right corner of the primary work area. The panel closes after four seconds and leaves focus alone. A silent install on quit does not relaunch the app. On Windows, check both modes with the overlay visible and hidden, then open XileHUD from the tray.
 
