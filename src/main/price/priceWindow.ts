@@ -60,7 +60,7 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
     detailedMods: prefs?.detailedMods === true,
     defaults: game === 'poe2' ? validDefaults(prefs?.defaults) : undefined,
     pickRules: savedRules(prefs?.pickRules),
-    currencies: Array.isArray(prefs?.currencies) ? priceCurrencies.filter(id => prefs.currencies!.includes(id)) : [...priceCurrencies],
+    currencies: Array.isArray(prefs?.currencies) ? priceCurrencies.filter(id => prefs.currencies!.includes(id)) : [],
     tradeOrder: prefs?.tradeOrder === true,
     compare: prefs?.tradeOrder ? undefined : comparisonUnits.find(unit => unit === prefs?.compare) ?? 'chaos',
     side: prefs?.side === 'left' ? 'left' : 'right'

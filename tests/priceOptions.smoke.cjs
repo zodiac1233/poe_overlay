@@ -723,7 +723,8 @@ Adds 16 to 23 Fire Damage (fractured)
       document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data}));
     })()`);
     await see("document.querySelector('#search').offsetHeight && !document.querySelector('.exchange') && document.querySelector('.offers').offsetHeight");
-    await js("for(const unit of ['divine','chaos']) document.querySelector('[data-currency='+unit+']').click()");
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('#currency [aria-pressed=true]'), b=>b.textContent)"), ['All currencies']);
+    await click('[data-currency=exalted]');
     await see("document.querySelector('#unitQuote').textContent.includes('2.5 C')");
     assert.match(await js("document.querySelector('#unitQuote').textContent"),/1 Ex.*0\.0313 Div/);
     await offered();
@@ -944,7 +945,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.deepEqual(await table('.offer[open]'),ringStats);
   await close();
   mode = 'cheap';
-  settings.clear();
+  settings.set('priceCheck', {poe2:{currencies:['exalted','chaos','divine']}});
   const begin = calls.length;
   await show('poe2',bow,itemPoint);
   await click('#clear');

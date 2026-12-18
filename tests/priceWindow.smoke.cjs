@@ -118,7 +118,7 @@ async function main() {
   }
   let opened;
   shell.openExternal = async url => { opened = url; };
-  const settings = new Map([['priceCheck', {poe1:{currencies:[]},poe2:{currencies:[]}}]]);
+  const settings = new Map();
   const listeners = ['display-metrics-changed', 'display-removed'].map(event => [event, screen.listenerCount(event)]);
   const panel = new PriceWindow();
   const active = () => BrowserWindow.getAllWindows();
@@ -290,7 +290,9 @@ async function main() {
   assert.equal(await js("document.querySelector('.offer').open"), true);
   assert.equal(requests.length, 2);
   assert.equal(requests[0].signed, false);
-  const props = JSON.parse(requests[0].options.body).query.filters.equipment_filters.filters;
+  const filters = JSON.parse(requests[0].options.body).query.filters;
+  assert.equal(filters.trade_filters.filters.price, undefined, 'default search accepts every asking currency');
+  const props = filters.equipment_filters.filters;
   assert.equal(props.dps.min, 302);
   assert.equal(props.pdps, undefined, 'base damage alone must not activate a physical filter');
   assert.doesNotMatch(requests[0].options.body, /Dusk Flight|~price/);
