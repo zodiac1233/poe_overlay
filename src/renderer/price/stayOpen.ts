@@ -6,6 +6,19 @@ export function setupStayOpen(api: PriceBridge, context: PriceContext) {
   const panel = document.getElementById('panel')!;
   const pin = document.getElementById('pin')!;
   const workbench = document.getElementById('workbench')!;
+  // The preference and native resize arrive in separate frames. Keep the
+  // docked layout until Chromium actually has a panel-sized viewport, and
+  // drop it before the first full-width paint when expanding again.
+  function syncWindow() {
+    const view = context.viewport;
+    if (!view) return;
+    const fullWidth = (view.gameArea ?? view.display).width / view.scaleFactor;
+    const body = document.body.classList;
+    const resizing = context.stayOpen || body.contains('panel-window');
+    body.toggle('panel-window', !!resizing && innerWidth < fullWidth - 1);
+  }
+  window.addEventListener('resize', syncWindow);
+  syncWindow();
   let last = '';
   function update() {
     if (!context.stayOpen) return;

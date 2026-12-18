@@ -407,6 +407,7 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
 }
 
 function updateViewport(view: PriceViewport) {
+  context.viewport = view;
   const { display, scaleFactor, gameArea, overlay, target } = view;
   const size = (s: PriceViewport['display']) => s.width + ' × ' + s.height;
   const expected = gameArea ?? display;
@@ -417,11 +418,11 @@ function updateViewport(view: PriceViewport) {
   get('viewportInfo').hidden = false;
   document.body.style.setProperty('--game-height', Math.round(expected.height / scaleFactor) + 'px');
   if (!context.stayOpen || document.body.dataset.source !== target?.edge || !document.body.classList.contains('stay-open')) {
-    placePanel(target);
+    placePanel(target, expected.width / scaleFactor);
   }
 }
 
-function placePanel(target?: PriceViewport['target']) {
+function placePanel(target?: PriceViewport['target'], width = window.innerWidth) {
   const panel = get('panel');
   if (!target) {
     delete document.body.dataset.source;
@@ -431,7 +432,7 @@ function placePanel(target?: PriceViewport['target']) {
   const { edge, x, panelWidth } = target;
   // Reserve the entire game panel, plus room around the point if the
   // player uses a centred UI or checked an item outside the normal grid.
-  const distance = edge === 'left' ? x : window.innerWidth - x;
+  const distance = edge === 'left' ? x : width - x;
   document.body.style.setProperty('--reserved', Math.ceil(Math.max(panelWidth, distance + 20)) + 'px');
   document.body.dataset.source = edge;
   panel.dataset.side = edge;

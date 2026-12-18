@@ -14,7 +14,8 @@
 [hidden] { display: none !important; }
 html, body { background: transparent; margin: 0; height: 100%; overflow: hidden; }
 body {
-  background: rgb(4 6 10 / 16%);
+  background: rgb(4 6 10 / 23%);
+  transition: background-color 120ms ease-out;
   display: flex; align-items: center; user-select: none;
   --left: 0px; --right: var(--inventory);
   --available: calc(100vw - var(--left) - var(--right));
@@ -683,11 +684,11 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 #sales > summary small { margin-left: auto; color: var(--dim); font-weight: normal; }
 #sales > div { padding-top: 7px; }
 #sales > div > button { width: 100%; justify-content: center; }
-body.stay-open, body.stay-open[data-source] {
+body.panel-window, body.panel-window[data-source] {
   background: transparent; --left: 0px; --right: 0px;
 }
-body.stay-open #panel, body.stay-open #panel:has(#workbench) { width: 100%; }
-body.stay-open #panel.currency-item { max-height: var(--game-height); }
+body.panel-window #panel, body.panel-window #panel:has(#workbench) { width: 100%; }
+body.panel-window #panel.currency-item { max-height: var(--game-height); }
 
 .tier-picker .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tier-picker .dialog-head h2 { font-size: 15px; margin: 0; }

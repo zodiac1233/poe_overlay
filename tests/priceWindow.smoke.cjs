@@ -389,14 +389,23 @@ async function main() {
   await show('poe2',bow,inventory);
   const priceWin = active()[0];
   const panelFits = async () => {
-    const win = priceWin.getContentBounds();
+    const win = active()[0].getContentBounds();
     const box = await js("document.querySelector('#panel').getBoundingClientRect().toJSON()");
     return win.width < bounds.width && box.x === 0 && box.y === 0 &&
       Math.abs(win.width - box.width) <= 1 && Math.abs(win.height - box.height) <= 1;
   };
   const pinned = () => js("document.querySelector('#pin').getAttribute('aria-pressed') === 'true'");
   assert.equal(await pinned(),false);
-  await click('#pin');
+  const togglePin = async () => {
+    const sizes = await js(`(() => {
+      const box = () => document.querySelector('#panel').getBoundingClientRect().width;
+      const before = box();
+      document.querySelector('#pin').click();
+      return [before, box()];
+    })()`);
+    assert.ok(Math.abs(sizes[0] - sizes[1]) < 1, 'keep the current panel width until the native resize: ' + sizes);
+  };
+  await togglePin();
   assert.ok(await pinned());
   await click('#signed');
   await until(()=>panel.stayOpen,'saved Stay open');
@@ -453,11 +462,13 @@ async function main() {
   await click('#stayOpen');
   await click('#savePrefs');
   await until(()=>!panel.stayOpen && active()[0].getContentBounds().width === bounds.width,'disabled Stay open');
+  await until(()=>js("innerWidth === " + bounds.width + " && !document.body.classList.contains('panel-window')"),'full viewport after settings');
   assert.equal(await pinned(),false,'settings also update the pin');
-  await click('#pin');
-  await until(()=>panel.stayOpen,'pinned from header');
-  await click('#pin');
+  await togglePin();
+  await until(panelFits,'pinned from header');
+  await togglePin();
   await until(()=>!panel.stayOpen,'unpinned from header');
+  await assertPlacement(inventory, '#panel');
   active()[0].emit('blur');
   await closed();
   for (const [event, count] of listeners) assert.equal(screen.listenerCount(event), count, event);
