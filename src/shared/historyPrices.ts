@@ -33,7 +33,8 @@ const aliases = new Map<string, string>([
 
 export function currencyId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  const slug = raw.trim().toLowerCase().replace(/['’]/g, '').replace(/[ _]+/g, '-').replace(/-orbs$/, '-orb');
+  const slug = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+    .replace(/['’]/g, '').replace(/[ _]+/g, '-').replace(/-orbs$/, '-orb');
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug) || Object.hasOwn(Object.prototype, slug)) return '';
   return aliases.get(slug) ?? slug;
 }

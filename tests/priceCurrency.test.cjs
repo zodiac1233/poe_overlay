@@ -51,6 +51,73 @@ test('currency copies keep the actual stack count and exact trade name in both g
   assert.equal(gem.card.base,'Uncut Skill Gem');
 });
 
+test('PoE2 Lineage Support Gems use the currency exchange, including accented names, while ordinary supports stay on Trade', async t => {
+  const uruk = [
+    'Item Class: Support Gems',
+    'Rarity: Gem',
+    "Uruk's Smelting",
+    '--------',
+    'Support, Lineage, Physical',
+    'Category: Armour Demolisher',
+    '--------',
+    'Support Requirements: +5 Str',
+    '--------',
+    'Supports any Skill, causing Armour Break it inflicts to be stronger.',
+  ].join('\n');
+  const lineage = await planPriceCheck(uruk, 'poe2', 10);
+  assert.equal(lineage.card.base, "Uruk's Smelting");
+  assert.equal(lineage.card.rarity, 'Gem');
+  assert.equal(lineage.card.stackSize, 1);
+  assert.deepEqual(lineage.card.filters, []);
+
+  const accented = await planPriceCheck(
+    "Item Class: Support Gems\nRarity: Gem\nMórrigan's Insight\n--------\nSupport, Lineage, Trigger, Cold",
+    'poe2', 11,
+  );
+  assert.equal(accented.card.stackSize, 1);
+
+  const regularSupport = await planPriceCheck(
+    'Item Class: Support Gems\nRarity: Gem\nBrutality\n--------\nSupport, Physical\n--------\nSupport Requirements: +5 Str',
+    'poe2', 12,
+  );
+  assert.equal(regularSupport.card.stackSize, undefined);
+
+  const poe1Support = await planPriceCheck(
+    'Item Class: Support Gems\nRarity: Gem\nAwakened Brutality Support\n--------\nSupport, Lineage, Physical\nLevel: 5 (Max)',
+    'poe1', 13,
+  );
+  assert.equal(poe1Support.card.stackSize, undefined);
+
+  const dir = folder(t), calls = [];
+  const lineageDir = [
+    { ApiId: 'uruks-smelting', Text: "Uruk's Smelting", CategoryApiId: 'lineagesupportgems', ItemId: 4601 },
+    { ApiId: 'mórrigans-insight', Text: "Mórrigan's Insight", CategoryApiId: 'lineagesupportgems', ItemId: 4700 },
+    { ApiId: 'oisins-oath', Text: "Oisín's Oath", CategoryApiId: 'lineagesupportgems', ItemId: 4701 },
+  ];
+  const provider = async url => {
+    calls.push(url);
+    if (url.endsWith('/Items')) return Response.json(lineageDir);
+    if (new URL(url).searchParams.get('category') === 'lineagesupportgems') {
+      return Response.json({
+        Items: lineageDir.map((item, idx) => ({
+          ...item,
+          PriceLogs: [{ Time: new Date(closed).toISOString(), Price: [0.25, 2, 0.5][idx] }],
+        })),
+      });
+    }
+    return Response.json(scout);
+  };
+  const prices = new HistoryPrices(dir, provider);
+  const rates = await readLocalRates(prices, 'poe2', 'Standard', ["Uruk's Smelting"], Date.now(), true);
+  assert.deepEqual(amounts("Uruk's Smelting", 1, rates), [10, 20, 0.25]);
+  const morrigan = await readLocalRates(prices, 'poe2', 'Standard', ["Mórrigan's Insight"], Date.now(), true);
+  assert.deepEqual(amounts("Mórrigan's Insight", 1, morrigan), [80, 160, 2]);
+  const oisin = await readLocalRates(prices, 'poe2', 'Standard', ["Oisín's Oath"], Date.now(), true);
+  assert.deepEqual(amounts("Oisín's Oath", 2, oisin), [40, 80, 1]);
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /category=lineagesupportgems/);
+});
+
 test('PoE2 shares bulk exchange categories across concurrent selections and restarts', async t => {
   const dir = folder(t), calls=[];
   const directory = ['Preserved Rib','Preserved Jawbone'].map((Text,i)=>({

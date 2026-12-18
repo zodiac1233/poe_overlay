@@ -103,7 +103,7 @@ export interface PriceItem {
   name: string;
   base: string;
   rarity: string;
-  /** Number of currency items in this copy, independent of the maximum stack size. */
+  /** Copy count for currency-exchange items (currency stacks and PoE 2 Lineage Support Gems). */
   stackSize?: number;
   itemLevel?: number;
   corrupted: boolean;

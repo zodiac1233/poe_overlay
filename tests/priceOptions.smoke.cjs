@@ -204,7 +204,7 @@ async function main() {
       await new Promise(resolve => { resumeQuote = resolve; });
       return { prices:{chaos:{[h]:1/120},exalted:{[h]:1/24}} };
     }
-    return { prices:{chaos:{[h]:1/80},exalted:{[h]:1/32}} };
+    return { prices:{chaos:{[h]:1/80},exalted:{[h]:1/32},'uruks-smelting':{[h]:0.25}} };
   }};
   const pw = new PriceWindow();
   const win = () => BrowserWindow.getAllWindows()[0];
@@ -240,7 +240,7 @@ async function main() {
         mods:data.filter(m=>m.domain==='normal' && m.side===side)}));
     },hasSession:async()=>false,login:async()=>{}});
     await until(() => pw.open && win().isVisible(), 'panel shown');
-    if (text.includes('Rarity: Currency')) await see("document.querySelectorAll('.exchange td').length === 6");
+    if (text.includes('Rarity: Currency') || (version === 'poe2' && /\bLineage\b/.test(text))) await see("document.querySelectorAll('.exchange td').length === 6");
     else await see("document.querySelectorAll('.row').length > 0");
   }
   async function close() {
@@ -671,6 +671,27 @@ Adds 16 to 23 Fire Damage (fractured)
   await see("document.querySelectorAll('.exchange td').length===6");
   assert.equal(await js("document.querySelector('#mode').textContent"),'Manual');
   assert.equal(calls.length,beforeStack);
+  await close();
+
+  // PoE 2 Lineage Support Gems are exchange-traded and use the same compact exchange panel.
+  await show('poe2', [
+    'Item Class: Support Gems',
+    'Rarity: Gem',
+    "Uruk's Smelting",
+    '--------',
+    'Support, Lineage, Physical',
+    'Category: Armour Demolisher',
+    '--------',
+    'Support Requirements: +5 Str',
+  ].join('\n'));
+  await see("document.querySelectorAll('.exchange td').length===6");
+  assert.equal(await js("document.querySelector('#name').dataset.rarity"), 'Gem');
+  assert.deepEqual(
+    await js("Array.from(document.querySelectorAll('.exchange td'),e=>e.textContent)"),
+    ['8', '8', '20', '20', '0.25', '0.25'],
+  );
+  assert.ok(await js(`['.offers','#stateBox','#status','footer','#search','#open','#currency'].every(sel=>!document.querySelector(sel).getClientRects().length)`));
+  assert.equal(calls.length, beforeStack);
   await close();
 
   // Stacks end at the exchange rate and never trigger seller searches.

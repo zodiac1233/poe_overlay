@@ -227,9 +227,12 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   };
   const targets = new Map<string, Target>();
   const plan = { game, card, category, targets };
+  const lineageGem = game === 'poe2' && gem && itemClass === 'Support Gems' && !card.corrupted &&
+    parts[0]?.[0]?.split(',').some(tag => tag.trim().toLowerCase() === 'lineage');
   // Uncut gems, ultimata and other items can also have Currency rarity.
-  // Keep their item-specific filters and only quote stackable currency.
-  if (rarity === 'Currency' && /^(?:Stackable )?Currency$/i.test(itemClass)) {
+  // Keep their item-specific filters and only quote exchange-traded currency
+  // stacks and PoE 2 Lineage Support Gems.
+  if ((rarity === 'Currency' && /^(?:Stackable )?Currency$/i.test(itemClass)) || lineageGem) {
     const count = /^Stack Size:\s*([\d,]+)\s*(?:\/|$)/mi.exec(raw)?.[1];
     const size = Number(count?.replace(/,/g, ''));
     card.stackSize = Number.isSafeInteger(size) && size > 0 ? size : 1;
