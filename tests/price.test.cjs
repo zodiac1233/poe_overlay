@@ -291,7 +291,7 @@ test('tablet uses and relic filters use the correct PoE2 type and stat sources',
     '{ Implicit Modifier }\nAdds Ritual Altars to a Map\n10 uses remaining',
     '{ Prefix Modifier "Test" }\n15(12-18)% increased Experience gain in Map'), 'poe2', 2);
   assert.deepEqual(queryFor(tablet, /Ritual Altars/, /Experience gain/).stats[0].filters, [
-    {id:'implicit.stat_3166002380',value:{min:9}},
+    {id:'implicit.stat_3166002380',value:{min:10,max:10}},
     {id:'explicit.stat_57434274',value:{min:13}}
   ]);
   const relic = await planPriceCheck(copy('Relics','Magic','Urn Relic of Eluding','Item Level: 45',
@@ -300,6 +300,25 @@ test('tablet uses and relic filters use the correct PoE2 type and stat sources',
     {id:'sanctum.stat_1040593638', value:{min:0.6}},
     {id:'sanctum.stat_1583320325', value:{min:8}}
   ]);
+});
+
+test('tablet usage defaults to an editable exact count without forcing an exact base', async () => {
+  for (const [cls,block,count] of [
+    ['Tablet','{ Implicit Modifier }\nAdds Vaal Beacons to a Map\n10 uses remaining',10],
+    ['Tablets','Adds Vaal Beacons to a Map\n1 use remaining (implicit)',1],
+    ['Tablet','Adds Vaal Beacons to a Map (implicit)\n4 uses remaining',4]
+  ]) {
+    const plan = await planPriceCheck(copy(cls,'Rare','Otherworldly Judgment\nTemple Tablet','Item Level: 80',block),'poe2',1);
+    const uses = find(plan,/Vaal Beacons/);
+    assert.equal(uses.picked,true);
+    assert.deepEqual(suggestedRange(uses,30),{min:count,max:count});
+    const query = buildRequest(plan,selection(plan)).body.query;
+    assert.equal(query.type,undefined);
+    assert.equal(query.filters.type_filters.filters.category.option,'map.tablet');
+    assert.deepEqual(query.stats[0].filters,[{id:'implicit.stat_3035440454',value:{min:count,max:count}}]);
+    const edited = buildRequest(plan,selection(plan,{filters:[{key:uses.key,min:1}]})).body.query;
+    assert.deepEqual(edited.stats[0].filters[0].value,{min:1});
+  }
 });
 
 test('advanced variable-word ranges preserve the chosen skill and timeless seed', async () => {

@@ -74,7 +74,10 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string, kn
     if (/^(?:Note:|Right[- ]click|Place (?:into|this item)|Can be (?:placed|used in)|Can only be equipped|Travel to|Take this item|Use Intelligence to Reveal|Give this Contract|Used automatically when|Stack Size:|Requirements:|Requires:|Sockets:|This item|Unidentified|\w+ Item$|(?:Twice )?Corrupted$|Mirrored$|Sanctified$|Split$|Synthesised$|[A-Za-z -]+ Influence$)/i.test(block[0])) continue;
     // A separate block of unique flavour text is not a collection of stats.
     if (!advanced && unique && !block.some(line => typeSuffix.test(line) || /[\d%]/.test(line)) && !known(block)) continue;
-    let info: Omit<Line, 'label'> = { source: 'explicit', block: ++blockId };
+    // Plain copies may mark just one half of the two-line tablet implicit.
+    const tabletUses = !advanced && /^Tablets?$/.test(itemClass) && block.length === 2 &&
+      /^\d+ uses? remaining$/i.test(block[1].replace(typeSuffix, ''));
+    let info: Omit<Line, 'label'> = { source: tabletUses ? 'implicit' : 'explicit', block: ++blockId };
     let reminder = false;
     for (const line of block) {
       if (/^\{/.test(line)) {
@@ -450,6 +453,12 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.direction = direction;
       row.step = step;
       row.bounds = bounds;
+      if (poe2 && category === 'map.tablet' && row.source === 'implicit' &&
+          value !== undefined && /# uses? remaining$/i.test(match.template)) {
+        // Compare tablets with the same remaining uses, independent of roll tolerance.
+        row.suggestion = { min: value, max: value };
+        row.picked = row.basePick = true;
+      }
       index?.attach(row, match, roll.label, mod.affix
         ? mods.filter(line => line.block === block).map(line => parseRoll(line.label).label) : undefined);
       if (scale && row.tierGroups) {

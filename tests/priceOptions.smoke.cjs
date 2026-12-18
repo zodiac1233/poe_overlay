@@ -739,6 +739,15 @@ Adds 16 to 23 Fire Damage (fractured)
   settings.clear();
   settings.set('priceCheck',{poe2:{currencies:[]}});
   mode = 'boots';
+  await show('poe2', ['Item Class: Tablet','Rarity: Rare','Otherworldly Judgment','Temple Tablet','--------',
+    'Item Level: 80','--------','{ Implicit Modifier }','Adds Vaal Beacons to a Map','10 uses remaining'].join('\n'));
+  const usesRow = () => js("Array.from(document.querySelector('.source.implicit').closest('.row').querySelectorAll('input'),i=>i.type==='checkbox'?i.checked:i.value)");
+  assert.deepEqual(await usesRow(),[true,'10','10']);
+  await click('#clear');
+  assert.equal((await usesRow())[0],false);
+  await click('#pick');
+  assert.deepEqual(await usesRow(),[true,'10','10']);
+  await close();
   await show('poe2', ['Item Class: Rings','Rarity: Unique','Death Rush','Emerald Ring','--------','Item Level: 67',
     '--------','{ Corruption Enhancement — Mana }','20(20-30)% increased Mana Regeneration Rate',
     '--------','{ Implicit Modifier — Attack }','+159(120-160) to Accuracy Rating',
