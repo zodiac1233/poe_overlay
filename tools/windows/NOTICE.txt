@@ -1,5 +1,5 @@
 XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
-Unofficial XileHUD 0.7.31 Windows x64 build, modified 2026-12-17
+Unofficial XileHUD 0.7.32 Windows x64 build, modified 2026-12-18
 
 The Price Check preview adds an on-demand trade search for both games.
 See resources/price/NOTICE.txt for the MIT-licensed catalog sources.
