@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, screen, session, shell } from 'electron';
 import { join } from 'node:path';
-import { comparisonUnits, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
+import { comparisonUnits, defaultComparison, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
 import type { HistoryPrices } from '../services/historyPrices.js';
 import { defaultRuneChoices, validDefaults } from './equipment.js';
 import { readLocalRates } from './localRates.js';
@@ -62,7 +62,10 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
     pickRules: savedRules(prefs?.pickRules),
     currencies: Array.isArray(prefs?.currencies) ? priceCurrencies.filter(id => prefs.currencies!.includes(id)) : [],
     tradeOrder: prefs?.tradeOrder === true,
-    compare: prefs?.tradeOrder ? undefined : comparisonUnits.find(unit => unit === prefs?.compare) ?? 'chaos',
+    // Saves before 0.7.34 always stored Chaos, so only keep a sort the player chose.
+    compare: prefs?.tradeOrder ? undefined :
+      (prefs?.compareChosen ? comparisonUnits.find(unit => unit === prefs.compare) : undefined) ?? defaultComparison(game),
+    compareChosen: prefs?.tradeOrder === true || prefs?.compareChosen === true,
     side: prefs?.side === 'left' ? 'left' : 'right'
   };
 }

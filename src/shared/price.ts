@@ -18,6 +18,10 @@ export function groupedCurrencies(game: OverlayVersion, units: PriceCurrency[] =
 
 export const comparisonUnits = ['chaos', 'exalted', 'divine'] as const;
 export type ComparisonUnit = typeof comparisonUnits[number];
+/** Each game's main trading currency: Exalted in PoE 2, Chaos in PoE 1. */
+export function defaultComparison(game: OverlayVersion): ComparisonUnit {
+  return game === 'poe2' ? 'exalted' : 'chaos';
+}
 export type PriceRate = { value: number; time: number; daily?: boolean };
 export type LocalRates = Record<string, PriceRate>;
 export type GearKind = 'armour' | 'weapon' | 'caster';
@@ -55,6 +59,8 @@ export interface PriceSettings {
   defaults?: RuneDefaults;
   detailedMods?: boolean;
   compare?: ComparisonUnit;
+  /** The player picked the sort themselves. Older saves stored the default. */
+  compareChosen?: boolean;
 }
 export type ModSource = 'explicit' | 'fractured' | 'desecrated' | 'crafted' | 'implicit' | 'enchant' | 'rune' | 'veiled' | 'mutated' | 'imbued';
 export type Range = { min?: number; max?: number };

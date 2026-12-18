@@ -659,6 +659,7 @@ Adds 16 to 23 Fire Damage (fractured)
   // must not wait for the previous game's request budget or contact Trade.
   settings.get('priceCheck').poe2.currencies = [];
   await show('poe2',bow);
+  assert.equal(await js("document.getElementById('compare').value"),'chaos','a sort the player picked is kept');
   await offered();
   assert.match(await js("document.getElementById('resultInfo').textContent"),/Cached/);
   assert.equal(calls.length,10);
@@ -809,7 +810,8 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.deepEqual(await linkedCurrencies(), ['exalted', 'divine']);
   assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),3);
   assert.equal(await js("document.querySelector('[data-currency=regal]')"),null);
-  assert.equal(await js("document.querySelector('#compare').value"),'chaos');
+  // Older saves always stored Chaos, so PoE 2 moves to its own default.
+  assert.equal(await js("document.querySelector('#compare').value"),'exalted');
   const ctrl = down => js(`window.dispatchEvent(new KeyboardEvent('${down ? 'keydown' : 'keyup'}', {key:'Control', ctrlKey:${down}}))`);
   const picker = '.tier-picker[open]';
   const applyTier = async () => {

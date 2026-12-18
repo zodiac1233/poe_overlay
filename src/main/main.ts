@@ -179,7 +179,8 @@ class OverlayApp {
     private indicatorRevision = 0;
     private indicatorReady?: Promise<void>;
     private targetIndicatorWindow: BrowserWindow | null = null;
-    private removeUiohookMouseDown: (() => void) | null = null;
+    private markerShown = false;
+    private mouseHook?: Promise<() => void>;
     private overlayVersion: OverlayVersion = 'poe2';
     private levelingOnlyMode = false;
     private readonly handleGlobalMouseDown = () => {
@@ -195,6 +196,25 @@ class OverlayApp {
         });
         if (!inside) this.hideOverlay(false);
     };
+
+    // Clicks only matter while the marker is on screen or an unpinned overlay
+    // should close when the player clicks into the game. Otherwise release the
+    // global hook so mouse input in the game isn't routed through XileHUD.
+    private syncMouseHook() {
+        const wanted = !this.levelingOnlyMode && !this.quitting &&
+            (this.markerShown || (this.isOverlayVisible && !this.pinned));
+        if (wanted && !this.mouseHook) {
+            this.mouseHook = registerGlobalMouseDown(() => this.handleGlobalMouseDown(), message => console.debug(message))
+                .catch(err => {
+                    console.warn('[Overlay] Failed to attach uIOhook mouse listener', err);
+                    return () => {};
+                });
+        } else if (!wanted && this.mouseHook) {
+            const pending = this.mouseHook;
+            this.mouseHook = undefined;
+            void pending.then(dispose => dispose());
+        }
+    }
 
     /**
      * Get version-specific league setting key
@@ -434,7 +454,6 @@ class OverlayApp {
 
             if (this.levelingOnlyMode) {
                 this.updateSplash('Leveling overlay mode - skipping capture services');
-                this.removeUiohookMouseDown = null;
             } else {
                 this.updateSplash('Starting parsers');
 
@@ -446,13 +465,7 @@ class OverlayApp {
                     }
                 };
                 const hookReady = await initializeUiohookTrigger(hookLogger);
-                if (hookReady) {
-                    try {
-                        this.removeUiohookMouseDown = await registerGlobalMouseDown(() => this.handleGlobalMouseDown(), hookLogger);
-                    } catch (err) {
-                        console.warn('[Overlay] Failed to attach uIOhook mouse listener', err);
-                    }
-                } else {
+                if (!hookReady) {
                     console.warn('[Overlay] uIOhook trigger unavailable; global mouse-down listener disabled');
                 }
             }
@@ -655,8 +668,7 @@ class OverlayApp {
                 this.priceShortcut.dispose();
                 this.priceWindow?.shutdown();
                 try { globalShortcut.unregisterAll(); } catch {}
-                try { this.removeUiohookMouseDown?.(); } catch {}
-                this.removeUiohookMouseDown = null;
+                this.syncMouseHook();
                 try { shutdownUiohookTrigger((message, details) => {
                     if (details) {
                         console.debug(message, details);
@@ -1926,6 +1938,7 @@ class OverlayApp {
         this.activeCapture?.abort();
         this.hideTargetIndicator();
         this.isOverlayVisible = false;
+        this.syncMouseHook();
         // SetForegroundWindow is more reliable while XileHUD owns the foreground.
         this.finishGameReturn(restoreFocus);
         win.hide();
@@ -1965,6 +1978,7 @@ class OverlayApp {
             else win.showInactive();
         }
         this.isOverlayVisible = true;
+        this.syncMouseHook();
         // show() activates the window and the show listener handles stacking.
         // A visible overlay still needs an explicit raise above other panels.
         if (focus && !win.isFocused()) win.focus();
@@ -2014,6 +2028,10 @@ class OverlayApp {
 
     private hideTargetIndicator() {
         this.indicatorRevision++;
+        if (this.markerShown) {
+            this.markerShown = false;
+            this.syncMouseHook();
+        }
         if (!this.targetIndicatorWindow || this.targetIndicatorWindow.isDestroyed()) return;
         try { if (this.targetIndicatorWindow.isVisible()) this.targetIndicatorWindow.hide(); } catch {}
     }
@@ -2042,6 +2060,8 @@ class OverlayApp {
             }
             win.setAlwaysOnTop(true, 'screen-saver');
         } catch {}
+        this.markerShown = true;
+        this.syncMouseHook();
 
         // Replay the same CSS animation when the lookup reuses this window.
         // Keep the marker on the cursor even when its window is clamped at an edge.
@@ -2164,6 +2184,7 @@ class OverlayApp {
         } else {
             // When opening from button, automatically enable pinned mode
             this.pinned = true;
+            this.syncMouseHook();
             this.showDefaultOverlay();
             // Notify the overlay window that pinned mode is enabled
             if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
@@ -2674,6 +2695,7 @@ class OverlayApp {
         // Pinned toggle
         ipcMain.on('set-pinned', (_event, pinned: boolean) => {
             this.pinned = !!pinned;
+            this.syncMouseHook();
             if (this.overlayWindow) {
                 this.overlayWindow.webContents.send('pinned-changed', this.pinned);
             }

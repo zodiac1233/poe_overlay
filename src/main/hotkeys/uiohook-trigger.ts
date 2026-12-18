@@ -1,4 +1,4 @@
-import { copyControlDown } from '../ui/windowsOverlay.js';
+import { keyStateDown } from '../ui/windowsOverlay.js';
 import type { UiohookKeyboardEvent, UiohookMouseEvent } from 'uiohook-napi';
 
 type Logger = (message: string, details?: unknown) => void;
@@ -36,6 +36,17 @@ let guideKeydown: ((event: UiohookKeyboardEvent) => void) | undefined;
 let moduleLoadError: unknown = null;
 
 const pressedPhysicalKeys = new Set<number>();
+
+// Windows virtual-key codes for the copy chord.
+const VK_CONTROL = 0x11;
+const VK_C = 0x43;
+
+// Windows can report the copy chord directly. Without that, the hook must run
+// all the time to know which keys the player is holding. While it runs, every
+// mouse move in the game is delivered to the main process.
+function readsKeyState() {
+    return keyStateDown(VK_CONTROL) !== undefined;
+}
 
 let keydownHandler: ((event: UiohookKeyboardEvent) => void) | null = null;
 let keyupHandler: ((event: UiohookKeyboardEvent) => void) | null = null;
@@ -143,6 +154,7 @@ function modifierKeyCodes(module: UiohookModule) {
 }
 
 export async function initializeUiohookTrigger(logger?: Logger): Promise<boolean> {
+    if (readsKeyState()) return Boolean(await loadModule(logger));
     overlayNeedsHook = true;
     return Boolean(await ensureHookStarted(logger));
 }
@@ -188,6 +200,7 @@ export async function registerGlobalMouseDown(listener: MouseDownListener, logge
             }
             mouseDownHandler = null;
         }
+        releaseIdleHook();
     };
 }
 
@@ -202,7 +215,9 @@ export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Pro
 }
 
 async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
-    const module = await ensureHookStarted(options.logger);
+    // Sending keys doesn't need the hook. Start it only to learn key state.
+    const keyState = readsKeyState();
+    const module = keyState ? await loadModule(options.logger) : await ensureHookStarted(options.logger);
     if (!module) return false;
 
     const timings: HoldDurations = {
@@ -217,7 +232,7 @@ async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
     // Alt first can move the inspection tooltip over the hovered item.
     let injectedControl = false;
     const ensureControl = () => {
-        if (injectedControl || (copyControlDown() ?? controlVariants.some(code => pressedPhysicalKeys.has(code)))) return false;
+        if (injectedControl || (keyStateDown(VK_CONTROL) ?? controlVariants.some(code => pressedPhysicalKeys.has(code)))) return false;
         uIOhook.keyToggle(control, 'down');
         injectedControl = true;
         return true;
@@ -227,7 +242,7 @@ async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
         if (options.focused && !options.focused()) return false;
         if (ensureControl()) await sleep(timings.modifierDownDelay);
 
-        const cPhysicallyDown = pressedPhysicalKeys.has(c);
+        const cPhysicallyDown = (keyState ? keyStateDown(VK_C) : undefined) ?? pressedPhysicalKeys.has(c);
         if (cPhysicallyDown) {
             uIOhook.keyToggle(c, 'up');
             await sleep(timings.modifierDownDelay);

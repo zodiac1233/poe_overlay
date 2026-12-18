@@ -66,12 +66,16 @@ export function clipboardSequence(): number {
   try { return api?.sequence() ?? 0; } catch { return 0; }
 }
 
-// Only sample Ctrl during an explicit item lookup. The
-// foreground shortcut can arrive before the hook reports the first key-down.
-export function copyControlDown(): boolean | undefined {
+// Only sample keys during an explicit item lookup. Undefined means the
+// Windows key state is unavailable and callers need the input hook instead.
+export function keyStateDown(virtualKey: number): boolean | undefined {
   if (!api) return;
-  try { return (api.asyncKeyState(0x11) & 0x8000) !== 0; }
+  try { return (api.asyncKeyState(virtualKey) & 0x8000) !== 0; }
   catch { return; }
+}
+
+export function copyControlDown(): boolean | undefined {
+  return keyStateDown(0x11);
 }
 
 const GAME_CLASS = 'POEWindowClass';

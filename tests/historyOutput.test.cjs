@@ -25,6 +25,30 @@ test('CSV uses item display fields, quotes bare CR and keeps text literal',async
     assert.ok(text.includes("Bramble Loop,Ruby Ring,Rare,2,divine,'=1+1"),text);
     assert.ok(text.includes('Headhunter,Leather Belt,Unique,0,chaos,"one\rtwo"'),text);
     assert.ok(!text.includes('<<set'));
+    assert.ok(text.split('\n')[0].endsWith(',Note,Item Level,Corrupted,Enchant Mods,Implicit Mods,Explicit Mods,Fractured Mods,Crafted Mods,Rune Mods,Desecrated Mods,Other Mods'),text);
+  } finally {
+    Module._load=load;
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test('CSV lists each modifier source in its own column',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'xilehud-export-'));
+  const load=Module._load;
+  try {
+    Module._load=function(id,...args){
+      if(id==='electron')return {shell:{showItemInFolder(){}}};
+      return load.call(this,id,...args);
+    };
+    const {MerchantHistoryExportService}=require('../src/main/services/merchantHistoryExport.ts');
+    const entries=[{price:{currency:'exalted',amount:5},item:{name:'Doom Loop',typeLine:'Emerald Ring',frameType:2,ilvl:81,corrupted:true,
+      enchantMods:['20% increased Mana Regeneration Rate'],implicitMods:['+150 to [Accuracy|Accuracy] Rating'],
+      explicitMods:['+40 to maximum Life','+30% to Fire Resistance'],fracturedMods:['+20 to Strength'],
+      craftedMods:[],veiledMods:['Veiled Suffix']}}];
+    await MerchantHistoryExportService.exportToCsv(dir,{isDestroyed:()=>false,webContents:{executeJavaScript:async()=>({entries})}});
+    const [, row]=fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8').split('\n');
+    assert.equal(row.slice(row.indexOf('exalted,')),
+      "exalted,,81,Yes,20% increased Mana Regeneration Rate,'+150 to Accuracy Rating,'+40 to maximum Life | +30% to Fire Resistance,'+20 to Strength,,,,Veiled: Veiled Suffix");
   } finally {
     Module._load=load;
     fs.rmSync(dir,{recursive:true,force:true});

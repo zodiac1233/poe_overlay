@@ -20,6 +20,33 @@ function escapeCsv(value: unknown): string {
   return /[\r\n,"]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
 }
 
+// One column per common modifier source. Rarer sources share the last column.
+const MOD_COLUMNS = [
+  ['Enchant', 'enchantMods'], ['Implicit', 'implicitMods'], ['Explicit', 'explicitMods'],
+  ['Fractured', 'fracturedMods'], ['Crafted', 'craftedMods'], ['Rune', 'runeMods'], ['Desecrated', 'desecratedMods']
+] as const;
+const OTHER_MODS = [
+  ['Veiled', 'veiledMods'], ['Mutated', 'mutatedMods'], ['Imbued', 'imbuedMods'], ['Bonded', 'bondedMods'],
+  ['Scourge', 'scourgeMods'], ['Crucible', 'crucibleMods'], ['Utility', 'utilityMods']
+] as const;
+const MOD_SEPARATOR = ' | ';
+
+function modLines(item: any, key: string): string[] {
+  const mods = item?.[key];
+  return Array.isArray(mods) ? mods.map(cleanItemText).filter(Boolean) : [];
+}
+
+function itemColumns(item: any): unknown[] {
+  const level = Number(item?.ilvl ?? item?.itemLevel);
+  const other = OTHER_MODS.flatMap(([label, key]) => modLines(item, key).map(line => label + ': ' + line));
+  return [
+    Number.isFinite(level) && level > 0 ? level : '',
+    item?.corrupted === true ? 'Yes' : '',
+    ...MOD_COLUMNS.map(([, key]) => modLines(item, key).join(MOD_SEPARATOR)),
+    other.join(MOD_SEPARATOR)
+  ];
+}
+
 export interface HistoryEntry {
   time?: number | string;
   listedAt?: number | string;
@@ -78,7 +105,8 @@ export class MerchantHistoryExportService {
       
       // Generate CSV content
       const csvLines: string[] = [];
-      csvLines.push('Timestamp,Item Name,Item Type,Rarity,Price Amount,Price Currency,Note');
+      csvLines.push(['Timestamp', 'Item Name', 'Item Type', 'Rarity', 'Price Amount', 'Price Currency', 'Note',
+        'Item Level', 'Corrupted', ...MOD_COLUMNS.map(([label]) => label + ' Mods'), 'Other Mods'].join(','));
 
       for (const entry of store.entries) {
         const timestamp = canonicalTs(entry);
@@ -100,7 +128,8 @@ export class MerchantHistoryExportService {
           escapeCsv(rarity),
           escapeCsv(priceAmount),
           escapeCsv(priceCurrency),
-          escapeCsv(note)
+          escapeCsv(note),
+          ...itemColumns(item).map(escapeCsv)
         ].join(','));
       }
 

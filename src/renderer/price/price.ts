@@ -75,7 +75,7 @@ function save() {
     stayOpen: context.stayOpen, salesExpanded: context.salesExpanded,
     detailedMods: context.detailedMods, pickRules: context.pickRules,
     currencies: context.currencies, tradeOrder: !compare.value,
-    compare: comparisonUnits.find(unit => unit === compare.value),
+    compare: comparisonUnits.find(unit => unit === compare.value), compareChosen: context.compareChosen,
     league: context.league, status: status.value as ListingStatus, side: context.side
   };
   Object.assign(context, prefs);
@@ -738,6 +738,7 @@ async function start() {
     refresh('currency');
   };
   compare.onchange = () => {
+    context.compareChosen = true;
     save();
     if (compare.value && !result && !busy) refresh('currency');
     else {
