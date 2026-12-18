@@ -629,6 +629,8 @@ dialog button[aria-pressed=true] { color: #ffe1aa; border-color: var(--gold); ba
 .rule label small { display: block; color: var(--dim); text-transform: capitalize; }
 .rule:has(:checked) { color: var(--gold); }
 .rule select { width: 78px; }
+.rule-value { color: var(--dim); font-variant-numeric: tabular-nums; padding-right: 8px; }
+.rule:has(:checked) .rule-value { color: var(--gold); }
 
 #searchControl { position: relative; flex: none; }
 #search:disabled { pointer-events: none; }

@@ -111,6 +111,7 @@ export interface PriceItem {
   propertyRolls?: import('./priceStats.js').PropertyRolls;
   pickCategory?: string;
   pickOptions?: PickOption[];
+  pickProperties?: { key: string; label: string }[];
   gear?: PriceGear;
   catalyst?: { types: string[]; selected?: string; copied?: string; quality: number; maximum: number };
 }
@@ -263,11 +264,23 @@ export function adjustValue(current: number, delta: number, step: number, fast: 
   return Number((current + Math.sign(delta) * step * (fast ? 10 : 1)).toFixed(3));
 }
 
+// Properties use the existing "any tier" rule format, keyed by their stable
+// filter IDs so projected values and translated labels don't affect a match.
+export const propertyRuleId = (key: string) => 'property:' + key;
+
+export function canPickProperty(row: PriceFilter) {
+  return (row.source === 'property' || row.source === 'total') &&
+    !row.unavailable && !row.hiddenSocketCount && (row.value ?? 0) > 0 &&
+    (!row.itemLevelRange || !!row.suggestion);
+}
+
 // Custom choices replace the default modifier picks for this one category.
 // A zero threshold means any tier, including an unknown tier.
 export function selectedByRule(row: PriceFilter, rules?: PickRules) {
-  if (!rules || row.source === 'property' || row.source === 'total') {
-    return (!rules || rules.properties) && !!row.picked;
+  if (!rules) return !!row.picked;
+  if (row.source === 'property' || row.source === 'total') {
+    return (rules.properties && !!row.picked) ||
+      (rules.thresholds[propertyRuleId(row.key)] === 0 && canPickProperty(row));
   }
   return !!row.rules?.some(({ id, tier }) => {
     const threshold = rules.thresholds[id];

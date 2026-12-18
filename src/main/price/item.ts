@@ -1,5 +1,6 @@
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { GearEdit, ModSource, PriceFilter, PriceItem, PriceSettings } from '../../shared/price.js';
+import { canPickProperty } from '../../shared/price.js';
 import { gameText, stripItemWarning } from '../../shared/gameText.js';
 import { ItemParser } from '../item-parser.js';
 import type { ModifierData } from '../modifier-database.js';
@@ -538,5 +539,21 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   }
   autoPick(card, rolls);
   suggestItemLevel(plan, parsed, index?.breakpoints ?? [], unmodifiable);
+  if (card.pickCategory) {
+    const choices = new Map<string, string>();
+    // A physical weapon can lack elemental damage, and a Waystone can lack
+    // pack size. Still let users set those rules for the next copy.
+    for (const [property, { label, group }] of definitions) {
+      if (property.startsWith('map_') || (damage && group === weapon && ['dps','pdps','edps','aps','crit'].includes(property))) {
+        choices.set('p-' + property, label);
+      }
+    }
+    for (const row of card.filters) if (canPickProperty(row)) choices.set(row.key, row.label);
+    if (index?.options.some(option => /to (?:Fire|Cold|Lightning|all Elemental) Resistances?\b/i.test(option.label))) {
+      choices.set(resistance.key, resistance.label);
+      choices.set(nativeRes.key, nativeRes.label);
+    }
+    card.pickProperties = Array.from(choices, ([key, label]) => ({ key, label }));
+  }
   return plan;
 }

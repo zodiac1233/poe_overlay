@@ -1,5 +1,6 @@
 import { propertyRange, propertyKeys, type PropertyGroup, type PropertyTier } from '../../shared/priceStats';
 import type { PriceFilter, PickRules, PriceItem, Range, TierChoice, TierGroup } from '../../shared/price';
+import { canPickProperty, propertyRuleId } from '../../shared/price';
 import { element } from './filters';
 
 export function showPriceDialog(dialog: HTMLDialogElement) {
@@ -397,14 +398,14 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
   const keep = element('label');
   keep.append(properties, 'Keep suggested item properties and totals');
   const query = element('input');
-  query.placeholder = 'Find a modifier or source';
+  query.placeholder = 'Find a property, modifier or source';
   query.type = 'search';
   query.setAttribute('aria-label', query.placeholder);
   const active = element('button', 'Selected');
   active.setAttribute('aria-pressed', 'false');
   const tools = element('div', '', 'tools');
   tools.append(query, active);
-  head.append(element('p', 'Choose modifiers to replace automatic modifier picks. P3+ accepts P1 through P3. Any allows unknown tiers.'), keep, tools);
+  head.append(element('p', 'Checked properties apply whenever available. Modifier rules replace automatic modifier picks. P3+ accepts P1 through P3.'), keep, tools);
   // A programmatic click can leave the search field focused. Electron 28
   // can crash if the dialog closes and the filter rows rebuild in that state.
   const applyRules = (next?: PickRules) => {
@@ -419,11 +420,38 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
   footer.prepend(defaults);
   footer.append(save);
   const here = new Set(item.filters.flatMap(f => f.rules?.map(r => r.id) ?? []));
-  const options = [...item.pickOptions!].sort((a, b) =>
+  const options = [...(item.pickOptions ?? [])].sort((a, b) =>
     Number(here.has(b.id)) - Number(here.has(a.id)) ||
     Number(b.domain === 'normal') - Number(a.domain === 'normal') ||
     a.side.localeCompare(b.side) || a.label.localeCompare(b.label));
-  const entries = options.map(o => {
+  const short: Record<string, string> = { 'p-pdps': 'pDPS', 'p-edps': 'eDPS', 'p-aps': 'APS', 'p-ilvl': 'iLvl' };
+  const available = new Map(item.filters.filter(canPickProperty).map(f => [f.key, f]));
+  const entries = (item.pickProperties ?? []).map(({ key, label }) => {
+    const id = propertyRuleId(key);
+    const row = element('div', '', 'rule');
+    row.dataset.property = key;
+    const box = element('input');
+    box.type = 'checkbox';
+    box.checked = rules[id] === 0;
+    const name = 'Auto select: ' + (short[key] ?? label.replace(/ %$/, ''));
+    const description = element('span', name);
+    if (short[key]) description.append(element('small', label));
+    const line = element('label');
+    line.append(box, description);
+    const current = available.get(key);
+    const amount = current ? String(current.value) + (label.endsWith(' %') ? '%' : '') : '—';
+    const value = element('span', amount, 'rule-value');
+    value.title = current ? 'Current filter value' : 'Applies when this property is available';
+    row.append(line, value);
+    box.onchange = () => {
+      if (box.checked) rules[id] = 0;
+      else delete rules[id];
+      update();
+    };
+    content.append(row);
+    return { row, box, terms: (name + ' ' + label + ' property' + (current ? ' on item' : '')).toLowerCase() };
+  });
+  for (const o of options) {
     const row = element('div', '', 'rule');
     const box = element('input');
     box.type = 'checkbox';
@@ -450,9 +478,9 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
     };
     row.append(label, limit);
     content.append(row);
-    return { row, box, terms: (o.label + ' ' + note.join(' ')).toLowerCase() };
-  });
-  const empty = element('p', 'No matching modifiers.');
+    entries.push({ row, box, terms: (o.label + ' ' + note.join(' ')).toLowerCase() });
+  }
+  const empty = element('p', 'No matching properties or modifiers.');
   content.append(empty);
   function update() {
     const words = query.value.toLowerCase().trim().split(/\s+/);

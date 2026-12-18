@@ -249,9 +249,13 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   if (trigger === 'currency') schedule(120, trigger);
 }
 
+function hasPickOptions(item: PriceContext['item']) {
+  return !!(item?.pickOptions?.length || item?.pickProperties?.length);
+}
+
 function pickRules() {
   const item = context.item;
-  return item?.pickCategory && item.pickOptions?.length ? context.pickRules?.[item.pickCategory] : undefined;
+  return item?.pickCategory && hasPickOptions(item) ? context.pickRules?.[item.pickCategory] : undefined;
 }
 
 function picked(row: FilterRow) {
@@ -287,7 +291,7 @@ function draw(newItem: boolean, previousRows = rows) {
   gearPanel(context.item, context.game, edit => void project(edit), newItem);
   rows = drawFilters(root, context.item!, () => { manualFilters = true; refresh(); });
   const item = context.item!;
-  button('pickSettings').disabled = !!beforeBase || !item.pickOptions?.length;
+  button('pickSettings').disabled = !!beforeBase || !hasPickOptions(item);
   baseItem.setAttribute('aria-pressed', String(!!beforeBase));
   for (const row of rows) {
     row.suggest(Number(range.value), true, picked(row));
@@ -670,7 +674,7 @@ async function start() {
   button('pickSettings').onclick = () => {
     const item = context.item;
     const category = item?.pickCategory;
-    if (!category || !item?.pickOptions?.length) return;
+    if (!category || !hasPickOptions(item)) return;
     if (due) paused = intent;
     unschedule();
     hideTooltip();
