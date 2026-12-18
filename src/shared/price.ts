@@ -3,10 +3,14 @@ import type { OverlayVersion } from '../types/overlayVersion.js';
 export type ListingStatus = 'securable' | 'available' | 'online' | 'any';
 export const priceCurrencies = ['divine', 'exalted', 'chaos'] as const;
 export type PriceCurrency = typeof priceCurrencies[number];
+export function pairedWithDivine(game: OverlayVersion) {
+  return game === 'poe2' ? 'exalted' : 'chaos';
+}
+
 // Keep saved switches and local exchange rates in individual currencies.
 // Only combine the pair supported by this game's listing search.
 export function groupedCurrencies(game: OverlayVersion, units: PriceCurrency[] = []): PriceCurrency[][] {
-  const other = game === 'poe2' ? 'exalted' : 'chaos';
+  const other = pairedWithDivine(game);
   if (!units.length) return [[]];
   if (!units.includes('divine') || !units.includes(other)) return units.map(unit => [unit]);
   return [['divine', other], ...units.filter(u => u !== 'divine' && u !== other).map(u => [u])];

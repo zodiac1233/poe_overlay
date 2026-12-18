@@ -370,7 +370,7 @@ dialog::backdrop { background: #0c0d10ad; }
 #equipment { display: flex; flex-direction: column; max-height: 47%; background: #1d2026; border-bottom: 1px solid #343941; }
 .gear-line, .quick, .socket-info { display: flex; gap: 6px; align-items: center; padding: 5px 13px; font-size: 12px; }
 .gear-line { min-height: 38px; }
-.gear-line > button, .quick > button { height: 26px; font-size: 12px; padding: 0 7px; }
+.gear-line > button, .quick button { height: 26px; font-size: 12px; padding: 0 7px; }
 #catalyst { font-size: inherit; height: 26px; min-width: 85px; max-width: 155px; text-overflow: ellipsis; }
 #catalyst.active { color: #93e2d4; border-color: #488b7d; background-color: #233735; }
 .quality-mark { width: 16px; height: 16px; margin-left: 4px; vertical-align: -3px; object-fit: contain; }
@@ -402,9 +402,17 @@ dialog::backdrop { background: #0c0d10ad; }
 .socket-effect { color: #a1d6ce; font-size: 11.5px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .row.projected .text b { color: #93e2d4; }
 .before { color: #a2a7b3; margin-left: 2px; font-size: 12px; }
-.quick { justify-content: stretch; min-height: 38px; border-bottom: 1px solid #343941; gap: 3px; }
-.quick > button { color: #c6cbd8; padding: 0 4px; flex: 1; border-color: #383f4a; background: #1f2229; }
+.quick { display: grid; grid-template-columns: 1fr 2fr 1fr; min-height: 38px; border-bottom: 1px solid #343941; gap: 4px; }
+.quick button { color: #c6cbd8; padding: 0 4px; border-color: #383f4a; background: #1f2229; }
 .quick [aria-pressed=true] { color: #f8d391; border-color: #9e7e4d; background: #3c3225; }
+#currencyPair { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+#currencyPair button:first-child { border-radius: 4px 0 0 4px; border-right: 0; }
+#currencyPair button:last-child { border-radius: 0 4px 4px 0; }
+#currencyPair svg {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1;
+  width: 17px; height: 17px; stroke-width: 2; color: #9da7b8; background: #1f2229; border-radius: 50%;
+}
+#currencyPair:has([aria-pressed=true] ~ [aria-pressed=true]) svg { color: var(--gold); background: #3c3225; }
 
 #tooltip {
   position: fixed; z-index: 4; pointer-events: none; background: #15171c; box-shadow: 0 10px 30px #000c;
@@ -455,7 +463,7 @@ dialog::backdrop { background: #0c0d10ad; }
 }
 @container (min-width: 475.01px) and (max-width: 610px) {
   .quick, .account { padding-inline: 5px; gap: 2px; }
-  .quick > button { font-size: 11px; padding-inline: 2px; }
+  .quick button { font-size: 11px; padding-inline: 2px; }
   #results { padding: 7px 2px 7px 7px; }
   .account label { gap: 4px; }
 }

@@ -253,6 +253,7 @@ async function main() {
   })()`);
   const n = async () => js("document.querySelectorAll('.offer').length");
   const offered = () => until(async () => await n() === 6,'six offers');
+  const linkedCurrencies = () => js("Array.from(document.querySelectorAll('#currencyPair button'), b => b.dataset.currency)");
   const hover = async () => {
     await js("document.querySelector('.offer summary').dispatchEvent(new MouseEvent('mouseenter'))");
     await see("!document.querySelector('#tooltip').hidden");
@@ -619,6 +620,7 @@ Adds 16 to 23 Fire Damage (fractured)
   assert.equal(calls.length,8);
 
   await show('poe1',cuirass);
+  assert.deepEqual(await linkedCurrencies(), ['chaos', 'divine']);
   assert.deepEqual(await js("Array.from(document.querySelectorAll('[data-key=total-res] .tier'), t=>[t.textContent,t.dataset.element])"),
     [['S2','fire'],['S3','cold'],['S1','lightning']]);
   assert.deepEqual(await js("Array.from(document.querySelectorAll('.modifier .tier'), t=>[t.textContent,t.hasAttribute('data-element')])"),
@@ -766,6 +768,7 @@ Adds 16 to 23 Fire Damage (fractured)
   mode = 'batch';
   const start = calls.length;
   await show('poe2',bow,itemPoint);
+  assert.deepEqual(await linkedCurrencies(), ['exalted', 'divine']);
   assert.equal(await js("document.querySelectorAll('#currency [aria-pressed=true]').length"),3);
   assert.equal(await js("document.querySelector('[data-currency=regal]')"),null);
   assert.equal(await js("document.querySelector('#compare').value"),'chaos');
@@ -898,6 +901,7 @@ Adds 16 to 23 Fire Damage (fractured)
   await click('#clear');
   await js("document.querySelectorAll('#rows .text[data-source]').forEach(e=>e.closest('.row').querySelector('input').click())");
   await click('[data-currency=divine]');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#currencyPair [aria-pressed=true]'), b => b.dataset.currency)"), ['exalted']);
   await see("document.querySelector('.trade-note')?.textContent.includes('Partial results')");
   assert.equal(calls[beforeJewel].body.query.filters.trade_filters?.filters.price,undefined);
   await hover();

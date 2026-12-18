@@ -1,7 +1,7 @@
 import { setupStayOpen } from './stayOpen';
 import { searchLimits } from './limits';
 import { configurePick } from './pickers';
-import { baseItemPick, groupedCurrencies, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
+import { baseItemPick, groupedCurrencies, pairedWithDivine, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
   type PriceContext, type PriceCurrency, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
 import { equivalentPage, mergePage } from './currencySearch';
 import { units } from './comparison';
@@ -615,6 +615,12 @@ async function start() {
   api.onTradeLimits(limits.render);
   for (const name of context.leagues) league.add(new Option(name, name));
   get('game').textContent = context.game === 'poe2' ? 'PoE 2' : 'PoE 1';
+  const pair = get('currencyPair');
+  const partner = pairedWithDivine(context.game);
+  pair.prepend(quick.find(option => option.dataset.currency === partner)!);
+  const hint = (partner === 'exalted' ? 'Exalted' : 'Chaos') + ' and Divine share one Trade search when both are selected.';
+  pair.setAttribute('aria-label', hint);
+  for (const option of pair.querySelectorAll('button')) option.title += '. ' + hint;
   league.value = context.league;
   signed.checked = context.signedInMode;
   showLoginState(context.loggedIn);
