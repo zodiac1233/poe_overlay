@@ -5,6 +5,7 @@ import * as path from 'path';
 import type { FeatureConfig } from '../features/featureTypes.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { PricePreferences } from '../../shared/price.js';
+import type { LiveCardSettings, SavedLiveSearch } from '../../shared/liveSearch.js';
 
 /**
  * Custom hotkey definition for user-defined clipboard paste actions
@@ -226,6 +227,10 @@ export interface UserSettings {
   };
   priceHotkey?: string; // Empty string explicitly disables the Price shortcut.
   priceCheck?: Partial<Record<OverlayVersion, PricePreferences>>;
+  /** Saved trade live searches, both games; see shared/liveSearch.ts. */
+  liveSearches?: SavedLiveSearch[];
+  /** In-game live cards: switch, corner and time. */
+  liveCards?: LiveCardSettings;
   fontSize?: number; // Font size percentage (80-150), default 100
   fontSizeInitialized?: boolean; // Flag to track if font size has been initialized on first install
   clipboardDelay?: number | null; // Additional delay before clipboard polling (ms)

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, screen, session, shell } from 'electron';
 import { join } from 'node:path';
-import { comparisonUnits, defaultComparison, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection } from '../../shared/price.js';
+import { comparisonUnits, defaultComparison, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection, type AddLiveResult } from '../../shared/price.js';
+import { isLiveSearchId, liveSearchName } from '../../shared/liveSearch.js';
 import type { HistoryPrices } from '../services/historyPrices.js';
 import { defaultRuneChoices, validDefaults } from './equipment.js';
 import { readLocalRates } from './localRates.js';
@@ -31,6 +32,10 @@ interface OpenOptions {
   historyFile?: (league: string) => string;
   readTiers: (category: string) => Promise<ModifierData[]>;
   prices?: Pick<HistoryPrices, 'read'>;
+  /** Saves a search to the Live tab. Absent when the Live tab is unavailable. */
+  addLive?: (entry: { game: OverlayVersion; league: string; searchId: string; name: string; query: unknown }) =>
+    { ok: true; name: string; duplicate: boolean } | { ok: false; message: string };
+  onDebug?: (event: string, data: Record<string, unknown>) => void;
 }
 
 function savedRules(input: PricePreferences['pickRules']) {
@@ -78,6 +83,11 @@ const market = new PriceMarket((url, init, signedIn) => {
     ...init.headers, 'User-Agent': 'XileHUD/' + app.getVersion() + ' (+https://github.com/zodiac1233/poe_overlay)'
   } });
 });
+
+export const priceMarketGate = {
+  blockedUntil: () => market.fetchBlockedUntil(),
+  blockUntil: (ms: number) => market.blockFetchUntil(ms)
+};
 
 function selectionMessage(error: unknown) {
   return error instanceof SelectionError ? error.message : 'Could not open this search. Try fewer filters.';
@@ -265,6 +275,9 @@ export class PriceWindow {
     const anchor = options.cursor ?? screen.getCursorScreenPoint();
     const measure = () => priceArea(screen, anchor, source && gameClientRect(source));
     const area = measure();
+    const showAt = performance.now();
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const preparedHit = !!this.prepared;
     const page = this.prepared ?? this.createPage(area.bounds);
     this.prepared = undefined;
     const win = this.win = page.win;
@@ -418,18 +431,24 @@ export class PriceWindow {
       }
     }
     const initialContext = async (): Promise<PriceContext> => {
+      const parseAt = performance.now();
       const result = options.text ? await parse(options.text) : { item: undefined };
+      const parseMs = round(performance.now() - parseAt);
       options.text = undefined;
+      const sessAt = performance.now();
       const loggedIn = await sessionReady;
+      const sessionMs = round(performance.now() - sessAt);
       marker = result.item ? options.cursor : undefined;
       if (this.pinned) panel = { side: marker ? priceTarget(marker, area.bounds, area.bounds)?.edge ?? prefs.side : prefs.side, welcome: !result.item };
       const viewport = disposed ? undefined : fitPriceWindow(win, area, marker, panel);
       lastLayout = JSON.stringify(viewport);
+      options.onDebug?.('price-context', { preparedHit, parseMs, sessionMs, contextMs: round(performance.now() - showAt), hasItem: !!result.item });
       return { ...prefs, ...result, loggedIn, viewport, game, tradeLimits: tradeLimits(), leagues: leagueChoices(game),
         defaultChoices: game === 'poe2' ? defaultRuneChoices() : undefined };
     };
     ipc.once('price-ready', async () => {
       if (disposed) return;
+      const readyMs = round(performance.now() - showAt);
       clearTimeout(deadline);
       // A fresh clipboard write may still be incomplete or unreadable.
       // Never reveal the paste screen or take game focus on a missed hotkey.
@@ -438,9 +457,15 @@ export class PriceWindow {
       // Paint passively just like Craft. Only keyboard focus must wait for
       // the synthetic key-up so no part of Ctrl+C lands in the panel.
       if (panel) fitPriceWindow(win, area, marker, panel);
+      let showInactiveMs = 0;
+      let releasedWaitMs = 0;
       if (options.capture) {
+        const s = performance.now();
         win.showInactive();
+        showInactiveMs = round(performance.now() - s);
+        const r = performance.now();
         await options.capture.released;
+        releasedWaitMs = round(performance.now() - r);
         if (disposed) return;
         if (lostSource() && !win.isFocused()) return close(false);
       } else win.show();
@@ -449,6 +474,7 @@ export class PriceWindow {
       screen.on('display-metrics-changed', refreshViewport);
       screen.on('display-removed', refreshViewport);
       if (!this.pinned || !options.capture) win.focus();
+      options.onDebug?.('price-shown', { preparedHit, readyMs, showInactiveMs, releasedWaitMs, totalShowMs: round(performance.now() - showAt) });
     });
     ipc.handle('price-paste', (_, text?: string, fromHotkey?: boolean) => {
       if (!fromHotkey) {
@@ -512,6 +538,38 @@ export class PriceWindow {
         if (!this.pinned) close(false);
         return;
       } catch (error) { return selectionMessage(error); }
+    });
+    ipc.handle('price-add-live', async (_, selection: PriceSelection): Promise<AddLiveResult> => {
+      if (!plan || disposed) return { ok: false, message: 'Please copy an item first.' };
+      if (!options.addLive) return { ok: false, message: 'Live searches are unavailable.' };
+      if (plan.card.stackSize) return { ok: false, message: 'Currency exchange items have no live search on Trade.' };
+      try {
+        const item = plan;
+        // The same search Open on Trade opens.
+        const request = buildRequest(item, { ...selection, signedInMode: prefs.signedInMode });
+        const answer = await market.searchId(request);
+        if ('message' in answer) {
+          return {
+            ok: false,
+            message: answer.message,
+            ...(answer.retryAt && { retryAt: answer.retryAt }),
+            ...(answer.loginRequired && { loginRequired: true })
+          };
+        }
+        if (!isLiveSearchId(answer.id)) return { ok: false, message: 'Trade returned a search that cannot be watched live.' };
+        const labels = new Map(item.card.filters.map(filter => [filter.key, filter.label]));
+        const chosen = selection.filters.flatMap(f => labels.has(f.key) ? [{ label: labels.get(f.key)!, min: f.min, max: f.max }] : []);
+        const namedItem = {
+          ...item.card,
+          base: (selection.exactBase || !item.card.canRelaxBase) ? item.card.base : (item.card.itemClass || item.card.base)
+        };
+        return options.addLive({
+          game, league: request.league, searchId: answer.id,
+          name: liveSearchName(namedItem, chosen), query: request.body
+        });
+      } catch (error) {
+        return { ok: false, message: selectionMessage(error) };
+      }
     });
     ipc.on('price-login', () => {
       save({ ...prefs, signedInMode: true });

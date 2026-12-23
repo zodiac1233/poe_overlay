@@ -7,6 +7,9 @@ import './overlay/globals';
 // History
 import './overlay/history/globals';
 
+// Live searches
+import './overlay/live/globals';
+
 // Crafting panels (already migrated)
 import './overlay/crafting/liquid/globals';
 import './overlay/crafting/essences/globals';

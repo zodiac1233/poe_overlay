@@ -233,6 +233,10 @@ export type PriceResponse = {
   rates?: LocalRates;
 };
 export type PricePreferences = Pick<PriceContext, 'league' | 'status' | 'signedInMode' | 'side' | 'tolerance'> & PriceSettings;
+export type AddLiveResult =
+  | { ok: true; name: string; duplicate: boolean }
+  | { ok: false; message: string; retryAt?: number; loginRequired?: boolean };
+
 export interface PriceBridge {
   ready(): void;
   start(): Promise<PriceContext>;
@@ -246,6 +250,8 @@ export interface PriceBridge {
   search(selection: PriceSelection, automatic?: boolean): Promise<PriceResponse>;
   rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;
   openTrade(selection: PriceSelection): Promise<string | undefined>;
+  /** Saves this exact search to the Live tab (stopped). */
+  addLive(selection: PriceSelection): Promise<AddLiveResult>;
   cancel(): void;
   close(): void;
   login(): void;

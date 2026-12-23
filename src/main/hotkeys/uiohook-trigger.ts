@@ -17,6 +17,7 @@ type TriggerCopyOptions = {
     onCopySent?: () => void;
     logger?: Logger;
     hold?: Partial<HoldDurations>;
+    onDebug?: (data: Record<string, unknown>) => void;
 };
 
 const DEFAULT_HOLD: HoldDurations = {
@@ -215,10 +216,18 @@ export async function triggerCopyShortcut(options: TriggerCopyOptions = {}): Pro
 }
 
 async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
+    const now = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const startAt = now();
+    const ms = (from: number) => Math.round((now() - from) * 10) / 10;
     // Sending keys doesn't need the hook. Start it only to learn key state.
     const keyState = readsKeyState();
+    const loadStart = now();
     const module = keyState ? await loadModule(options.logger) : await ensureHookStarted(options.logger);
-    if (!module) return false;
+    const loadMs = ms(loadStart);
+    if (!module) {
+        options.onDebug?.({ ok: false, stage: 'load', keyState, loadMs, uiohookActive: hookStarted });
+        return false;
+    }
 
     const timings: HoldDurations = {
         modifierDownDelay: options.hold?.modifierDownDelay ?? DEFAULT_HOLD.modifierDownDelay,
@@ -231,29 +240,52 @@ async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
     // PoE2 0.5 and PoE1 3.29 always copy advanced descriptions. Pressing
     // Alt first can move the inspection tooltip over the hovered item.
     let injectedControl = false;
+    let ctrlAlreadyDown: boolean | undefined;
+    let ctrlSleepMs = 0;
+    let cResetMs = 0;
+    let keyToggleDownMs = 0;
+    let sentMs = 0;
+    let cPhysicallyDown = false;
     const ensureControl = () => {
-        if (injectedControl || (keyStateDown(VK_CONTROL) ?? controlVariants.some(code => pressedPhysicalKeys.has(code)))) return false;
+        const down = keyStateDown(VK_CONTROL) ?? controlVariants.some(code => pressedPhysicalKeys.has(code));
+        if (ctrlAlreadyDown === undefined) ctrlAlreadyDown = down;
+        if (injectedControl || down) return false;
         uIOhook.keyToggle(control, 'down');
         injectedControl = true;
         return true;
     };
 
     try {
-        if (options.focused && !options.focused()) return false;
-        if (ensureControl()) await sleep(timings.modifierDownDelay);
+        if (options.focused && !options.focused()) {
+            options.onDebug?.({ ok: false, stage: 'unfocused-pre', keyState, loadMs, uiohookActive: hookStarted });
+            return false;
+        }
+        if (ensureControl()) {
+            const s = now();
+            await sleep(timings.modifierDownDelay);
+            ctrlSleepMs = ms(s);
+        }
 
-        const cPhysicallyDown = (keyState ? keyStateDown(VK_C) : undefined) ?? pressedPhysicalKeys.has(c);
+        cPhysicallyDown = (keyState ? keyStateDown(VK_C) : undefined) ?? pressedPhysicalKeys.has(c);
         if (cPhysicallyDown) {
+            const s = now();
             uIOhook.keyToggle(c, 'up');
             await sleep(timings.modifierDownDelay);
+            cResetMs = ms(s);
         }
         // A quick tap can release Ctrl while resetting C. Recheck just
         // before C without another await or a second copy attempt.
-        if (options.focused && !options.focused()) return false;
+        if (options.focused && !options.focused()) {
+            options.onDebug?.({ ok: false, stage: 'unfocused-before-c', keyState, loadMs, ctrlAlreadyDown, ctrlSleepMs, cPhysicallyDown, cResetMs, uiohookActive: hookStarted });
+            return false;
+        }
         ensureControl();
         options.beforeKeyDown?.();
+        const kt = now();
         uIOhook.keyToggle(c, 'down');
+        keyToggleDownMs = ms(kt);
         try {
+            sentMs = ms(startAt);
             options.onCopySent?.();
             await sleep(cPhysicallyDown ? timings.modifierDownDelay : timings.keyHold);
         } finally {
@@ -262,9 +294,14 @@ async function sendCopy(options: TriggerCopyOptions): Promise<boolean> {
 
         await sleep(timings.unwindDelay);
 
+        options.onDebug?.({
+            ok: true, keyState, loadMs, ctrlAlreadyDown, injectedControl, ctrlSleepMs,
+            cPhysicallyDown, cResetMs, keyToggleDownMs, sentMs, totalMs: ms(startAt), uiohookActive: hookStarted
+        });
         return true;
     } catch (err) {
         options.logger?.('[Hotkey] uIOhook trigger failed', err);
+        options.onDebug?.({ ok: false, stage: 'error', error: String(err), keyState, loadMs, totalMs: ms(startAt), uiohookActive: hookStarted });
         return false;
     } finally {
         if (injectedControl) {

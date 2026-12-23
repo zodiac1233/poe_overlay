@@ -1,5 +1,5 @@
-import { propertyRange, type PropertyGroup, type PropertyTier } from '../../shared/priceStats';
-import { chooseBound, linkedProperties } from './pickers';
+import { propertyRange } from '../../shared/priceStats';
+import { chooseBound, linkedProperties, type RollSelection } from './pickers';
 import { adjustValue, suggestedRange, type PriceItem, type PriceFilter, type PriceSelection, type Range } from '../../shared/price';
 import { filterSide, groupAffixes } from './affixes';
 
@@ -76,7 +76,7 @@ export class FilterRow {
   readonly checkbox = element('input');
   private values: Partial<Record<keyof Range, HTMLInputElement>> = {};
   private edited = false;
-  private rolls: Partial<Record<keyof Range, Map<PropertyGroup, PropertyTier | null>>> = {};
+  private rolls: Partial<Record<keyof Range, RollSelection>> = {};
   constructor(readonly filter: PriceFilter, private onChange: () => void, item: PriceItem, rows: FilterRow[]) {
     const { key, label, value, source, unavailable } = filter;
     this.el.dataset.key = key;
@@ -199,7 +199,7 @@ export class FilterRow {
             }
             this.edited = this.checkbox.checked = true;
             onChange();
-          }, this.rolls[field]);
+          }, this.rolls[field], rows.find(r => r.filter.key === 'p-aps')?.filled());
         } else clear();
       };
       if (itemLevel && field === 'min') {
@@ -208,6 +208,13 @@ export class FilterRow {
       }
       this.el.append(input);
     }
+  }
+
+  // The range the player set. Suggestions with a search tolerance don't count.
+  filled(): Required<Range> | undefined {
+    if (!this.edited) return undefined;
+    const [min, max] = fields.map(f => Number(this.values[f]?.value) || 0);
+    return min > 0 || max > 0 ? { min: min > 0 ? min : max, max: max > 0 ? max : min } : undefined;
   }
 
   focus() {
@@ -231,7 +238,7 @@ export class FilterRow {
     for (const key of fields) {
       const input = this.values[key];
       if (input) input.value = old.values[key]?.value ?? '';
-      if (this.filter === old.filter && old.rolls[key]) this.rolls[key] = new Map(old.rolls[key]);
+      if (this.filter === old.filter && old.rolls[key]) this.rolls[key] = Object.assign(new Map(old.rolls[key]), { aps: old.rolls[key].aps });
     }
   }
 

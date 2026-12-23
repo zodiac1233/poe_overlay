@@ -4,6 +4,25 @@ import type { PriceQuery, PriceResult } from '../shared/historyPrices.js';
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld('electronAPI', {
+    // Live tab (saved trade live searches)
+    live: {
+        state: () => ipcRenderer.invoke('live:state'),
+        addLink: (link: string, name: string) => ipcRenderer.invoke('live:add-link', link, name),
+        start: (id: string) => ipcRenderer.invoke('live:start', id),
+        stop: (id: string) => ipcRenderer.invoke('live:stop', id),
+        stopAll: () => ipcRenderer.invoke('live:stop-all'),
+        resume: (id: string) => ipcRenderer.invoke('live:resume', id),
+        rename: (id: string, name: string) => ipcRenderer.invoke('live:rename', id, name),
+        remove: (id: string) => ipcRenderer.invoke('live:remove', id),
+        openSite: (id: string) => ipcRenderer.invoke('live:open-site', id),
+        travel: (listingId: string, confirm = false) => ipcRenderer.invoke('live:travel', listingId, confirm),
+        pauseAll: (paused: boolean) => ipcRenderer.invoke('live:pause-all', paused),
+        setCardSettings: (patch: unknown) => ipcRenderer.invoke('live:set-card-settings', patch),
+        setSearchCards: (id: string, on: boolean) => ipcRenderer.invoke('live:set-search-cards', id, on),
+        login: () => ipcRenderer.invoke('live:login'),
+        onState: (callback: (state: unknown) => void) => { ipcRenderer.on('live:state', (_event, state) => callback(state)); },
+        onEvent: (callback: (event: unknown) => void) => { ipcRenderer.on('live:event', (_event, event) => callback(event)); }
+    },
     // Overlay controls
     hideOverlay: () => ipcRenderer.send('hide-overlay'),
     openSettings: () => ipcRenderer.send('open-settings'),

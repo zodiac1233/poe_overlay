@@ -827,6 +827,22 @@ Adds 16 to 23 Fire Damage (fractured)
   await see("document.querySelectorAll('.roll-choice select').length > 4");
   await js("document.querySelectorAll('.roll-choice.selected select').forEach(s=>{s.value='0';s.dispatchEvent(new Event('change'))})");
   const checkTotal = () => js("document.querySelector('.tier-picker[open] .primary').textContent");
+  // The dropdown layout has a roll button beside each tier.
+  const stepRoll = picker+' .roll-choice.selected .roll-step:not(:disabled)';
+  const lowTotal = await checkTotal();
+  assert.equal(await js(`document.querySelector('${stepRoll}').textContent`),'Low');
+  await click(stepRoll);
+  assert.equal(await js(`document.querySelector('${stepRoll}').textContent`),'Mid');
+  assert.notEqual(await checkTotal(),lowTotal);
+  if (process.env.ROLL_CAPTURE) {
+    await wait(200);
+    const r = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+    const image = await win().capturePage({x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)});
+    fs.writeFileSync(process.env.ROLL_CAPTURE+'.list.png',image.toPNG());
+  }
+  await click(stepRoll);
+  await click(stepRoll);
+  assert.equal(await checkTotal(),lowTotal);
   await ctrl(true);
   assert.equal(await checkTotal(),'Apply 477 – 582');
   await applyTier();
@@ -836,16 +852,36 @@ Adds 16 to 23 Fire Damage (fractured)
   await see("document.querySelectorAll('.property-picker .tier-columns > div').length === 4");
   assert.equal(await js("document.querySelectorAll('.property-picker select').length"),0);
   const firstRoll = picker+' .tier-columns > div:first-child button:has([data-tier="1"])';
-  await js(`document.querySelectorAll('.property-picker .tier-columns > div:has(.copied-roll)').forEach(col=>{
+  await js(`document.querySelectorAll('.property-picker .tier-columns > div').forEach(col=>{
+    if(!col.querySelector('.copied-roll, .speed-roll, .roll-tag:not(:empty)')) return;
     const t1=col.querySelector('button:has([data-tier="1"])');
-    if(t1.getAttribute('aria-pressed')!=='true') t1.click();
+    for(let i=0;i<5 && t1.querySelector('.roll-tag').textContent!=='Low';i++) t1.click();
   })`);
   const preview = () => js("document.querySelector('.tier-picker[open] .primary').textContent");
   assert.equal(await preview(), 'Apply 477');
+  // Clicking a picked tier again: mid roll, high roll, off, then low again.
+  const tag = () => js(`document.querySelector('${firstRoll} .roll-tag').textContent`);
+  const stepped = [];
+  for (const expected of ['Mid', 'High', '', 'Low']) {
+    await click(firstRoll);
+    assert.equal(await tag(), expected);
+    stepped.push(Number((await preview()).replace('Apply ', '')));
+    if (expected === 'Mid' && process.env.ROLL_CAPTURE) {
+      await wait(200);
+      const r = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+      const image = await win().capturePage({x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)});
+      fs.writeFileSync(process.env.ROLL_CAPTURE,image.toPNG());
+    }
+  }
+  assert(stepped[0] > 477 && stepped[1] > stepped[0] && stepped[1] < 582 && stepped[2] < 477, stepped.join());
+  assert.equal(stepped[3], 477);
+  // A fixed roll is remembered, and Ctrl still fills the whole range.
   await click(firstRoll);
-  assert.notEqual(await preview(), 'Apply 477');
-  await click(firstRoll);
-  assert.equal(await preview(), 'Apply 477');
+  await applyTier();
+  assert.deepEqual(await boundsOf('p-pdps'),[String(stepped[0]),'']);
+  await rightClick('p-pdps',false,false);
+  assert.equal(await tag(), 'Mid');
+  assert.equal(await preview(), 'Apply ' + stepped[0]);
   await ctrl(true);
   assert.equal(await preview(), 'Apply 477 – 582');
   if (process.env.TIER_CAPTURE) {
@@ -869,6 +905,19 @@ Adds 16 to 23 Fire Damage (fractured)
   await click(firstRoll);
   await see("!document.querySelector('.tier-picker')");
   assert.deepEqual(await boundsOf('p-aps'),['1.4','1.42']);
+  // One effect: right-click steps through the rolls, click applies.
+  await rightClick('p-crit',false,false);
+  const step = () => js(`document.querySelector('${firstRoll}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+  const crit = () => js(`document.querySelector('${firstRoll} strong').textContent`);
+  assert.equal(await crit(),'7.85');
+  await step();
+  const midCrit = await crit();
+  assert(Number(midCrit) > 7.85 && Number(midCrit) < 8.3, midCrit);
+  await step();
+  assert.equal(await crit(),'8.3');
+  await click(firstRoll);
+  await see("!document.querySelector('.tier-picker')");
+  assert.equal((await boundsOf('p-crit'))[0],'8.3');
   await rightClick('p-crit',false,true);
   await click(firstRoll);
   await see("!document.querySelector('.tier-picker')");
@@ -1084,6 +1133,112 @@ Adds 16 to 23 Fire Damage (fractured)
   await rightClick('p-es',true,true);
   assert.deepEqual(await totals(),linked);
   await applyTier();
+  await close();
+  // DPS totals start from the item's attack speed, or the filled APS.
+  await show('poe2',bow,itemPoint);
+  const speedRow = picker+' .speed-roll';
+  const speedText = () => js(`document.querySelector('${speedRow}').textContent`);
+  const speedOn = () => js(`document.querySelector('${speedRow}').getAttribute('aria-pressed')`);
+  const fillAps = value => js(`(()=>{const i=document.querySelector('[data-key="p-aps"] input[type=number]');i.value='${value}';i.dispatchEvent(new Event('input'))})()`);
+  const cancelPicker = async () => {
+    await click(picker+' .dialog-footer button:not(:first-child)');
+    await see("!document.querySelector('.tier-picker')");
+  };
+  const amountOf = text => Number(text.replace('Apply ',''));
+  await rightClick('p-pdps',false,false);
+  assert.equal(await speedText(),'Item APS1.4');
+  assert.equal(await speedOn(),'true');
+  const itemDps = amountOf(await preview());
+  await cancelPicker();
+  await fillAps('2.8');
+  await rightClick('p-pdps',false,false);
+  assert.equal(await speedText(),'APS filter2.8');
+  assert(Math.abs(amountOf(await preview()) - itemDps * 2) <= 1, await preview());
+  if (process.env.ROLL_CAPTURE) {
+    await wait(200);
+    const r = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+    const image = await win().capturePage({x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)});
+    fs.writeFileSync(process.env.ROLL_CAPTURE+'.aps.png',image.toPNG());
+  }
+  // The APS box in the picker changes only this calculation.
+  const box = picker+' .picker-aps input';
+  const boxValue = () => js(`document.querySelector('${box}').value`);
+  const typeBox = value => js(`(()=>{const i=document.querySelector('${box}');i.focus();i.value='${value}';i.dispatchEvent(new Event('input'));i.blur()})()`);
+  assert.equal(await boxValue(),'2.8');
+  await typeBox('4.2');
+  assert.equal(await speedText(),'Typed APS4.2');
+  assert(Math.abs(amountOf(await preview()) - itemDps * 3) <= 2, await preview());
+  await applyTier();
+  assert.equal((await boundsOf('p-aps'))[0],'2.8');
+  await rightClick('p-pdps',false,false);
+  assert.equal(await boxValue(),'4.2');
+  if (process.env.ROLL_CAPTURE) {
+    await wait(200);
+    const r = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+    const image = await win().capturePage({x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)});
+    fs.writeFileSync(process.env.ROLL_CAPTURE+'.typed.png',image.toPNG());
+  }
+  await typeBox('');
+  assert.equal(await boxValue(),'2.8');
+  // A tier picked here wins; the APS row goes back to the filled value.
+  await js(`document.querySelector('${speedRow}').parentElement.querySelector('button:has([data-tier="1"])').click()`);
+  assert.equal(await speedOn(),'false');
+  assert(Number(await boxValue()) < 2, await boxValue());
+  assert(amountOf(await preview()) < itemDps * 1.5);
+  await click(speedRow);
+  assert.equal(await speedOn(),'true');
+  const fast = amountOf(await preview());
+  await applyTier();
+  assert.equal(Number((await boundsOf('p-pdps'))[0]),fast);
+  // Reopening follows a changed APS.
+  await fillAps('1.4');
+  await rightClick('p-pdps',false,false);
+  assert.equal(amountOf(await preview()),itemDps);
+  await cancelPicker();
+  await fillAps('2.8');
+  await rightClick('p-dps',false,false);
+  assert.equal(await js("Array.from(document.querySelectorAll('.tier-picker select'),s=>s.selectedOptions[0].text).filter(t=>t.startsWith('APS filter')).join()"),'APS filter · 2.8');
+  await cancelPicker();
+  await close();
+  // The item's own tier starts at its exact roll, then low, mid, high and off.
+  await show('poe2',`Item Class: Quarterstaves
+Rarity: Rare
+Dusk Spire
+Pious Quarterstaff
+--------
+Physical Damage: 200-400 (augmented)
+Critical Hit Chance: 10.00%
+Attacks per Second: 1.40
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Tyrannical" (Tier: 2) — Damage, Physical, Attack }
+164(155-169)% increased Physical Damage
+{ Prefix Modifier "Mercenary's" (Tier: 5) — Damage, Physical, Attack }
+40(35-44)% increased Physical Damage
++100(98-129) to Accuracy Rating`,itemPoint);
+  await rightClick('p-pdps',false,false);
+  const own = picker+' .tier-columns > div:first-child button:has([data-tier="2"])';
+  const ownText = () => js(`(()=>{const b=document.querySelector('${own}');return [b.querySelector('.roll-tag').textContent,b.querySelector('strong').textContent]})()`);
+  assert.equal(await js("document.querySelectorAll('.tier-picker .copied-roll').length"),0);
+  assert.equal(await js("Array.from(document.querySelectorAll('.tier-picker .roll-tag'),e=>e.textContent).join('')"),'ItemItem');
+  if (process.env.ROLL_CAPTURE) {
+    await wait(200);
+    const r = await js("document.querySelector('.tier-picker').getBoundingClientRect().toJSON()");
+    const image = await win().capturePage({x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)});
+    fs.writeFileSync(process.env.ROLL_CAPTURE+'.own.png',image.toPNG());
+  }
+  const itemTotal = await preview();
+  const seen = [await ownText()];
+  for (let i=0;i<5;i++) { await click(own); seen.push(await ownText()); }
+  assert.deepEqual(seen,[['Item','164%'],['Low','155%'],['Mid','162%'],['High','169%'],['','164%'],['Item','164%']]);
+  assert.equal(await preview(),itemTotal);
+  await applyTier();
+  assert.equal('Apply ' + (await boundsOf('p-pdps'))[0],itemTotal);
+  await rightClick('p-pdps',false,false);
+  assert.deepEqual(await ownText(),['Item','164%']);
+  await click(picker+' .dialog-footer button:not(:first-child)');
+  await see("!document.querySelector('.tier-picker')");
   await close();
   await show('poe2',boots.replace('Boots','Body Armours').replace('Apostle Leggings','Grand Regalia')
     .replace('Energy Shield: 50','Evasion Rating: 120\nEnergy Shield: 50').replace('Armour and','Armour, Evasion and'),itemPoint);

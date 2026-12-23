@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('priceCheck', {
   search: (selection, automatic) => ipcRenderer.invoke('price-search', selection, automatic),
   rates: (revision, league, currency) => ipcRenderer.invoke('price-rates', revision, league, currency),
   openTrade: selection => ipcRenderer.invoke('price-open', selection),
+  addLive: selection => ipcRenderer.invoke('price-add-live', selection),
   cancel: () => ipcRenderer.send('price-cancel'),
   close: () => ipcRenderer.send('price-close'),
   login: () => ipcRenderer.send('price-login'),

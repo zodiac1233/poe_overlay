@@ -73,7 +73,7 @@ async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers
   },()=>now);
   const errors=[];
   const ctx={
-    lookupSales(){},current:{currencies:['exalted','divine','chaos'],league:'Standard'},loading:false,busy:false,
+    lookupSales(){},current:{currencies:['exalted','divine','chaos'],league:'Standard'},loading:false,busy:false,addingLive:false,
     queueMicrotask,deferredUntil:0,retryAt:0,nextAuto:0,limits:{update(){}},generation:0,context:{game,item:{}},
     document:{hidden:false},modalOpen:()=>false,Date:{now:()=>now},cancel(){},updateButtons(){},
     showMessage(m){if(m==='Search unavailable') errors.push(m);},get:()=>({scrollIntoView(){}}),

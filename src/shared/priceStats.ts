@@ -101,7 +101,7 @@ export function damageRolls(affixes: string[]) {
 // effects, quality and existing augments. Unknown effects remain baked in.
 // Work from the original copy every time to avoid accumulating rounding.
 export function projectStats(card: PriceItem, header: string, affixes: string[], before: string[], after: string[],
-    quality20 = card.gear?.canImprove) {
+    quality20 = card.gear?.canImprove, fixedSpeed?: number) {
   const slot = card.gear?.kind ?? 'armour';
   const quality = card.gear?.quality ?? card.filters.find(f => f.key === 'p-quality')?.value ?? 0;
   const next: Record<string, number> = {};
@@ -130,7 +130,7 @@ export function projectStats(card: PriceItem, header: string, affixes: string[],
   }
   const speed = prop('aps');
   if (!speed) return next;
-  const aps = round(update('speed', speed, false, 0) * 100) / 100;
+  const aps = fixedSpeed ?? round(update('speed', speed, false, 0) * 100) / 100;
   next.aps = aps;
   if (prop('crit')) next.crit = round(update('crit', prop('crit'), false, 0) * 100) / 100;
   const reload = prop('reload_time');
@@ -189,8 +189,36 @@ export function propertyKeys(line: string) {
   return keys.map(k => 'p-' + k);
 }
 
+// A tier fixed at one roll has equal ends, so every total works unchanged.
+// It remembers the full tier it came from.
+export type RollEdge = 'min' | 'mid' | 'max';
+export type Pinned<T> = T & { base?: T; roll?: RollEdge | 'item' };
+
+// Items roll in the step shown, so a middle roll keeps the same decimals.
+export function middleRoll(low: string | number, high: string | number) {
+  const places = Math.max(...[low, high].map(n => String(n).split('.')[1]?.length ?? 0));
+  return Number(((Number(low) + Number(high)) / 2 + 1e-9).toFixed(places));
+}
+
+export function pinTier(base: PropertyTier, roll: RollEdge): Pinned<PropertyTier> {
+  const number = /[+-]?\d+(?:\.\d+)?/g;
+  const lines = roll !== 'mid' ? base[roll] : base.min.map((line, i) => {
+    const highs = base.max[i].match(number) ?? [];
+    let index = 0;
+    return line.replace(number, low => {
+      const high = highs[index++];
+      if (!high || low === high) return low;
+      const value = middleRoll(low, high);
+      return (low[0] === '+' && value >= 0 ? '+' : '') + value;
+    });
+  });
+  return { ...base, min: lines, max: lines, base, roll };
+}
+
 // Undefined keeps the exact copied roll. Null removes that contribution.
-export function propertyRange(card: PriceItem, key: string, selection: Map<PropertyGroup, PropertyTier | null>) {
+// A filled attack speed replaces the calculated one in DPS totals.
+export function propertyRange(card: PriceItem, key: string, selection: Map<PropertyGroup, PropertyTier | null>,
+    aps?: { min: number; max: number }) {
   const { header, before, fixed, groups } = card.propertyRolls!;
   const calculate = (edge: 'min' | 'max') => {
     if (key === 'native-res') {
@@ -210,7 +238,7 @@ export function propertyRange(card: PriceItem, key: string, selection: Map<Prope
     }
     if (key === 'total-res') return next.reduce((n, line) => n + (elementalResistance(line) ?? 0), 0);
     if (key === 'total-attributes') return next.reduce((n, line) => n + (attributeRoll(line)?.total ?? 0), 0);
-    return projectStats(card, header, [], before, next)[key.slice(2)] ?? 0;
+    return projectStats(card, header, [], before, next, undefined, aps?.[edge])[key.slice(2)] ?? 0;
   };
   const low = calculate('min'), high = calculate('max');
   // Faster attacks shorten crossbow reload time.

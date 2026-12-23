@@ -7,6 +7,8 @@ export interface CreateTrayParams {
   onToggleOverlay: () => void;
   onOpenModifiers: () => void;
   onOpenPrice?: () => void;
+  /** Test builds only: the live search check. */
+  onOpenLiveCheck?: () => void;
   priceHotkeyLabel?: string;
   onOpenHistory: () => void;
   onExportHistory?: () => void;
@@ -28,6 +30,7 @@ export function createTray(params: CreateTrayParams): Tray | null {
     onToggleOverlay,
     onOpenModifiers,
     onOpenPrice,
+    onOpenLiveCheck,
     priceHotkeyLabel,
     onOpenHistory,
     onExportHistory,
@@ -143,6 +146,7 @@ export function createTray(params: CreateTrayParams): Tray | null {
     { type: 'separator' },
     { label: 'Modifiers', click: () => onOpenModifiers(), visible: showModifiers },
     { label: 'Price Check' + (priceHotkeyLabel ? ' (' + priceHotkeyLabel + ')' : '') + '...', click: () => onOpenPrice?.(), visible: !!onOpenPrice },
+    { label: 'Live search check (test)...', click: () => onOpenLiveCheck?.(), visible: !!onOpenLiveCheck },
     { label: 'Merchant History', click: () => onOpenHistory(), visible: showMerchantHistory },
     { label: 'Export Merchant History (CSV)', click: () => onExportHistory?.(), visible: showMerchantHistory && !!onExportHistory },
     { label: 'Clean Merchant History...', click: () => onCleanupHistory?.(), visible: showMerchantHistory && !!onCleanupHistory },

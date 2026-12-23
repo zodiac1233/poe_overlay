@@ -57,6 +57,7 @@
             body.overlay-no-features #controlPanel,
             body.overlay-no-features #content,
             body.overlay-no-features #craftingPanel,
+            body.overlay-no-features #liveContainer,
             body.overlay-no-features #historyContainer,
             body.overlay-no-features #historyHeaderMain,
             body.overlay-no-features #historyHeader {
@@ -172,6 +173,8 @@
             <div class="no-mods">Pick a category from the dropdown to load modifiers.</div>
         </div>
     <div id="craftingPanel" style="display:none; position:relative; flex:1 1 auto; overflow:auto; padding:16px 12px 12px 12px;"></div>
+    <!-- Live searches (toggled by the Live tab) -->
+    <div id="liveContainer" class="live-view" style="display:none;"></div>
         <!-- History view container (hidden by default, toggled by Merchant History tab) -->
     <!-- History container (normal flow, visibility controlled by data-view) -->
     <div id="historyContainer" style="display:none; flex:1 1 auto; overflow:hidden;">
@@ -511,6 +514,11 @@
             <button id="tabHistory" class="tab" style="background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 8px; font-size: 12px; display:inline-flex; align-items:center; gap:4px;">
                 <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v4H3z"/><path d="M3 11h18v10H3z"/><path d="M8 7v14"/><path d="M16 7v14"/></svg></span>
                 <span>Merchant History</span>
+            </button>
+            <button id="tabLive" class="tab" title="Saved trade live searches" style="background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 8px; font-size: 12px; display:inline-flex; align-items:center; gap:4px;">
+                <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></svg></span>
+                <span>Live</span>
+                <span id="liveTabCount" class="live-tab-count" style="display:none;"></span>
             </button>
         </div>
         <div class="footer-actions" style="display:flex; align-items:center; gap:6px; -webkit-app-region: no-drag;">
@@ -939,6 +947,7 @@
         const tabs = [
             document.getElementById('tabModifier'),
             document.getElementById('tabHistory'),
+            document.getElementById('tabLive'),
             document.getElementById('craftingTab'),
             document.getElementById('characterTab'),
             document.getElementById('itemsTab'),
@@ -1021,7 +1030,10 @@
         }
 
         // ALWAYS remove ALL view classes first
-    document.body.classList.remove('crafting-mode', 'view-history', 'view-modifiers', 'view-character');
+    document.body.classList.remove('crafting-mode', 'view-history', 'view-modifiers', 'view-character', 'view-live');
+        const liveContainer = document.getElementById('liveContainer');
+        if (liveContainer) liveContainer.style.display = 'none';
+        if (view !== 'live') { try { window.OverlayLive?.onLeaveView?.(); } catch {} }
         
         // ALWAYS hide ALL containers first
         if (content) content.style.display = 'none';
@@ -1066,6 +1078,14 @@
             if (whittlingInfo) whittlingInfo.style.display = 'none';
             
             try { window.OverlayHistory?.onEnterView?.(); } catch {}
+        } else if (view === 'live'){
+            if (liveContainer) liveContainer.style.display = 'flex';
+            setControlPanelVisible(false);
+            document.body.classList.add('view-live');
+            const whittlingInfo = document.getElementById('whittlingInfo');
+            if (whittlingInfo) whittlingInfo.style.display = 'none';
+            try { window.OverlayHistory?.onLeaveView?.(); } catch {}
+            try { window.OverlayLive?.onEnterView?.(); } catch {}
         }
         
     activeView = view;
@@ -1105,6 +1125,7 @@
     if (key === 'bases') { markItemsAction('bases'); return; }
     if (key === 'keepers') { markItemsAction('keepers'); return; }
     if (key === 'merchant history') { markHistoryAction(); return; }
+    if (key === 'live searches') { updateLastContext({ view: 'live', action: 'live:searches' }); return; }
     if (key === 'regex builder') { markToolsAction('regex'); return; }
     if (key === 'map regex') { markToolsAction('poe1-regex'); return; }
     if (key === 'vorici calculator') { markToolsAction('poe1-vorici'); return; }
@@ -1271,6 +1292,14 @@
                 if (key === 'bases') { setHeader('Bases'); recordHeaderAction('Bases'); await showBases(); return true; }
                 if (key === 'keepers') { setHeader('Keepers'); recordHeaderAction('Keepers'); await showKeepers(); return true; }
                 return false;
+            }
+
+            if (action === 'live:searches') {
+                setActiveTab('tabLive');
+                closeAllMenus();
+                setView('live');
+                setHeader('Live Searches');
+                return true;
             }
 
             if (action === 'history:merchant') {
@@ -3583,6 +3612,19 @@
                 });
             }
 
+            // Live tab: saved trade live searches
+            const tabLive = document.getElementById('tabLive');
+            if (tabLive) {
+                try { window.OverlayLive?.init?.(); } catch {}
+                tabLive.addEventListener('click', () => {
+                    setActiveTab('tabLive');
+                    closeAllMenus();
+                    setView('live');
+                    setHeader('Live Searches');
+                    recordHeaderAction('Live Searches');
+                });
+            }
+
             // Mask toggle feature removed (account name no longer displayed)
 
             // Filters UI wiring
@@ -4606,6 +4648,9 @@ window.openModifiersCategory = openModifiersCategory;
                                     if (!featureAvailability.crafting) return;
                                     setActiveTab(tab === 'character' ? 'characterTab' : 'craftingTab');
                                     setView('crafting');
+                                }
+                                if (tab === 'live') {
+                                    document.getElementById('tabLive')?.click?.();
                                 }
                                 if (tab === 'history') {
                                     if (!featureAvailability.history) return;

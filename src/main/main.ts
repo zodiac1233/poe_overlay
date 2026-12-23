@@ -1,8 +1,9 @@
-import { app, dialog, BrowserWindow, globalShortcut, ipcMain, screen, Tray, clipboard, shell, net, protocol } from 'electron';
+import { app, dialog, BrowserWindow, globalShortcut, ipcMain, screen, session, Tray, clipboard, shell, net, protocol } from 'electron';
 // Optional updater (will be active in packaged builds)
 let autoUpdater: any = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
-import { clipboardSequence, disableWindowTransitions, foregroundGame, trackGameReturn, type GameWindow } from './ui/windowsOverlay.js';
+import { clipboardSequence, disableWindowTransitions, foregroundGame, lastInputAgeMs, trackGameReturn, watchMouseDown, windowApiStatus, type GameWindow } from './ui/windowsOverlay.js';
+import { initHotkeyDebug, logHotkeyEvent, msSince, nextHotkeySeq, nowMs, sampleLoopDelay, stopHotkeyDebug } from './hotkeys/hotkeyDebug.js';
 import { ItemCapture } from './hotkeys/itemCapture.js';
 import { PriceShortcut, bindingError, priceBinding } from './hotkeys/priceShortcut.js';
 import type { PriceWindow } from './price/priceWindow.js';
@@ -20,7 +21,12 @@ import { buildModPopoutHtml } from './popouts/modPopoutTemplate';
 import { buildSplashHtml } from './ui/splashTemplate.js';
 import { showUpdateNotice } from './ui/updateNotice.js';
 import { createTray } from './ui/trayService.js';
-import { initializeUiohookTrigger, registerGlobalMouseDown, shutdownUiohookTrigger, triggerCopyShortcut } from './hotkeys/uiohook-trigger.js';
+import { liveCheckRequestHeaders, liveCheckResponseHeaders, openLiveCheck } from './live/liveCheck.js';
+import { LiveCheckLog, pickHeaders, scrubText } from './live/liveCheckLog.js';
+import { LiveFeature, type SharedRateGate } from './live/liveFeature.js';
+import { POE2_TRADE_ORIGIN } from './live/liveTarget.js';
+import { closeLiveTransport, liveRequestHeaders, liveResponseHeaders, readSessionCookie } from './live/liveTransport.js';
+import { initializeUiohookTrigger, isUiohookActive, registerGlobalMouseDown, shutdownUiohookTrigger, triggerCopyShortcut } from './hotkeys/uiohook-trigger.js';
 // NodeNext sometimes fails transiently on newly added files with explicit .js; use extensionless for TS while runtime still resolves .js after build
 import { fitToWorkArea, popoutBounds, rememberWindowBounds } from './ui/windowBounds.js';
 import { bringToFront, hasOpenOverlayDialog, showOverlayMessageBox, trackOverlayWindow } from './ui/windowZManager.js';
@@ -153,6 +159,8 @@ class OverlayApp {
     );
     private activeCapture?: ItemCapture;
     private priceWindow?: PriceWindow;
+    private priceGate?: SharedRateGate;
+    private tierReader?: (category: string) => Promise<import('./modifier-database.js').ModifierData[]>;
     private historyPrices?: HistoryPrices;
     private priceReady = false;
     private quitting = false;
@@ -167,6 +175,7 @@ class OverlayApp {
     private floatingButton: FloatingButton | null = null;
     private levelingWindow: LevelingWindow | null = null;
     private settingsService: SettingsService | null = null;
+    private live?: LiveFeature;
     private featureService: FeatureService | null = null;
     private hotkeyConfigurator: HotkeyConfigurator | null = null;
     private currentRegisteredHotkey: string | null = null; // Track currently registered hotkey to avoid re-registration
@@ -181,10 +190,29 @@ class OverlayApp {
     private targetIndicatorWindow: BrowserWindow | null = null;
     private markerShown = false;
     private mouseHook?: Promise<() => void>;
+    private mouseHookKind: 'none' | 'keystate' | 'uiohook' = 'none';
+    private lastHotkeySeq = 0;
+    private lastHotkeyAt = 0;
+    private readonly hotkeyTrace = {
+        nextSeq: nextHotkeySeq,
+        now: nowMs,
+        msSince,
+        sampleLoop: sampleLoopDelay,
+        inputAge: lastInputAgeMs,
+        uiohookActive: isUiohookActive,
+        log: logHotkeyEvent
+    };
     private overlayVersion: OverlayVersion = 'poe2';
     private levelingOnlyMode = false;
     private readonly handleGlobalMouseDown = () => {
-        this.hideTargetIndicator();
+        logHotkeyEvent('mouse-down', {
+            seq: this.lastHotkeySeq,
+            afterMs: this.lastHotkeyAt ? msSince(this.lastHotkeyAt) : undefined,
+            markerShown: this.markerShown,
+            overlayVisible: this.isOverlayVisible,
+            hookKind: this.mouseHookKind
+        });
+        this.hideTargetIndicator('mouse-down');
         // A passive lookup leaves focus in the game, so there's no blur event
         // when the user clicks outside. Ignore clicks on our own windows.
         if (this.pinned || !this.isOverlayVisible || this.activeCapture || hasOpenOverlayDialog()) return;
@@ -198,22 +226,35 @@ class OverlayApp {
     };
 
     // Clicks only matter while the marker is on screen or an unpinned overlay
-    // should close when the player clicks into the game. Otherwise release the
-    // global hook so mouse input in the game isn't routed through XileHUD.
-    private syncMouseHook() {
+    // should close when the player clicks into the game. On Windows, use a
+    // lightweight GetAsyncKeyState watcher instead of starting/stopping uIOhook
+    // on every hotkey press (which stalls the main thread and delays the ring).
+    private syncMouseHook(): 'existing' | 'keystate' | 'uiohook' | 'none' {
         const wanted = !this.levelingOnlyMode && !this.quitting &&
             (this.markerShown || (this.isOverlayVisible && !this.pinned));
         if (wanted && !this.mouseHook) {
-            this.mouseHook = registerGlobalMouseDown(() => this.handleGlobalMouseDown(), message => console.debug(message))
-                .catch(err => {
-                    console.warn('[Overlay] Failed to attach uIOhook mouse listener', err);
-                    return () => {};
-                });
+            const stopKeyWatch = watchMouseDown(() => this.handleGlobalMouseDown());
+            if (stopKeyWatch) {
+                this.mouseHookKind = 'keystate';
+                this.mouseHook = Promise.resolve(stopKeyWatch);
+                return 'keystate';
+            } else {
+                this.mouseHookKind = 'uiohook';
+                this.mouseHook = registerGlobalMouseDown(() => this.handleGlobalMouseDown(), message => console.debug(message))
+                    .catch(err => {
+                        console.warn('[Overlay] Failed to attach uIOhook mouse listener', err);
+                        return () => {};
+                    });
+                return 'uiohook';
+            }
         } else if (!wanted && this.mouseHook) {
             const pending = this.mouseHook;
             this.mouseHook = undefined;
+            this.mouseHookKind = 'none';
             void pending.then(dispose => dispose());
+            return 'none';
         }
+        return this.mouseHook ? 'existing' : 'none';
     }
 
     /**
@@ -258,6 +299,29 @@ class OverlayApp {
                     app.setAppUserModelId('com.xilehud.overlay');
                 }
             } catch {}
+
+            // Register default-session header hooks once up front so live
+            // searches, live check, and PoE CDN headers work even in leveling-only mode.
+            session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
+                const liveHeaders = liveCheckRequestHeaders(details) ?? liveRequestHeaders(details);
+                if (liveHeaders) { cb({ cancel: false, requestHeaders: liveHeaders }); return; }
+                if (/web\.poecdn\.com|cdn\.poecdn\.net/i.test(details.url)) {
+                    const headers = { ...details.requestHeaders };
+                    if (!headers['User-Agent']) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) XileHUD/1.0 Chrome/118.0.0.0 Safari/537.36';
+                    headers['Accept'] = headers['Accept'] || 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
+                    cb({ cancel: false, requestHeaders: headers });
+                    return;
+                }
+                cb({ cancel: false, requestHeaders: details.requestHeaders });
+            });
+            session.defaultSession.webRequest.onHeadersReceived({ urls: [
+                'wss://www.pathofexile.com/*', 'wss://pathofexile.com/*',
+                'wss://pathofexile2.com/*', 'wss://www.pathofexile2.com/*', 'wss://*.pathofexile2.com/*'
+            ] }, (details, cb) => {
+                liveCheckResponseHeaders(details);
+                liveResponseHeaders(details);
+                cb({});
+            });
             
             this.showSplash('Initializing application...');
             
@@ -497,6 +561,18 @@ class OverlayApp {
             this.createAppTray();
             this.updateSplash('Registering shortcuts');
             this.registerShortcuts();
+            initHotkeyDebug({
+                version: app.getVersion(),
+                platform: process.platform,
+                winApi: windowApiStatus(),
+                craftHotkey: this.getHotkeyKey(),
+                priceHotkey: this.getPriceHotkey(),
+                clipboardDelay: this.settingsService.get('clipboardDelay') ?? null,
+                overlayVersion: this.overlayVersion,
+                levelingOnlyMode: this.levelingOnlyMode,
+                uiohookActive: isUiohookActive(),
+                priceEnabledInGame: this.priceShortcut.enabledInGame
+            });
             this.updateSplash('Setting up services');
             this.setupIPC();
             this.imageCache.init();
@@ -667,6 +743,8 @@ class OverlayApp {
                 this.activeCapture?.abort();
                 this.priceShortcut.dispose();
                 this.priceWindow?.shutdown();
+                this.live?.shutdown();
+                closeLiveTransport();
                 try { globalShortcut.unregisterAll(); } catch {}
                 this.syncMouseHook();
                 try { shutdownUiohookTrigger((message, details) => {
@@ -676,6 +754,7 @@ class OverlayApp {
                         console.debug(message);
                     }
                 }); } catch {}
+                stopHotkeyDebug();
             });
 
             const floatingButtonSettings = this.settingsService.get('floatingButton');
@@ -1537,20 +1616,6 @@ class OverlayApp {
                 cb({});
             });
             
-            // Ensure User-Agent for official PoE CDN requests (images now bundled, CDN is fallback only)
-            ses.webRequest.onBeforeSendHeaders((details, cb) => {
-                // Only handle official Path of Exile CDN
-                if (/web\.poecdn\.com|cdn\.poecdn\.net/i.test(details.url)) {
-                    const headers = { ...details.requestHeaders };
-                    // Provide a stable UA to avoid 403 errors
-                    if (!headers['User-Agent']) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) XileHUD/1.0 Chrome/118.0.0.0 Safari/537.36';
-                    // Encourage image content negotiation
-                    headers['Accept'] = headers['Accept'] || 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
-                    cb({ cancel: false, requestHeaders: headers });
-                    return;
-                }
-                cb({ cancel: false, requestHeaders: details.requestHeaders });
-            });
             // Capture completed (success or failure) requests for images
             ses.webRequest.onCompleted((details) => {
                 if (!/\bimage\b/i.test(details.resourceType)) return;
@@ -1719,7 +1784,18 @@ class OverlayApp {
 
     // Prepare only empty UI while the game owns the shortcut. Item data,
     // sign-in checks and Trade stay behind an explicit lookup.
+    private lastPrewarmActive?: boolean;
     private prepareItemWindows(active: boolean) {
+        if (this.lastPrewarmActive !== active) {
+            this.lastPrewarmActive = active;
+            this.hotkeyTrace?.log('prewarm', {
+                active,
+                quitting: this.quitting,
+                priceOpen: !!this.priceWindow?.open,
+                hasIndicator: !!(this.targetIndicatorWindow && !this.targetIndicatorWindow.isDestroyed()),
+                uiohookActive: this.hotkeyTrace.uiohookActive()
+            });
+        }
         if (this.quitting) {
             this.priceWindow?.shutdown();
             return;
@@ -1741,41 +1817,79 @@ class OverlayApp {
     }
 
     private async handleItemHotkey(action: 'craft' | 'price') {
+        const trace = this.hotkeyTrace;
+        const seq = trace ? trace.nextSeq() : 0;
+        const t0 = trace ? trace.now() : 0;
+        if (trace) {
+            this.lastHotkeySeq = seq;
+            this.lastHotkeyAt = t0;
+        }
+        const inputAgeMs = trace?.inputAge();
+        const loop = trace ? trace.sampleLoop() : {};
         if (this.priceWindow?.open && !this.priceWindow.stayOpen) {
+            trace?.log('hotkey-enter', {
+                seq, action, earlyReturn: 'close-price', inputAgeMs, ...loop,
+                priceVisible: this.priceWindow.visible, uiohookActive: trace.uiohookActive()
+            });
             // A repeated key during first paint must not close an unseen panel.
             if (action !== 'price' || this.priceWindow.visible) this.priceWindow.close(true);
             return;
         }
+        const fgStart = trace ? trace.now() : 0;
         let game = foregroundGame();
+        const fgMs = trace ? trace.msSince(fgStart) : 0;
+        trace?.log('hotkey-enter', {
+            seq, action, inputAgeMs, ...loop, fgMs,
+            gameFound: game === null ? 'other' : game ? 'poe' : 'unknown',
+            priceOpen: !!this.priceWindow?.open,
+            priceStayOpen: !!this.priceWindow?.stayOpen,
+            priceFocused: !!this.priceWindow?.focused,
+            overlayVisible: this.isOverlayVisible,
+            pinned: this.pinned,
+            hasActiveCapture: !!this.activeCapture,
+            uiohookActive: trace.uiohookActive()
+        });
         if (!game && this.priceWindow?.stayOpen && this.priceWindow.focused) {
             if (hasOpenOverlayDialog() || this.returningToGame || this.activeCapture) return;
             this.returningToGame = true;
+            const retStart = trace ? trace.now() : 0;
             try {
                 game = await this.priceWindow.returnToGame();
             } finally {
                 this.returningToGame = false;
             }
+            trace?.log('return-to-game', { seq, ms: trace.msSince(retStart), gameFound: !!game });
             if (!game) return;
         }
         if (action === 'price' && !game) return;
         const capture = ItemCapture.start(this.activeCapture);
-        if (!capture) return;
+        if (!capture) {
+            trace?.log('capture-blocked', { seq, action, tMs: trace.msSince(t0) });
+            return;
+        }
         this.activeCapture = capture;
         let keepMarker = false;
+        const dbg = trace ? { seq, t0 } : undefined;
         try {
             // Outside the game, Craft can still open the last saved view.
             if (game !== null) {
-                const { text, cursor, dismissMarker } = await this.captureItem(capture, game);
-                if (capture.signal.aborted || (game && !this.isSameGame(foregroundGame(), game))) return;
+                const { text, cursor, dismissMarker } = await this.captureItem(capture, game, dbg);
+                if (capture.signal.aborted || (game && !this.isSameGame(foregroundGame(), game))) {
+                    trace?.log('capture-aborted', { seq, action, aborted: capture.signal.aborted, tMs: trace.msSince(t0) });
+                    return;
+                }
                 if (action === 'price') {
-                    if (text && game) keepMarker = await this.openPrice({ game, cursor, text, capture, dismissMarker });
+                    if (text && game) keepMarker = await this.openPrice({ game, cursor, text, capture, dismissMarker, debug: dbg });
+                    trace?.log('hotkey-done', { seq, action, hasText: !!text, keepMarker, totalMs: trace.msSince(t0) });
                     return;
                 }
                 if (game && !this.isOverlayVisible && this.overlayWindow) {
                     this.endGameReturn = trackGameReturn(this.overlayWindow, game);
                 }
                 if (text) {
-                    const opened = await this.openCapturedCraft(text, capture.signal);
+                    const craftStart = trace ? trace.now() : 0;
+                    const opened = await this.openCapturedCraft(text, capture.signal, dbg);
+                    trace?.log('hotkey-done', { seq, action, opened, craftMs: trace.msSince(craftStart), totalMs: trace.msSince(t0) });
                     if (opened === 'disabled') return;
                     if (opened) {
                         keepMarker = true;
@@ -1788,10 +1902,11 @@ class OverlayApp {
             if (!this.isOverlayVisible && !this.restoreLastOverlayView({ focus: true })) {
                 this.showDefaultOverlay({ focus: true });
             }
+            trace?.log('hotkey-done', { seq, action, fallbackOverlay: true, totalMs: trace.msSince(t0) });
         } finally {
             await capture.released;
             if (this.activeCapture === capture) {
-                if (!keepMarker || capture.signal.aborted) this.hideTargetIndicator();
+                if (!keepMarker || capture.signal.aborted) this.hideTargetIndicator('capture-finally');
                 if (!this.isOverlayVisible) this.finishGameReturn(false);
                 this.activeCapture = undefined;
             }
@@ -1800,26 +1915,32 @@ class OverlayApp {
 
     // Deliberately has no destination argument. Both shortcuts mark the same
     // point and deliver the first fresh item as soon as Ctrl+C produces it.
-    private async captureItem(capture: ItemCapture, game?: GameWindow) {
+    private async captureItem(capture: ItemCapture, game?: GameWindow, debug?: { seq: number; t0: number }) {
+        const trace = this.hotkeyTrace;
+        const curStart = trace ? trace.now() : 0;
         let cursor: Electron.Point | undefined;
         try { cursor = screen.getCursorScreenPoint(); } catch {}
-        if (cursor) void this.showTargetIndicator(cursor).catch(() => {});
-        else this.hideTargetIndicator();
+        const cursorMs = trace ? trace.msSince(curStart) : 0;
+        if (debug && trace) trace.log('capture-start', { seq: debug.seq, tMs: trace.msSince(debug.t0), cursorMs, hasCursor: !!cursor });
+        if (cursor) void this.showTargetIndicator(cursor, debug).catch(() => {});
+        else this.hideTargetIndicator('no-cursor');
         const revision = this.indicatorRevision;
         const dismissMarker = () => {
-            if (revision === this.indicatorRevision) this.hideTargetIndicator();
+            if (revision === this.indicatorRevision) this.hideTargetIndicator('dismiss-marker');
         };
         const focused = () => !capture.signal.aborted && (!game || this.isSameGame(foregroundGame(), game));
         const text = await capture.read({
             clipboard, sequence: clipboardSequence,
-            sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown),
+            sendCopy: (sent, beforeKeyDown) => this.trySimulateCopyShortcut(sent, focused, beforeKeyDown, debug),
             focused,
-            extraDelay: this.settingsService?.get('clipboardDelay')
+            extraDelay: this.settingsService?.get('clipboardDelay'),
+            onDebug: debug && trace ? data => trace.log('clip-read', { seq: debug.seq, tMs: trace.msSince(debug.t0), ...data }) : undefined
         });
         return { text, cursor, dismissMarker };
     }
 
-    private async openCapturedCraft(rawText: string, signal: AbortSignal): Promise<boolean | 'disabled'> {
+    private async openCapturedCraft(rawText: string, signal: AbortSignal, debug?: { seq: number; t0: number }): Promise<boolean | 'disabled'> {
+        const startAt = nowMs();
         const trimmedText = rawText.trim();
         if (trimmedText === this.lastProcessedItemText) {
             console.log('[Hotkey] Clipboard text matches last processed item; reusing existing overlay state without stealing focus');
@@ -1829,6 +1950,7 @@ class OverlayApp {
                     this.showDefaultOverlay({ focus: false });
                 }
             }
+            if (debug) logHotkeyEvent('craft-open', { seq: debug.seq, tMs: msSince(debug.t0), reused: true, totalMs: msSince(startAt) });
             // A repeat over the same item still plays the shared marker.
             return true;
         }
@@ -1839,7 +1961,9 @@ class OverlayApp {
             const cancelled = new Promise<null>(resolve => {
                 signal.addEventListener('abort', () => resolve(null), { once: true });
             });
+            const parseAt = nowMs();
             const parsed = await Promise.race([this.itemParser.parse(trimmedText), cancelled]);
+            const parseMs = msSince(parseAt);
             if (signal.aborted) return false;
 
             if (parsed && parsed.category && parsed.category !== 'unknown') {
@@ -1855,17 +1979,23 @@ class OverlayApp {
                 const unique = (parsed.rarity || '').toLowerCase() === 'unique';
                 const kind = unique ? 'unique' : parsed.category === 'Gems' ? 'gems' : 'item';
                 const payload: { item: typeof parsed; isUnique?: boolean; modifiers?: any[] } = { item: parsed };
+                let modsMs = 0;
                 if (unique) payload.isUnique = true;
                 else if (kind === 'item' && !CATALOG_CATEGORIES.has(parsed.category)) {
+                    const modsAt = nowMs();
                     try {
                         payload.modifiers = await Promise.race([this.modifierDatabase?.getModifiersForCategory(parsed.category), cancelled]) ?? [];
                     } catch {
                         payload.modifiers = [];
                     }
+                    modsMs = msSince(modsAt);
                 }
                 if (signal.aborted) return false;
                 this.rememberOverlaySnapshot({ kind, sourceText: rawText, payload });
+                const showAt = nowMs();
                 this.showOverlay(payload, { focus: false });
+                const showMs = msSince(showAt);
+                if (debug) logHotkeyEvent('craft-open', { seq: debug.seq, tMs: msSince(debug.t0), reused: false, kind, parseMs, modsMs, showMs, totalMs: msSince(startAt) });
                 return true;
             }
 
@@ -1887,7 +2017,28 @@ class OverlayApp {
 
     // === Session / network (delegated to PoeSessionHelper) ===
     private async hasPoeSession(): Promise<boolean> { return this.poeSession.hasSession(); }
-    private async openPoeLoginWindow(): Promise<{ loggedIn: boolean; accountName?: string | null }> { return this.poeSession.openLoginWindow(); }
+    private async openPoeLoginWindow(): Promise<{ loggedIn: boolean; accountName?: string | null }> {
+        const result = await this.poeSession.openLoginWindow();
+        if (this.overlayVersion === 'poe1') this.live?.onSessionChanged(result.loggedIn);
+        return result;
+    }
+    private openLiveLoginWindow(): Promise<{ loggedIn: boolean }> {
+        if (this.overlayVersion === 'poe1') {
+            return this.openPoeLoginWindow().then(r => ({ loggedIn: r.loggedIn }));
+        }
+        return new Promise(resolve => {
+            const win = new BrowserWindow({
+                width: 960, height: 900, title: 'Sign in to pathofexile2.com',
+                webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+            });
+            win.on('closed', async () => {
+                const loggedIn = !!(await readSessionCookie(POE2_TRADE_ORIGIN));
+                this.live?.onSessionChanged(loggedIn);
+                resolve({ loggedIn });
+            });
+            void win.loadURL(`${POE2_TRADE_ORIGIN}/login`);
+        });
+    }
     private async fetchPoeHistory(league: string | null | undefined) {
         const targetLeague = (typeof league === 'string' && league.trim()) ? league.trim() : this.merchantHistoryLeague;
         return this.poeSession.fetchHistory(targetLeague);
@@ -1895,7 +2046,7 @@ class OverlayApp {
 
 
     // Best-effort copy trigger: send real Ctrl/Command+C sequence to force a copy in PoE
-    private async trySimulateCopyShortcut(onCopySent: () => void, focused: () => boolean, beforeKeyDown: () => void): Promise<boolean> {
+    private async trySimulateCopyShortcut(onCopySent: () => void, focused: () => boolean, beforeKeyDown: () => void, debug?: { seq: number; t0: number }): Promise<boolean> {
         const logger = (message: string, details?: unknown) => {
             if (details) {
                 console.debug(message, details);
@@ -1904,7 +2055,10 @@ class OverlayApp {
             }
         };
 
-        const hookSuccess = await triggerCopyShortcut({ logger, onCopySent, focused, beforeKeyDown });
+        const hookSuccess = await triggerCopyShortcut({
+            logger, onCopySent, focused, beforeKeyDown,
+            onDebug: debug ? data => logHotkeyEvent('copy-send', { seq: debug.seq, tMs: msSince(debug.t0), ...data }) : undefined
+        });
         if (!hookSuccess) {
             console.warn('[Hotkey] uIOhook trigger failed to simulate copy');
         }
@@ -2005,10 +2159,12 @@ class OverlayApp {
                 backgroundColor: '#00000000',
                 webPreferences: {
                     nodeIntegration: false,
-                    contextIsolation: true
+                    contextIsolation: true,
+                    backgroundThrottling: false
                 }
             });
 
+            disableWindowTransitions(win);
             win.setIgnoreMouseEvents(true);
             win.on('closed', () => {
                 if (this.targetIndicatorWindow === win) this.targetIndicatorWindow = null;
@@ -2026,53 +2182,117 @@ class OverlayApp {
         }
     }
 
-    private hideTargetIndicator() {
+    private hideTargetIndicator(reason = 'other') {
         this.indicatorRevision++;
+        const wasShown = this.markerShown;
         if (this.markerShown) {
             this.markerShown = false;
             this.syncMouseHook();
         }
         if (!this.targetIndicatorWindow || this.targetIndicatorWindow.isDestroyed()) return;
-        try { if (this.targetIndicatorWindow.isVisible()) this.targetIndicatorWindow.hide(); } catch {}
+        let wasVisible = false;
+        try {
+            wasVisible = this.targetIndicatorWindow.isVisible();
+            if (wasVisible) this.targetIndicatorWindow.hide();
+        } catch {}
+        if (wasShown || wasVisible) {
+            logHotkeyEvent('ring-hide', {
+                seq: this.lastHotkeySeq,
+                afterMs: this.lastHotkeyAt ? msSince(this.lastHotkeyAt) : undefined,
+                reason,
+                wasVisible
+            });
+        }
     }
 
-    private async showTargetIndicator(point: { x: number; y: number }) {
+    private async showTargetIndicator(point: { x: number; y: number }, debug?: { seq: number; t0: number }) {
+        const startAt = nowMs();
         const revision = ++this.indicatorRevision;
+        const created = !(this.targetIndicatorWindow && !this.targetIndicatorWindow.isDestroyed());
+        const ensureStart = nowMs();
         const win = this.ensureTargetIndicatorWindow();
+        const ensureMs = msSince(ensureStart);
+        const readyStart = nowMs();
         await this.indicatorReady;
-        if (!win || win.isDestroyed() || this.indicatorRevision !== revision) return;
+        const readyMs = msSince(readyStart);
+        if (!win || win.isDestroyed() || this.indicatorRevision !== revision) {
+            if (debug) logHotkeyEvent('ring-aborted', { seq: debug.seq, tMs: msSince(debug.t0), created, ensureMs, readyMs });
+            return;
+        }
 
         const size = 160;
+        const dispStart = nowMs();
         const display = screen.getDisplayNearestPoint(point);
+        const displayMs = msSince(dispStart);
         const bounds = display?.bounds || { x: 0, y: 0, width: size, height: size };
         let targetX = Math.round(point.x - size / 2);
         let targetY = Math.round(point.y - size / 2);
         targetX = Math.max(bounds.x, Math.min(bounds.x + bounds.width - size, targetX));
         targetY = Math.max(bounds.y, Math.min(bounds.y + bounds.height - size, targetY));
 
+        const boundsStart = nowMs();
         try { win.setBounds({ x: targetX, y: targetY, width: size, height: size }); } catch {}
+        const boundsMs = msSince(boundsStart);
 
+        const showStart = nowMs();
         try {
             if (typeof (win as any).showInactive === 'function') {
                 (win as any).showInactive();
             } else {
                 win.show();
             }
-            win.setAlwaysOnTop(true, 'screen-saver');
         } catch {}
-        this.markerShown = true;
-        this.syncMouseHook();
+        const showMs = msSince(showStart);
 
+        const topStart = nowMs();
+        try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+        const topMs = msSince(topStart);
+
+        const jsStart = nowMs();
         // Replay the same CSS animation when the lookup reuses this window.
         // Keep the marker on the cursor even when its window is clamped at an edge.
-        win.webContents.executeJavaScript(`(() => {
+        win.webContents.executeJavaScript(`new Promise(resolve => {
+            const tJs = performance.now();
             const marker = document.getElementById('item-marker');
+            const wasHidden = marker.hidden;
             marker.style.left = '${point.x - targetX}px';
             marker.style.top = '${point.y - targetY}px';
             marker.hidden = true;
             void marker.offsetWidth;
             marker.hidden = false;
-        })()`).catch(() => {});
+            const afterDom = performance.now();
+            requestAnimationFrame(raf1 => {
+                requestAnimationFrame(raf2 => {
+                    resolve({
+                        wasHidden,
+                        domMs: Math.round((afterDom - tJs) * 10) / 10,
+                        raf1DeltaMs: Math.round((raf1 - tJs) * 10) / 10,
+                        raf2DeltaMs: Math.round((raf2 - tJs) * 10) / 10
+                    });
+                });
+            });
+        })`).then(paint => {
+            if (debug) logHotkeyEvent('ring-paint', {
+                seq: debug.seq,
+                tFromHotkeyMs: msSince(debug.t0),
+                jsToRaf2Ms: msSince(jsStart),
+                ...(paint && typeof paint === 'object' ? paint : {})
+            });
+        }).catch(() => {});
+
+        this.markerShown = true;
+        const hookStart = nowMs();
+        const hookKind = this.syncMouseHook();
+        const hookMs = msSince(hookStart);
+        if (debug) {
+            logHotkeyEvent('ring-show', {
+                seq: debug.seq,
+                tStartMs: Math.round((startAt - debug.t0) * 10) / 10,
+                tAfterMs: msSince(debug.t0),
+                created, ensureMs, readyMs, displayMs, boundsMs, showMs, topMs, hookMs, hookKind,
+                uiohookActive: isUiohookActive()
+            });
+        }
     }
 
     private restoreLastOverlayView(opts: { focus?: boolean } = {}): boolean {
@@ -2296,7 +2516,7 @@ class OverlayApp {
     }
 
     // Only the tray opens an empty panel for an intentional paste.
-    private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; capture: ItemCapture; dismissMarker: () => void }): Promise<boolean> {
+    private async openPrice(item?: { game: GameWindow; cursor?: Electron.Point; text: string; capture: ItemCapture; dismissMarker: () => void; debug?: { seq: number; t0: number } }): Promise<boolean> {
         if (this.priceWindow?.open) {
             if (!this.priceWindow.stayOpen) { this.priceWindow.close(!!item); return false; }
             if (!item || (!item.capture.signal.aborted && this.isSameGame(foregroundGame(), item.game))) {
@@ -2306,20 +2526,32 @@ class OverlayApp {
         }
         if (!this.settingsService) return false;
         try {
-            const { PriceWindow } = await import('./price/priceWindow.js');
+            const impStart = nowMs();
+            const { PriceWindow, priceMarketGate } = await import('./price/priceWindow.js');
+            const importMs = msSince(impStart);
+            this.priceGate = priceMarketGate;
             if (item && (item.capture.signal.aborted || !this.isSameGame(foregroundGame(), item.game))) return false;
             this.startupWindowChosen = true;
             this.priceWindow ??= new PriceWindow();
+            this.tierReader ??= priceTierReader(this.overlayVersion, () => this.getModifiersDir(),
+                this.levelingOnlyMode ? null : this.modifierDatabase);
+            const dbg = item?.debug;
+            if (dbg) logHotkeyEvent('price-open', { seq: dbg.seq, tMs: msSince(dbg.t0), importMs });
             this.priceWindow.show({
                 capture: item?.capture, dismissMarker: item?.dismissMarker,
                 game: this.overlayVersion, source: item?.game, cursor: item?.cursor, text: item?.text,
                 settings: this.settingsService, league: this.merchantHistoryLeague,
                 prices: this.historyPrices, historyFile: league => this.historyFile(league),
                 onFocusChange: this.priceShortcut.sync,
-                readTiers: priceTierReader(this.overlayVersion, () => this.getModifiersDir(),
-                    this.levelingOnlyMode ? null : this.modifierDatabase),
+                readTiers: this.tierReader,
                 hasSession: () => this.hasPoeSession(),
-                login: () => this.openPoeLoginWindow()
+                login: () => this.openPoeLoginWindow(),
+                addLive: entry => {
+                    if (!this.live) return { ok: false, message: 'Live searches are unavailable.' };
+                    const result = this.live.add({ ...entry, game: entry.game === 'poe1' ? 'poe1' : 'poe2', cards: true, sound: false, source: 'price-check' });
+                    return result.ok ? { ok: true, name: result.search.name, duplicate: result.duplicate } : result;
+                },
+                onDebug: dbg ? (event, data) => logHotkeyEvent(event, { seq: dbg.seq, tFromHotkeyMs: msSince(dbg.t0), ...data }) : undefined
             });
             return this.priceWindow.open;
         } catch {
@@ -2343,7 +2575,7 @@ class OverlayApp {
         else this.showDefaultOverlay({ focus: true });
     }
 
-    private openTrayTab(tab: 'modifiers' | 'history') {
+    private openTrayTab(tab: 'modifiers' | 'history' | 'live') {
         if (this.levelingOnlyMode) return;
         if (this.activeCapture) {
             this.activeCapture.abort();
@@ -2361,6 +2593,8 @@ class OverlayApp {
             onToggleOverlay: () => this.toggleOverlayWithAllCategory(),
             onOpenModifiers: () => this.openTrayTab('modifiers'),
             onOpenPrice: () => { if (!this.activeCapture) void this.openPrice(); },
+            // Test build: records how the trade site runs live searches.
+            onOpenLiveCheck: () => openLiveCheck(this.overlayVersion === 'poe1' ? 'poe1' : 'poe2'),
             priceHotkeyLabel: this.priceReady ? this.getPriceHotkey() : 'Set shortcut in Controls',
             onOpenHistory: () => this.openTrayTab('history'),
             onExportHistory: () => this.exportMerchantHistoryToCsv(),
@@ -2647,6 +2881,43 @@ class OverlayApp {
                 return { ok: false, error: e?.message || 'failed' };
             }
         });
+
+        // Live tab: saved trade live searches for the current game.
+        let travelLog: LiveCheckLog | undefined;
+        this.live = new LiveFeature({
+            store: {
+                get: () => this.settingsService?.get('liveSearches'),
+                set: value => this.settingsService?.set('liveSearches', value)
+            },
+            cardStore: {
+                get: () => this.settingsService?.get('liveCards'),
+                set: value => this.settingsService?.set('liveCards', value)
+            },
+            openLive: () => this.openTrayTab('live'),
+            login: () => this.openLiveLoginWindow(),
+            sharedGate: {
+                blockedUntil: () => this.priceGate?.blockedUntil() ?? 0,
+                blockUntil: ms => this.priceGate?.blockUntil(ms)
+            },
+            onTravelResponse: info => {
+                // Test-build-only scrubbed Travel response log so in-demand "Travel anyway?"
+                // responses are captured automatically from normal Live tab / card clicks.
+                try {
+                    if (!travelLog) {
+                        const created = travelLog = new LiveCheckLog(path.join(app.getPath('userData'), 'live-check'));
+                        void readSessionCookie(POE2_TRADE_ORIGIN).then(v => created.addSecret(v));
+                        void readSessionCookie().then(v => created.addSecret(v));
+                    }
+                    travelLog.write('live-travel-response', {
+                        game: info.game, url: info.url, status: info.status,
+                        headers: pickHeaders(info.headers), body: scrubText(info.body)
+                    });
+                } catch {}
+            },
+            game: () => this.overlayVersion === 'poe1' ? 'poe1' : 'poe2',
+            overlay: () => this.overlayWindow
+        });
+        this.live.register();
 
         // History popout handlers extracted
         registerHistoryPopoutIpc({

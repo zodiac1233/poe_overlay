@@ -163,6 +163,11 @@ declare global {
       hide: () => void;
       reset: () => void;
     };
+    OverlayLive?: {
+      init: () => void;
+      onEnterView: () => void;
+      onLeaveView: () => void;
+    };
     OverlayPoe1Vorici?: {
       show: () => Promise<void>;
       hide: () => void;

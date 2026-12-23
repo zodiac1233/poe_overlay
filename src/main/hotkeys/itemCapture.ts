@@ -20,6 +20,7 @@ type CopySource = {
   sendCopy: (sent: () => void, beforeKeyDown: () => void) => Promise<boolean>;
   focused: () => boolean;
   extraDelay?: number | null;
+  onDebug?: (data: Record<string, unknown>) => void;
 };
 
 function isItem(text: string) {
@@ -42,9 +43,17 @@ export class ItemCapture extends AbortController {
     return new ItemCapture();
   }
 
-  async read({ clipboard, sequence, sendCopy, focused, extraDelay }: CopySource) {
-    if (this.signal.aborted || !focused()) return;
+  async read({ clipboard, sequence, sendCopy, focused, extraDelay, onDebug }: CopySource) {
+    const perfNow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const readStart = perfNow();
+    const round = (n: number) => Math.round(n * 10) / 10;
+    if (this.signal.aborted || !focused()) {
+      onDebug?.({ ok: false, reason: this.signal.aborted ? 'aborted-pre' : 'unfocused-pre', elapsedMs: round(perfNow() - readStart) });
+      return;
+    }
+    const seqStart = perfNow();
     let before = sequence();
+    const seqReadMs = round(perfNow() - seqStart);
     let previous = '';
     let cleared = false;
     const plain = () => clipboard.availableFormats().every(f => f.startsWith('text/plain'));
@@ -58,9 +67,13 @@ export class ItemCapture extends AbortController {
             clipboard.writeText('');
             cleared = true;
           }
-        } catch { return; }
+        } catch {
+          onDebug?.({ ok: false, reason: 'clear-error', beforeSeq: before, seqReadMs, elapsedMs: round(perfNow() - readStart) });
+          return;
+        }
       }
 
+      const sendWaitStart = perfNow();
       const sent = await new Promise<boolean>(resolve => {
         this.released = sendCopy(() => resolve(true), () => {
           // Ignore late writes during modifier setup, but catch even a
@@ -72,30 +85,49 @@ export class ItemCapture extends AbortController {
           resolve(ok);
         });
       });
-      if (!sent || this.signal.aborted) return;
+      const sentWaitMs = round(perfNow() - sendWaitStart);
+      if (!sent || this.signal.aborted) {
+        onDebug?.({ ok: false, reason: this.signal.aborted ? 'aborted-send' : 'send-failed', beforeSeq: before, seqReadMs, sentWaitMs, elapsedMs: round(perfNow() - readStart) });
+        return;
+      }
       // Only a fresh press can replace a pending miss. Finish any temporary
       // clipboard restoration first on systems without a sequence counter.
       this.waiting = !!before;
       const start = Date.now();
+      const pollStart = perfNow();
       const deadline = start + 650 + (typeof extraDelay === 'number' && Number.isFinite(extraDelay) && extraDelay > 0 ? extraDelay : 0);
       let ignored = 0;
+      let polls = 0;
+      let readAttempts = 0;
+      let lastSeq = before;
       while (!this.signal.aborted) {
+        polls++;
         const current = before && sequence();
+        if (current) lastSeq = current;
         if (!before || (current && current !== before && current !== ignored)) {
-          if (!focused()) return;
+          if (!focused()) {
+            onDebug?.({ ok: false, reason: 'unfocused', beforeSeq: before, lastSeq, seqReadMs, sentWaitMs, polls, readAttempts, pollMs: round(perfNow() - pollStart), elapsedMs: round(perfNow() - readStart), extraDelay });
+            return;
+          }
+          readAttempts++;
           try {
             const text = clipboard.readText();
             if (text && (before || cleared || text !== previous) && isItem(text)) {
               cleared = false;
+              onDebug?.({ ok: true, reason: 'item', beforeSeq: before, lastSeq, seqChanged: lastSeq !== before, seqReadMs, sentWaitMs, polls, readAttempts, pollMs: round(perfNow() - pollStart), elapsedMs: round(perfNow() - readStart), textLen: text.length, extraDelay });
               return text;
             }
             if (text && current) ignored = current;
           } catch { /* The game may still have the clipboard open. */ }
         }
         const now = Date.now();
-        if (now >= deadline) return;
+        if (now >= deadline) {
+          onDebug?.({ ok: false, reason: 'timeout', beforeSeq: before, lastSeq, seqChanged: lastSeq !== before, seqReadMs, sentWaitMs, polls, readAttempts, pollMs: round(perfNow() - pollStart), elapsedMs: round(perfNow() - readStart), extraDelay });
+          return;
+        }
         await new Promise<void>(resolve => setTimeout(resolve, Math.min(now - start < 100 ? 8 : 40, deadline - now)));
       }
+      onDebug?.({ ok: false, reason: 'aborted-poll', beforeSeq: before, lastSeq, seqReadMs, sentWaitMs, polls, readAttempts, pollMs: round(perfNow() - pollStart), elapsedMs: round(perfNow() - readStart), extraDelay });
     } finally {
       this.waiting = false;
       if (cleared) {

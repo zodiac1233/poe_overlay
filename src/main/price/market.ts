@@ -341,6 +341,8 @@ function estimateExpiries(rule: TradeLimit, previous: TradeLimits['windows'][num
 // Budgets survive window changes and are shared by manual and auto-search.
 export class PriceMarket {
   private cache = new Map<string, Cached>();
+  /** Search ids created only for Live, so a repeated Add to Live sends nothing. */
+  private liveIds = new Map<string, { id: string; at: number }>();
   private readyAt = { search: 0, fetch: 0 };
   // Keep the short guard for in-flight requests and missing headers separate
   // from actual restrictions. A successful response can release only the guard.
@@ -385,6 +387,7 @@ export class PriceMarket {
   clearSession() {
     this.cancel();
     this.cache.clear();
+    this.liveIds.clear();
     this.observations.clear();
     this.onLimitsChanged?.();
   }
@@ -393,6 +396,18 @@ export class PriceMarket {
     return Math.max(this.readyAt.search, this.readyAt.fetch,
       this.unconfirmedAt.search, this.unconfirmedAt.fetch,
       automatic ? this.paceAt.search : 0, automatic ? this.paceAt.fetch : 0);
+  }
+
+  /** Shared with Live searches so a 429 in either tool backs off both. */
+  fetchBlockedUntil() {
+    return Math.max(this.readyAt.fetch, this.readyAt.search);
+  }
+
+  blockFetchUntil(untilMs: number) {
+    if (untilMs > this.readyAt.fetch) {
+      this.readyAt.fetch = untilMs;
+      this.onLimitsChanged?.();
+    }
   }
 
   private cached(request: SearchRequest) {
@@ -487,6 +502,44 @@ export class PriceMarket {
     signal.throwIfAborted();
     if (data?.error || !Array.isArray(data?.result)) throw new MarketError('Unexpected trade response. ' + manual);
     return data;
+  }
+
+  /**
+   * A trade search id for this request, for saving it as a live search: the
+   * id of a search already run, or one search request (no listing fetch).
+   */
+  async searchId(request: SearchRequest): Promise<{ id: string } | { message: string; retryAt?: number; loginRequired?: boolean }> {
+    const key = JSON.stringify(request);
+    const liveEntry = this.liveIds.get(key);
+    if (liveEntry && this.now() - liveEntry.at >= maxAge) this.liveIds.delete(key);
+    const cached = this.cached(request)?.id ?? this.liveIds.get(key)?.id;
+    if (cached) return { id: cached };
+    const available = this.nextSearchAt(false);
+    if (available > this.now()) return { message: 'Trade is cooling down.', retryAt: available };
+    this.cancel();
+    const controller = this.active = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const search = await this.send('search', tradeUrls(request).search, request, controller.signal);
+      const id = typeof search.id === 'string' && searchIdPattern.test(search.id) ? search.id : undefined;
+      if (!id) throw new MarketError('Trade did not return a search. ' + manual);
+      if (this.liveIds.size >= 50) this.liveIds.delete(this.liveIds.keys().next().value!);
+      this.liveIds.set(key, { id, at: this.now() });
+      return { id };
+    } catch (error) {
+      const ready = this.nextSearchAt();
+      return {
+        message: error instanceof MarketError ? error.message : controller.signal.aborted ? 'Stopped.' : 'Could not connect to Trade.',
+        ...(error instanceof SignInRequired && request.signedInMode && { loginRequired: true }),
+        ...(ready > this.now() && { retryAt: ready })
+      };
+    } finally {
+      clearTimeout(timeout);
+      if (this.active === controller) {
+        this.active = undefined;
+        this.clearPending();
+      }
+    }
   }
 
   async search(request: SearchRequest, automatic = false): Promise<PriceResponse> {

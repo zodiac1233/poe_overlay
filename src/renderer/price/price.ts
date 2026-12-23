@@ -45,6 +45,17 @@ cancelPending.onclick = () => {
 };
 const search = button('search');
 const open = button('open');
+const addLive = button('addLive');
+const ADD_LIVE_TITLE = 'Save this search to the Live tab. It starts stopped; start it there when you want new listings.';
+let addingLive = false;
+let addLiveReset: number | undefined;
+function resetAddLive() {
+  window.clearTimeout(addLiveReset);
+  addLiveReset = undefined;
+  addLive.classList.remove('done');
+  get('addLiveText').textContent = 'Add to Live';
+  addLive.title = ADD_LIVE_TITLE;
+}
 const modalOpen = () => !!document.querySelector('dialog[open]');
 const quick = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-currency]'));
 let context: PriceContext;
@@ -92,7 +103,8 @@ function updateButtons() {
   const now = Date.now();
   const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
   open.disabled = !current || loading;
-  search.disabled = !current || busy || wait > 0 || loading;
+  addLive.disabled = !current || loading || busy || addingLive || !!context?.item?.stackSize;
+  search.disabled = !current || busy || addingLive || wait > 0 || loading;
   button('continueSearch').disabled = search.disabled;
   get('searchText').textContent = wait ? 'Wait ' + wait + 's' : busy ? 'Searching' : 'Search';
   help.classList.toggle('pending', !!due);
@@ -127,6 +139,7 @@ function cancel() {
   deferredUntil = 0;
   paused = undefined;
   unschedule();
+  resetAddLive();
   if (busy) api.cancel();
   busy = false;
 }
@@ -135,7 +148,7 @@ function cancel() {
 // automatic retries on server errors, or clipboard activity from a timer.
 function schedule(delay: number, reason: Intent) {
   unschedule();
-  if (!current || loading || busy) return;
+  if (!current || loading || busy || addingLive) return;
   if (modalOpen()) {
     // A deferred response can arrive while the user is editing settings.
     paused = reason;
@@ -493,7 +506,7 @@ function lookupSales(selection: PriceSelection, order: number) {
 
 async function run(inBrowser = false, reason?: Intent, resume?: PriceCurrency[]) {
   if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
-  if (!inBrowser && busy) return;
+  if (!inBrowser && (busy || addingLive)) return;
   cancel();
   const order = generation;
   busy = true;
@@ -606,6 +619,42 @@ async function run(inBrowser = false, reason?: Intent, resume?: PriceCurrency[])
       busy = false;
       updateButtons();
     }
+  }
+}
+
+// Saves the same search Open on Trade opens into the Live tab, stopped.
+// Nothing runs until the player starts it there.
+async function saveToLive() {
+  if (!current || addingLive || busy) return;
+  unschedule();
+  const selection = current;
+  const order = generation;
+  addingLive = true;
+  resetAddLive();
+  get('addLiveText').textContent = 'Adding…';
+  updateButtons();
+  try {
+    const answer = await api.addLive(selection);
+    if (order !== generation) return;
+    if (answer.ok) {
+      addLive.classList.add('done');
+      get('addLiveText').textContent = answer.duplicate ? 'Already in Live' : 'Added to Live';
+      addLive.title = (answer.duplicate ? 'Already saved as "' : 'Saved as "') + answer.name + '". Start it from the Live tab.';
+      addLiveReset = window.setTimeout(resetAddLive, 4000);
+    } else {
+      get('addLiveText').textContent = 'Add to Live';
+      if (answer.loginRequired) showLoginState(false);
+      if (answer.retryAt) { retryAt = Math.max(retryAt, answer.retryAt); limits.update(); }
+      showMessage('Could not add to Live', answer.message);
+    }
+  } catch {
+    if (order === generation) {
+      get('addLiveText').textContent = 'Add to Live';
+      showMessage('Could not add to Live', 'Try again in a moment.');
+    }
+  } finally {
+    addingLive = false;
+    updateButtons();
   }
 }
 
@@ -762,6 +811,7 @@ async function start() {
   button('close').onclick = () => api.close();
   search.onclick = () => void run();
   open.onclick = () => void run(true);
+  addLive.onclick = () => void saveToLive();
   document.addEventListener('keydown', e => {
     if (modalOpen()) return;
     if (e.key === 'Escape' && !context.stayOpen) api.close();
