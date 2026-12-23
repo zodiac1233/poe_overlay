@@ -1,4 +1,5 @@
 import { elementalResistance } from '../../shared/priceStats.js';
+import { lowerIsBetter } from './lowerIsBetter.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
@@ -18,6 +19,8 @@ export interface StatMatch {
   value?: number;
   direction: 1 | -1 | 0;
   step?: number;
+  // The line has no number of its own, so a tolerance would be meaningless.
+  constant?: boolean;
   bounds?: Range;
   inverted: boolean;
   option?: number;
@@ -28,8 +31,13 @@ export interface StatMatch {
 // Only trusted local templates are indexed. The signature groups identical
 // wording, but numeric constants still have to agree before selecting a stat.
 const token = /#|[+-]?\d+(?:\.\d+)?/g;
+function casedSignature(s: string) {
+  return s.replace(/[‘’]/g, "'").replace(/\s+/g, ' ')
+    // A few templates spell out the sign ("+# to Limit"). Rolls include theirs.
+    .replace(/(?<![\w#])[+-]#/g, '#').replace(token, '#').trim();
+}
 export function signature(s: string) {
-  return s.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').replace(token, '#').trim();
+  return casedSignature(s).toLowerCase();
 }
 function average(values: number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
@@ -58,6 +66,9 @@ function matchesScope(scope: string, { category = '', itemClass, name, base, uni
   switch (scope) {
     case 'ARMOUR': return category.startsWith('armour.') && category !== 'armour.quiver';
     case 'WEAPON': return category.startsWith('weapon.');
+    // PoE 2 has a category for each shield family, all sharing these stats.
+    case 'BLOCK': return /^armour\.(?:\w*shield|targe|buckler)?$/.test(category);
+    case 'Shield': return /^armour\.(?:\w*shield|targe)$/.test(category);
     case 'HEIST_EQUIPMENT': return category.startsWith('heistequipment.');
     case 'Sanctum Relic': return category === 'sanctum.relic';
     case 'TowerAugment': return category === 'map.tablet';
@@ -93,6 +104,11 @@ class PriceCatalog {
     }
     this.augments = input.augments ?? [];
     for (const entry of input.rows) {
+      // PoE 2 words global and local stats alike. The source data leaves the
+      // weapon crit chance unscoped and allows shield block on any armour.
+      if (entry[5] && entry[0].explicit === 'explicit.stat_2375316951') entry[4] = 'WEAPON';
+      if (entry[5] && entry[0].explicit === 'explicit.stat_2481353198') entry[4] = 'BLOCK';
+      if (entry[1] === 1 && !entry[2] && lowerIsBetter.has(Number(Object.values(entry[0])[0]?.match(/stat_(\d+)/)?.[1]))) entry[1] = -1;
       for (const matcher of entry[6]) {
         const key = signature(matcher[0]);
         const lines = matcher[0].split('\n');
@@ -106,6 +122,15 @@ class PriceCatalog {
         pool.push({ entry, matcher, tokens: matcher[0].match(token) ?? [] });
         this.byText.set(key, pool);
       }
+    }
+    // Some stats only list their "increased" wording. A roll can be reduced.
+    for (const [key, pool] of [...this.byText]) {
+      if (!key.includes('#% increased ')) continue;
+      const reduced = key.replace('#% increased ', '#% reduced ');
+      if (this.byText.has(reduced)) continue;
+      this.byText.set(reduced, pool.flatMap(({ entry, matcher: [text, sign, constant], tokens }) =>
+        /#% increased /i.test(text) ? [{ entry, tokens,
+          matcher: [text.replace(/#% increased /i, '#% reduced '), sign === 1 ? -1 : 1, constant] as Matcher }] : []));
     }
   }
 
@@ -159,7 +184,9 @@ class PriceCatalog {
       // Only the first has a rune ID, used by Zalatl on martial weapons.
       const zalatl = source === 'rune' && this.game === 'poe2' && scope === 'Shield'
         && key === 'recover #% of maximum mana on kill' && item.category?.startsWith('weapon.');
-      if (scope && !zalatl && !matchesScope(scope, item)) continue;
+      // Gloves take a block rune, which Trade only lists under the shield stat.
+      const blockRune = source === 'rune' && scope === 'BLOCK' && item.category?.startsWith('armour.');
+      if (scope && !zalatl && !blockRune && !matchesScope(scope, item)) continue;
       if (tokens.length !== roll.tokens.length || tokens.some((t, i) => t !== '#' && t !== roll.tokens[i])) continue;
       const relic = this.game === 'poe2' && item.category === 'sanctum.relic' && source === 'explicit';
       const id = relic ? ids.sanctum ?? ids.explicit : ids[source];
@@ -167,7 +194,10 @@ class PriceCatalog {
       const indices = tokens.flatMap((t, i) => t === '#' ? [i] : []);
       // Flat damage uses the midpoint. Some single effects repeat the same
       // roll across lines. Do not average unrelated values into one stat.
-      const values = indices.map(i => Number(roll.tokens[i]));
+      // "-# seconds" already states the sign, so the number itself is positive.
+      const minus = indices.length === 1 && /(?<![\w#])-#/.test(matcher[0]);
+      if (minus && !roll.tokens[indices[0]].startsWith('-')) continue;
+      const values = indices.map(i => minus ? -Number(roll.tokens[i]) : Number(roll.tokens[i]));
       const pair = indices.length === 2 && /#%? (?:to|-) #%?/i.test(matcher[0]);
       const multiline = matcher[0].includes('\n');
       if (indices.length > 1 && !pair && !multiline) continue;
@@ -178,18 +208,22 @@ class PriceCatalog {
       if (value !== undefined && !Number.isFinite(value)) continue;
       let bounds: Range | undefined;
       if (!presence && indices.length && indices.every(i => roll.ranges.has(i))) {
-        const limits = indices.map(i => roll.ranges.get(i)!);
+        const limits = indices.map(i => roll.ranges.get(i)!.map(n => minus ? -n : n));
         bounds = { min: average(limits.map(pair => Math.min(...pair))), max: average(limits.map(pair => Math.max(...pair))) };
       }
       const step = indices.some(i => (roll.tokens[i].split('.')[1]?.length ?? 0) > 1) ? 0.01 :
         indices.some(i => roll.tokens[i].includes('.')) || (value != null && !Number.isInteger(value)) ? 0.1 : 1;
       const isEquipment = item.category?.startsWith('weapon.') || item.category?.startsWith('armour.');
-      const score = (relic && ids.sanctum ? 32 : 0) + (scope ? 16 : 0) + (local === !!isEquipment ? 2 : 0)
+      // Weapons have no Runic Ward of their own, but either stat may be listed.
+      const either = item.category?.startsWith('weapon.') && key === '# to maximum runic ward';
+      const score = (relic && ids.sanctum ? 32 : 0) + (scope ? 16 : 0) + (either || local === !!isEquipment ? 2 : 0)
         + (indices.length === 0 ? 1 : 0);
       // Keep "reduced 7%" as 7 with an editable maximum. Trade may store
       // that as -7 increased, or invert the sign again in its own index.
       const negate = sign === -1 && indices.length > 0;
-      matches.push({ id, direction: negate && direction ? (direction === 1 ? -1 : 1) : direction,
+      // A negative constant is the opposite of the stat, e.g. one fewer Curse.
+      const flag = indices.length === 0 && !usesOption;
+      matches.push({ id, constant: flag, direction: flag && (value ?? 0) < 0 ? 0 : negate && direction ? (direction === 1 ? -1 : 1) : direction,
         inverted: inverted !== negate, value, step, bounds, score, template: matcher[0],
         pair: pair ? [values[0], values[1]] : undefined,
         origins: this.game === 'poe1' && source === 'explicit' && origin !== source && !usesOption ?
@@ -197,16 +231,27 @@ class PriceCatalog {
         option: usesOption ? constant! : undefined, ruleId: ids[origin] });
     }
     matches.sort((a, b) => b.score - a.score);
-    const best = matches[0];
+    let best = matches[0];
     if (!best) return;
-    const ties = matches.filter(m => m.score === best.score && (m.id !== best.id || m.option !== best.option));
+    let ties = matches.filter(m => m.score === best.score && (m.id !== best.id || m.option !== best.option));
     if (ties.length) {
-      // Trade has two hashes for each PoE1 block line. Require one of
-      // the two with the same bounds. Leave unrelated ambiguities unresolved.
-      if (this.game !== 'poe1' || !/^#% chance to block (attack|spell) damage$/.test(key)
-          || best.option !== undefined || ties.some(m => m.template !== best.template || m.option !== undefined
-            || m.direction !== best.direction || m.inverted !== best.inverted || m.value !== best.value)) return;
-      best.alternatives = [...new Set(ties.map(m => m.id))];
+      // Capital letters are the only difference between a few PoE 1 stats.
+      const written = casedSignature(roll.label);
+      const exact = [best, ...ties].filter(m => casedSignature(m.template) === written);
+      if (exact.length) [best, ...ties] = exact;
+      ties = ties.filter(m => m.id !== best.id || m.option !== best.option);
+    }
+    if (ties.length) {
+      // Trade lists some lines under several IDs, such as both PoE1 block
+      // hashes. Accept any of them with the same bounds. Leave stats that
+      // read the number differently unresolved.
+      const options = this.game === 'poe2';
+      if (ties.some(m => casedSignature(m.template) !== casedSignature(best.template) || m.value !== best.value
+          || m.direction !== best.direction || m.inverted !== best.inverted
+          || (!options && (m.option !== undefined || best.option !== undefined)))) return;
+      best.alternatives = [...new Set(ties.map(m => m.option === undefined ? m.id : m.id + '|' + m.option))];
+      const origins = [best, ...ties].flatMap(m => m.origins ?? []);
+      if (origins.length) best.origins = [...new Set(origins)];
     }
     return best;
   }

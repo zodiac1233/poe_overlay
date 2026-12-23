@@ -11,6 +11,7 @@ import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
 import { attributeRoll, damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
 import { catalystMark, catalystPreview, catalystScale, catalystTags, scaleRoll } from './catalysts.js';
+import { poe2ModifierCategory } from '../../shared/poe2Categories.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
 
 export type Target = { group: string; property: string } | Pick<StatMatch, 'id' | 'alternatives' | 'inverted' | 'option' | 'template' | 'pair' | 'origins'> & { mixed?: boolean };
@@ -44,6 +45,11 @@ export const categories: Record<string, string> = {
   Relics: 'sanctum.relic', Idols: 'idol'
 };
 
+// PoE 2 split its shield category in December 2026.
+const shieldFamilies: Record<string, string> = {
+  Shields_str: 'armour.towershield', Shields_str_dex: 'armour.targe', Shields_str_int: 'armour.crestshield'
+};
+
 interface Line {
   tags?: string[];
   block: number;
@@ -71,7 +77,7 @@ function modifierLines(parts: string[][], unique: boolean, itemClass: string, kn
     if (!afterLevel && !advanced && !block.some(line => typeSuffix.test(line))) continue;
     if (/^(?:Monster Level:|Chart Shape:|Foil \(|Open portals to |Unmodifiable$|Modifiable only with |Hunted by |")/i.test(block[0])) continue;
     if (!advanced && itemClass === 'Map Fragments' && !block.some(line => typeSuffix.test(line))) continue;
-    if (/^(?:Note:|Right[- ]click|Place (?:into|this item)|Can be (?:placed|used in)|Can only be equipped|Travel to|Take this item|Use Intelligence to Reveal|Give this Contract|Used automatically when|Stack Size:|Requirements:|Requires:|Sockets:|This item|Unidentified|\w+ Item$|(?:Twice )?Corrupted$|Mirrored$|Sanctified$|Split$|Synthesised$|[A-Za-z -]+ Influence$)/i.test(block[0])) continue;
+    if (/^(?:Note:|Right[- ]click|Place (?:into|this item)|Can be (?:placed|used in)|Can only be equipped|Travel to|Take this item|Use Intelligence to Reveal|Give this Contract|Used automatically when|Stack Size:|Requirements:|Requires:|Sockets:|This item(?! gains bonuses from Socketed)|Unidentified|\w+ Item$|(?:Twice )?Corrupted$|Mirrored$|Sanctified$|Split$|Synthesised$|[A-Za-z -]+ Influence$)/i.test(block[0])) continue;
     // A separate block of unique flavour text is not a collection of stats.
     if (!advanced && unique && !block.some(line => typeSuffix.test(line) || /[\d%]/.test(line)) && !known(block)) continue;
     // Plain copies may mark just one half of the two-line tablet implicit.
@@ -163,7 +169,7 @@ function addOpenAffixes(plan: PricePlan, mods: Line[]) {
 }
 
 function stripBasePrefix(base: string) {
-  return base.replace(/^(?:Superior|Synthesised|Vestigial|Foulborn|Blighted|Blight-ravaged)\s+/i, '').trim();
+  return base.replace(/^(?:(?:Superior|Synthesised|Vestigial|Foulborn|Blighted|Blight-ravaged)\s+)+/i, '').trim();
 }
 
 type ReadTiers = (category: string) => Promise<ModifierData[]>;
@@ -211,9 +217,11 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       if (base) itemClass = candidate;
     }
   }
+  const shieldCategory = game === 'poe2' ? shieldFamilies[poe2ModifierCategory(itemClass, base) ?? ''] : undefined;
   // Real cluster copies often say "Item Class: Jewels".
   const category = game === 'poe1' && clusterBase.test(base) ? 'jewel.cluster' :
     game === 'poe1' && itemClass === 'Charms' ? 'azmeri.charm' :
+    shieldCategory ? shieldCategory :
     Object.hasOwn(categories, itemClass) ? categories[itemClass] : undefined;
   if (!base && !category) throw Error('Could not identify the base. Try copying with Ctrl+C.');
   const itemLevel = Number(raw.match(/^Item Level: (\d+)/mi)?.[1]) || undefined;
@@ -469,7 +477,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
           choices: g.choices.map(c => ({ ...c, min: scale(c.min, true), max: scale(c.max, true) })) }));
       }
       copiedRange(row, block);
-      row.fixed = /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
+      row.fixed = match.constant || /(?:additional (?:arrow|projectile)|\blevel of\b|\bmaximum .+ charges\b)/i.test(row.label) && !/chance/i.test(row.label);
       if (option == null && value != null) {
         const existing = matches.get(id);
         if (existing && existing.value !== undefined) {

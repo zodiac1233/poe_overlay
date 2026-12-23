@@ -42,6 +42,85 @@ test('default damage filters follow non-rune rolls while totals include runes', 
   assert.ok(value(preview,'dps') > 450);
 });
 
+test('PoE2 crit chance uses the weapon stat on weapons and the global stat elsewhere', async () => {
+  const ids = async (cls, base, wording = 'increased', source = '') => {
+    const p = await check({ cls, base, properties: '', sockets: '', mods: '18(15-20)% ' + wording + ' Critical Hit Chance' + source });
+    const row = p.card.filters.find(f => f.label.includes('Critical Hit Chance') && f.key.startsWith('m-'));
+    const { body } = buildRequest(p, { revision: 1, league: p.card.league ?? require('../src/shared/poe2Leagues.ts').POE2_TRADE_LEAGUES[0],
+      status: 'securable', filters: [{ key: row.key, min: 1 }] });
+    return body.query.stats[0].filters.map(f => f.id);
+  };
+  for (const wording of ['increased', 'reduced']) for (const source of ['', ' (fractured)', ' (desecrated)']) {
+    for (const [cls, base] of [['Helmets','Skycrown Tiara'], ['Gloves','Vaal Gloves'], ['Rings','Ruby Ring'], ['Amulets','Gold Amulet'], ['Quivers','Broadhead Quiver']])
+      assert.deepEqual(await ids(cls, base, wording, source), ['explicit.stat_587431675'], cls);
+    for (const [cls, base] of [['Bows','Warmonger Bow'], ['Wands','Withered Wand']])
+      assert.deepEqual(await ids(cls, base, wording, source), ['explicit.stat_2375316951'], cls);
+  }
+});
+
+const leagueFor = game => (game === 'poe1' ? require('../src/shared/poe1Leagues.ts').POE1_TRADE_LEAGUES
+  : require('../src/shared/poe2Leagues.ts').POE2_TRADE_LEAGUES)[0];
+const queryFor = async (cls, base, mod, { game = 'poe2', ...rest } = {}) => {
+  const p = await check({ cls, base, properties: '', sockets: '', mods: mod, ...rest }, undefined, undefined, game);
+  const row = p.card.filters.find(f => f.key.startsWith('m-'));
+  const { query } = buildRequest(p, { revision: 1, league: leagueFor(game), status: 'securable',
+    filters: row && !row.unavailable ? [{ key: row.key, min: row.value }] : [] }).body;
+  return { row, query, stats: query.stats.flatMap(g => g.filters.map(f => f.id)) };
+};
+
+test('PoE2 shield searches use the category of their family', async () => {
+  for (const [cls, base, category] of [['Shields','Effigial Tower Shield','towershield'], ['Shields','Polished Targe','targe'],
+    ['Targes','Polished Targe','targe'], ['Shields','Sigil Crest Shield','crestshield'], ['Bucklers','Desert Buckler','buckler']]) {
+    const { query, stats } = await queryFor(cls, base, '12% increased Block chance');
+    assert.equal(query.filters.type_filters.filters.category.option, 'armour.' + category, base);
+    assert.deepEqual(stats, ['explicit.stat_2481353198'], base);
+  }
+  assert.deepEqual((await queryFor('Gloves','Vaal Gloves','12% increased Block chance')).stats, ['explicit.stat_4147897060']);
+  assert.deepEqual((await queryFor('Gloves','Vaal Gloves','20% increased Block chance (rune)')).stats, ['rune.stat_2481353198']);
+  const { query } = await queryFor('Shields','Pine Buckler','+20 to maximum Life', { game: 'poe1' });
+  assert.equal(query.filters.type_filters.filters.category.option, 'armour.shield');
+});
+
+test('stats that trade lists under several IDs or only one wording still match', async () => {
+  const ids = async (...args) => (await queryFor(...args)).stats.sort();
+  assert.deepEqual(await ids('Wands','Withered Wand','20% more Spell Damage'),
+    ['explicit.stat_2886964002','explicit.stat_3217704906','explicit.stat_586295982']);
+  assert.deepEqual(await ids('Wands','Withered Wand','+60 to maximum Runic Ward'),
+    ['explicit.stat_3336230913','explicit.stat_774059442']);
+  assert.deepEqual(await ids('Body Armours','Vile Robe','+60 to maximum Runic Ward'), ['explicit.stat_774059442']);
+  assert.deepEqual(await ids('Rings','Ruby Ring','+60 to maximum Runic Ward'), ['explicit.stat_3336230913']);
+  assert.deepEqual(await ids('Belts','Heavy Belt','Grenade Skills have +1 Cooldown Uses'), ['explicit.stat_2250681686']);
+  const timer = await queryFor('Belts','Heavy Belt','-1.5 seconds to Minion Revival timer when you cast Bunkerbuster');
+  assert.deepEqual(timer.stats, ['explicit.stat_153446468']);
+  assert.equal(timer.row.value, 1.5);
+  const jewel = await queryFor('Jewels','Time-Lost Diamond','Notable Passive Skills in Radius also grant 5% reduced Slowing Potency of Debuffs on You');
+  assert.deepEqual(jewel.stats, ['explicit.stat_2580617872']);
+  assert.equal(jewel.query.stats[0].filters[0].value.max, -5);
+  const block = await queryFor('Shields','Pine Buckler','{ Master Crafted Suffix Modifier "of Craft" }\n5% Chance to Block Attack Damage (crafted)', { game: 'poe1' });
+  for (const id of ['explicit.stat_2530372417','explicit.stat_1702195217','crafted.stat_2530372417']) assert.ok(block.stats.includes(id), id);
+  assert.equal(block.query.stats[1].type, 'count');
+});
+
+test('suggested bounds face the better side and lines without a number stay exact', async () => {
+  const range = async (mod, game) => suggestedRange((await queryFor('Rings','Ruby Ring', mod, { game })).row, 10);
+  assert.deepEqual(await range('10% increased Damage taken','poe1'), { max: 11 });
+  assert.deepEqual(await range('10% reduced Damage taken','poe1'), { min: 9 });
+  assert.deepEqual(await range('10% increased Poison Duration on you','poe2'), { max: 11 });
+  assert.deepEqual(await range('20% increased Cold Damage','poe2'), { min: 18 });
+  assert.deepEqual(await range('You can apply one fewer Curse','poe1'), { min: -1, max: -1 });
+  assert.deepEqual(await range('You can apply an additional Curse','poe1'), { min: 1 });
+});
+
+test('a base keeps no stacked prefixes and Foulborn uniques search by their normal name', async () => {
+  const p = await planPriceCheck('Item Class: Helmets\nRarity: Normal\nSuperior Synthesised Iron Hat\n--------\nQuality: +5%\n--------\nItem Level: 80', 'poe1', 1);
+  assert.equal(p.card.base, 'Iron Hat');
+  for (const [unique, flag] of [['Foulborn Mageblood','true'], ['Mageblood','false']]) {
+    const { query } = await queryFor('Belts','Heavy Belt','+40 to Dexterity', { game: 'poe1', unique });
+    assert.equal(query.name, 'Mageblood');
+    assert.equal(query.filters.misc_filters.filters.foulborn_item.option, flag);
+  }
+});
+
 test('both games show local damage rolls and quality above 20 by default', async () => {
   for (const game of ['poe1','poe2']) for (const q of [20,21]) {
     const p = await check({properties:'Quality: +' + q + '%\nPhysical Damage: 50-100\nElemental Damage: 8-22\nAttacks per Second: 1.5',

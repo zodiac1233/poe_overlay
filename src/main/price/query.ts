@@ -46,7 +46,12 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
     const section = query.filters[group] ??= { filters: {} };
     section.filters[key] = value;
   }
-  if (card.name && /^(Unique|Relic)$/.test(card.rarity) && !card.unidentified) query.name = card.name;
+  if (card.name && /^(Unique|Relic)$/.test(card.rarity) && !card.unidentified) {
+    // Trade lists Foulborn uniques under their normal name with a flag.
+    const name = game === 'poe1' ? card.name.replace(/^Foulborn /i, '') : card.name;
+    query.name = name;
+    if (game === 'poe1') field('misc_filters', 'foulborn_item', { option: String(name !== card.name) });
+  }
   if (card.base && (selection.exactBase || !card.canRelaxBase)) query.type = card.base;
   else if (category) field('type_filters', 'category', { option: category });
   else throw new SelectionError('No searchable item base.');
@@ -113,13 +118,11 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
       } else if (row.key === 'native-res') {
         if (min === undefined && max === undefined) throw new SelectionError('Set a resistance minimum or maximum.');
         query.stats.push({ type: 'weight', value, filters: priceCatalog(game).resistanceFilters });
-      } else if (target.origins?.length && !target.alternatives) {
-        const ids = [id, ...target.origins];
-        if (target.mixed && (min !== undefined || max !== undefined)) {
+      } else if (target.origins?.length || target.alternatives) {
+        const ids = [id, ...target.alternatives ?? [], ...target.origins ?? []];
+        if (target.origins && target.mixed && !target.alternatives && (min !== undefined || max !== undefined)) {
           query.stats.push({ type: 'weight', value, filters: ids.map(id => ({ id, value: { weight: 1 } })) });
         } else query.stats.push({ type: 'count', value: { min: 1 }, filters: ids.map(filter) });
-      } else if (target.alternatives) {
-        query.stats.push({ type: 'count', value: { min: 1 }, filters: [id, ...target.alternatives].map(filter) });
       } else query.stats[0].filters.push(filter(id));
     }
   }

@@ -25,11 +25,12 @@ function statHashMatches(rawHash: string, target: StatTarget): 'match' | 'mismat
   const baseTarget = targetId.toLowerCase();
   const idMatch = normalized === baseTarget || normalized === baseTarget.split('.')[1]
     || !!target.alternatives?.some(other => {
-      const alt = other.toLowerCase();
+      const alt = other.toLowerCase().split('|')[0];
       return normalized === alt || normalized === alt.split('.')[1];
     });
   if (!idMatch) return 'mismatch';
-  if (expected !== undefined && option !== undefined && Number(option) !== expected) return 'mismatch';
+  if (expected !== undefined && option !== undefined && Number(option) !== expected
+      && !target.alternatives?.some(other => other.toLowerCase() === normalized + '|' + option)) return 'mismatch';
   return 'match';
 }
 
