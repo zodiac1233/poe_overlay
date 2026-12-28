@@ -1,4 +1,4 @@
-import type { Range } from '../../shared/price.js';
+import { uniqueLevelMinimum, type Range } from '../../shared/price.js';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { ParsedItem } from '../item-parser.js';
 import type { tierIndex } from './tiers.js';
@@ -115,11 +115,9 @@ export function suggestItemLevel(plan: PricePlan, parsed: ParsedItem, breakpoint
   const row = card.filters.find(f => f.key === 'p-ilvl');
   const craftable = !locked && !card.corrupted && !card.mirrored && !card.sanctified;
   if (game === 'poe1' && rarity === 'Unique' && row && level) {
-    if (card.unidentified && card.name === "Watcher's Eye") {
-      row.suggestion = { min: level };
-      row.picked = true;
-    } else if (/^Agnerod(?: East| West| North| South)?$/.test(card.name) && level >= 75) {
-      row.suggestion = { min: level >= 82 ? 82 : level >= 80 ? 80 : level >= 78 ? 78 : 75 };
+    const min = uniqueLevelMinimum(card.name, level, card.unidentified);
+    if (min !== undefined) {
+      row.suggestion = { min };
       row.picked = true;
     }
     return;

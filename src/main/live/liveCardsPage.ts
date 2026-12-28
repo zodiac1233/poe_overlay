@@ -17,7 +17,6 @@ export function buildLiveCardsHtml(): string {
   body.bottom #stack { flex-direction: column-reverse; }
   body.bottom .cards { flex-direction: column-reverse; }
   .cards { display: flex; flex-direction: column; gap: 6px; }
-  .strip, .card, .more { pointer-events: auto; }
   .strip { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; font-size: 11.5px; color: #d0cbc1;
     background: linear-gradient(110deg, #302923f2, #1d1e24f2 60%); border: 1px solid #71604b; border-radius: 5px; box-shadow: 0 6px 18px #0008; }
   .strip .dot { width: 7px; height: 7px; border-radius: 50%; background: #66ed81; box-shadow: 0 0 0 3px #66ed8126; }
@@ -74,11 +73,11 @@ export function buildLiveCardsHtml(): string {
   const ago = at => { const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return s < 60 ? s + 's' : Math.round(s / 60) + 'm'; };
   const price = row => {
     if (!row.price) return null;
-    const a = row.price.amount; return (Number.isInteger(a) ? a : +a.toFixed(2)) + ' ' + row.price.currency;
+    const a = row.price.amount; return +a.toFixed(a < 1 ? 4 : 2) + ' ' + row.price.currency;
   };
 
-  // Only the cards take the pointer; everything else stays with the game.
-  // Main resets click-through on hide(), so reset our local flag too.
+  // While the pointer is over the stack nothing moves or expires. Main lets
+  // go on hide(), so reset our local flag too.
   let over = false;
   const setOver = next => { if (over !== next) { over = next; api.pointer(next); } };
   stack.addEventListener('mouseenter', () => setOver(true));
@@ -86,6 +85,13 @@ export function buildLiveCardsHtml(): string {
   stack.addEventListener('mouseleave', () => setOver(false));
   document.addEventListener('visibilitychange', () => { if (document.hidden) over = false; });
   api.onResetPointer && api.onResetPointer(() => { over = false; });
+
+  // When a card leaves, the next one takes its place. Ignore the rest of a
+  // double-click so it never lands on a card the player did not aim at.
+  let movedAt = -1000;
+  stack.addEventListener('click', event => {
+    if (event.target instanceof Element && event.target.closest('.card') && performance.now() - movedAt < 350) { event.stopPropagation(); event.preventDefault(); }
+  }, true);
 
   const strip = el('div', 'strip');
   const stripDot = el('span', 'dot');
@@ -118,19 +124,23 @@ export function buildLiveCardsHtml(): string {
       box.append(m);
     }
     const foot = el('div', 'foot');
-    const p = price(c.row);
+    const cost = el('span');
     const act = el('span');
-    foot.append(el('span', p ? 'price' : 'price none', p || 'no price'), el('span', 'seller', c.row.seller || ''), act);
+    foot.append(cost, el('span', 'seller', c.row.seller || ''), act);
     const msg = el('div', 'msg');
     msg.hidden = true;
     box.append(foot, msg);
-    return { box, search, act, msg, stateKey: '' };
+    return { box, search, time, cost, act, msg, stateKey: '' };
   }
 
   function syncCard(node, c) {
     const travel = c.travel;
     const key = JSON.stringify(travel);
     node.search.textContent = c.searchName;
+    const p = price(c.row);
+    node.cost.className = p ? 'price' : 'price none';
+    node.cost.textContent = p || 'no price';
+    if (node.time.dataset.at !== String(c.at)) { node.time.dataset.at = String(c.at); node.time.textContent = ago(c.at); }
     if (node.stateKey === key) return;
     node.stateKey = key;
     const confirm = travel && typeof travel === 'object' && 'confirm' in travel;
@@ -143,7 +153,7 @@ export function buildLiveCardsHtml(): string {
     } else {
       const b = el('button', confirm ? 'travel warn' : 'travel', travel === 'sending' ? 'Sending...' : confirm ? 'Travel anyway?' : 'Travel');
       b.disabled = travel === 'sending';
-      b.onclick = () => { b.disabled = true; b.textContent = 'Sending...'; api.travel(c.id, !!confirm); };
+      b.onclick = () => { node.stateKey = ''; b.disabled = true; b.textContent = 'Sending...'; api.travel(c.id, !!confirm); };
       node.act.replaceChildren(b);
     }
     if (confirm) { node.msg.textContent = travel.confirm; node.msg.hidden = false; }
@@ -151,16 +161,24 @@ export function buildLiveCardsHtml(): string {
     else { node.msg.textContent = ''; node.msg.hidden = true; }
   }
 
+  function updateStrip() {
+    const stopped = !view.running;
+    const limited = view.paused && view.startBlockedUntil > Date.now();
+    strip.className = 'strip' + (stopped ? ' stopped' : view.paused || view.waiting ? ' paused' : '');
+    stripLabel.textContent = stopped ? 'Live stopped' : limited ? 'Starts limited' : view.paused ? 'Live paused'
+      : view.waiting ? view.waiting + ' awaiting retry' : view.running + ' live';
+    pauseBtn.hidden = stopped;
+    pauseBtn.disabled = limited;
+    pauseBtn.textContent = view.paused ? 'Resume all' : 'Pause all';
+  }
+
   function render() {
     if (!view) return;
     document.body.className = view.corner.split('-').join(' ');
-    const stopped = !view.running;
-    strip.className = 'strip' + (stopped ? ' stopped' : view.paused ? ' paused' : '');
-    stripLabel.textContent = stopped ? 'Live stopped' : view.paused ? 'Live paused' : view.running + ' live';
-    pauseBtn.hidden = stopped;
-    pauseBtn.textContent = view.paused ? 'Resume all' : 'Pause all';
+    updateStrip();
 
     const keep = new Set(view.cards.map(c => c.id));
+    const before = [...cardNodes.values()].map(n => n.box);
     for (const [id, node] of cardNodes) {
       if (!keep.has(id)) { node.box.remove(); cardNodes.delete(id); }
     }
@@ -171,6 +189,7 @@ export function buildLiveCardsHtml(): string {
       const current = cardsBox.children[idx];
       if (current !== node.box) cardsBox.insertBefore(node.box, current || null);
     });
+    if (before.some((box, idx) => cardsBox.children[idx] !== box)) movedAt = performance.now();
     if (shown.size > 500) { for (const id of shown) if (!keep.has(id)) shown.delete(id); }
     moreBtn.hidden = !(view.more > 0);
     if (view.more > 0) moreBtn.textContent = '+' + view.more + ' more in Live';
@@ -178,7 +197,10 @@ export function buildLiveCardsHtml(): string {
   }
 
   api.onView(next => { view = next; render(); });
-  setInterval(() => { for (const t of document.querySelectorAll('time[data-at]')) t.textContent = ago(Number(t.dataset.at)); }, 5000);
+  setInterval(() => {
+    if (view && pauseBtn.disabled) updateStrip();
+    for (const t of document.querySelectorAll('time[data-at]')) t.textContent = ago(Number(t.dataset.at));
+  }, 5000);
   api.ready();
 })();
 </script></body></html>`;

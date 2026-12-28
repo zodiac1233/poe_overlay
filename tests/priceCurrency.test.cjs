@@ -47,8 +47,8 @@ test('currency copies keep the actual stack count and exact trade name in both g
     }
   }
   const gem = await planPriceCheck('Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem (Level 18)\n--------\nItem Level: 82','poe2',9);
-  assert.equal(gem.card.stackSize,undefined);
-  assert.equal(gem.card.base,'Uncut Skill Gem');
+  assert.equal(gem.card.stackSize,1);
+  assert.equal(gem.card.base,'Uncut Skill Gem (Level 18)');
 });
 
 test('PoE2 Lineage Support Gems use the currency exchange, including accented names, while ordinary supports stay on Trade', async t => {
@@ -266,4 +266,80 @@ test('equivalent prices can finish a small search or defer just an expensive mis
   const resumed = mergePage(plan().page,{...page,rows:[extra],total:1},['divine']);
   assert.deepEqual(resumed.rows,[...rows, extra]);
   assert.equal(resumed.total,11);
+});
+
+test('dedicated exchange classes keep the exact name and stack size, even when the copy omits quantity', async () => {
+  const { currencyId } = require('../src/shared/historyPrices.ts');
+  for (const [game, cls, rarity, name, count] of [
+    ['poe2', 'Omen', 'Currency', 'Omen of Whittling', 3],
+    ['poe2', 'Omens', 'Currency', 'Omen of Sinistral Erasure'],
+    ['poe2', 'Omen', 'Normal', "Aldur's Saga"],
+    ['poe2', 'Socketable', 'Currency', 'Greater Iron Rune', 4],
+    ['poe2', 'Socketable', 'Normal', 'Soul Core of Zalatl'],
+    ['poe2', 'Map Fragments', 'Normal', 'An Audience with the King'],
+    ['poe2', 'Breachstones', 'Currency', 'Breachstone'],
+    ['poe2', 'Pinnacle Keys', 'Normal', 'Ancient Crisis Fragment'],
+    ['poe2', 'Vault Keys', 'Normal', "Zarokh's Reliquary Key: Against the Darkness"],
+    ['poe2', 'Wombgifts', 'Currency', 'Banded Wombgift'],
+    ['poe2', 'Lineage Supports', 'Gem', "Mórrigan's Insight"],
+    ['poe2', 'Stackable Currency', 'Currency', 'Thaumaturgic Flux (Level 20)'],
+    ['poe2', 'Uncut Spirit Gems', 'Currency', 'Uncut Spirit Gem (Level 16)'],
+    ['poe1', 'Divination Cards', 'Divination Card', 'The Doctor', 5],
+    ['poe1', 'Divination Cards', 'Divination Card', 'Brush, Paint and Palette', 2],
+    ['poe1', 'Map Fragments', 'Normal', 'Abyss Scarab', 7],
+    ['poe1', 'Map Fragments', 'Normal', 'Abyss Thread'],
+    ['poe1', 'Delve Stackable Socketable Currency', 'Currency', 'Prime Chaotic Resonator']
+  ]) {
+    const copy = ['Item Class: '+cls,'Rarity: '+rarity,name,'--------',count ? 'Stack Size: '+count+'/10' : 'Example description'].join('\r\n');
+    const { card, targets } = await planPriceCheck(copy,game,1);
+    assert.equal(card.stackSize,count ?? 1,name);
+    assert.equal(card.base,name);
+    assert.ok(currencyId(card.base),name);
+    assert.deepEqual(card.filters,[]);
+    assert.equal(targets.size,0);
+  }
+  assert.equal(currencyId('Uncut Spirit Gem (Level 16)'), 'uncut-spirit-gem-16');
+  assert.equal(currencyId('Thaumaturgic Flux (Level 20)'), 'thaumaturgic-flux-20');
+  assert.notEqual(currencyId("Zarokh's Reliquary Key: Temporalis"),currencyId('Temporalis'));
+});
+
+test('rolled items, trials and ordinary gems still search Trade', async () => {
+  for (const [cls, rarity, name, section] of [
+    ['Inscribed Ultimatums','Currency','Inscribed Ultimatum','Area Level: 80'],
+    ['Trial Coins','Currency','Djinn Barya','Area Level: 79'],
+    ['Map Fragments','Normal','Expedition Logbook','Area Level: 81'],
+    ['Waystones','Normal','Waystone (Tier 12)','Waystone Tier: 12'],
+    ['Tablets','Rare','Storm Mark\nPrecursor Tablet','Item Level: 78'],
+    ['Support Gems','Gem','Brutality','Support, Physical'],
+    ['Support Gems','Gem',"Uruk's Smelting",'Support, Lineage, Physical\n--------\nCorrupted'],
+    ['Talismans','Rare','Viper Call\nFeral Talisman','Item Level: 81'],
+    ['Rings','Unique','Omen of Winter\nGold Ring','Item Level: 81']
+  ]) {
+    const copy = ['Item Class: '+cls,'Rarity: '+rarity,name,'--------',section].join('\n');
+    const { card } = await planPriceCheck(copy,'poe2',1);
+    assert.equal(card.stackSize,undefined,name);
+  }
+});
+
+test('Omen prices use the cached Ritual exchange logs for the correct league and quantity', async t => {
+  const entries = ['Omen of Whittling','Omen of Sinistral Erasure'].map((Text, i) => ({
+    Text, ApiId:Text.toLowerCase().replaceAll(' ','-'), CategoryApiId:'ritual', ItemId:500+i, CurrentPrice:999
+  }));
+  const calls = [];
+  const source = new HistoryPrices(folder(t), async url => {
+    calls.push(url);
+    if (url.endsWith('/Items')) return Response.json(entries);
+    if (new URL(url).searchParams.get('category') === 'ritual') {
+      return Response.json({ Items:entries.map((v,i) => ({ ...v, PriceLogs:[{Time:new Date(closed).toISOString(),Price:i+1.5}] })) });
+    }
+    return Response.json(scout);
+  });
+  for (const [i, entry] of entries.entries()) {
+    const {card} = await planPriceCheck('Item Class: Omen\nRarity: Currency\n'+entry.Text+'\n--------\nStack Size: 2/10','poe2',1);
+    const rates = await readLocalRates(source,'poe2','Conquerors of Wraeclast',[card.base],Date.now(),true);
+    assert.deepEqual(amounts(card.base,card.stackSize,rates),i ? [200,400,5] : [120,240,3]);
+  }
+  assert.equal(calls.length,3);
+  assert.match(calls[2],/Conquerors%20of%20Wraeclast\/Currencies\/ByCategory\?category=ritual.*referenceCurrency=divine/);
+  assert.doesNotMatch(calls.join(' '),/whittling|erasure|trade2/i);
 });

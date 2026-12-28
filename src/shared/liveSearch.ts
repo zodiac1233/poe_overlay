@@ -93,7 +93,8 @@ export function filterSaved(list: readonly SavedLiveSearch[], text: string): Sav
 
 /**
  * Adds a search unless the same game, league and search id is already saved.
- * A duplicate returns the existing entry and leaves the list unchanged.
+ * A duplicate returns the existing entry. Its name and settings stay the same,
+ * but an entry saved from a bare link gains the filters it was missing.
  */
 export function addSaved(list: readonly SavedLiveSearch[], entry: Omit<SavedLiveSearch, 'id' | 'createdAt'>, makeId: () => string, now = new Date()):
   { list: SavedLiveSearch[]; search: SavedLiveSearch; duplicate: boolean } {
@@ -101,7 +102,11 @@ export function addSaved(list: readonly SavedLiveSearch[], entry: Omit<SavedLive
   if (!isLiveSearchId(entry.searchId)) throw new Error('Trade search id cannot be watched live.');
   const cleanEntry = { ...entry, league: entry.league.trim() };
   const existing = list.find(search => liveSearchKey(search) === liveSearchKey(cleanEntry));
-  if (existing) return { list: [...list], search: existing, duplicate: true };
+  if (existing) {
+    if (existing.query !== undefined || entry.query === undefined) return { list: [...list], search: existing, duplicate: true };
+    const search: SavedLiveSearch = { ...existing, query: entry.query, source: entry.source };
+    return { list: list.map(s => s === existing ? search : s), search, duplicate: true };
+  }
   if (list.length >= MAX_SAVED) throw new Error(`At most ${MAX_SAVED} saved searches.`);
   const search: SavedLiveSearch = { ...cleanEntry, name: cleanName(cleanEntry.name, `Search ${cleanEntry.searchId}`), id: makeId(), createdAt: now.toISOString() };
   return { list: [search, ...list], search, duplicate: false };
@@ -119,9 +124,13 @@ export function liveSearchName(item: { name: string; base: string; rarity: strin
   if (unique) return cleanName(head, 'Item');
   const short = filters.slice(0, 2).map(({ label, min, max }) => {
     const bound = min ?? max;
+    // Copied items carry their own roll where the template has "#".
+    const amount = /#|\d+(?:\.\d+)?(?: to \d+(?:\.\d+)?)?/;
     let text = label.replace(/\s+/g, ' ').trim();
-    text = bound === undefined ? text.replace(/[+-]?#%?/g, '').trim() : text.replace(/#/, String(bound)).replace(/#/g, '');
-    text = text.replace(/\b(to|of|all|the|increased|Level)\b ?/gi, '').replace(/\s+/g, ' ').trim();
+    if (bound === undefined) text = text.replace(/[+-]?#%?/g, '').trim();
+    else if (amount.test(text)) text = text.replace(amount, String(bound)).replace(/#/g, '');
+    else text = `${text.replace(/ %$/, '')} ${bound}${/ %$/.test(text) ? '%' : ''}${min === undefined ? '' : '+'}`;
+    text = text.replace(/\b(to Level of|to|of|all|the|increased)\b ?/gi, '').replace(/\s+/g, ' ').trim();
     return text.length > 30 ? text.slice(0, 29).trimEnd() + '…' : text;
   }).filter(Boolean);
   return cleanName([head, ...short].join(' · '), 'Item');
@@ -154,3 +163,18 @@ export function cardSettings(raw: unknown): LiveCardSettings {
 
 export const cornerLabel = (corner: CardCorner) => ({ 'top-right': 'Top right', 'top-left': 'Top left', 'bottom-right': 'Bottom right', 'bottom-left': 'Bottom left' })[corner];
 export const secondsLabel = (seconds: number) => seconds ? `${seconds}s` : 'Until used';
+
+export interface LiveBounds { min?: number; max?: number }
+export interface LiveFilters {
+  rarity?: string;
+  status: string;
+  currency: string;
+  price: LiveBounds;
+  ranges: (LiveBounds & { label: string; enabled: boolean; presence: boolean })[];
+}
+export interface LiveEdit {
+  original: string;
+  name: string;
+  link?: string;
+  filters?: LiveFilters;
+}

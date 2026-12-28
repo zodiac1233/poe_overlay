@@ -14,8 +14,11 @@ contextBridge.exposeInMainWorld('priceCheck', {
   rates: (revision, league, currency) => ipcRenderer.invoke('price-rates', revision, league, currency),
   openTrade: selection => ipcRenderer.invoke('price-open', selection),
   addLive: selection => ipcRenderer.invoke('price-add-live', selection),
+  travel: (listingId, confirm) => ipcRenderer.invoke('price-travel', listingId, confirm),
+  onTravel: callback => { ipcRenderer.on('price-travel-state', (_, listingId, state) => callback(listingId, state)); },
   cancel: () => ipcRenderer.send('price-cancel'),
   close: () => ipcRenderer.send('price-close'),
   login: () => ipcRenderer.send('price-login'),
+  onSession: callback => { ipcRenderer.on('price-session', (_, loggedIn) => callback(loggedIn)); },
   preferences: preferences => ipcRenderer.send('price-preferences', preferences)
 });

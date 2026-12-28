@@ -1,8 +1,9 @@
 require('tsx/cjs');
 const Module = require('node:module');
+const userData = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'xilehud-test-log-'));
 const origLoad = Module._load;
 Module._load = function (id, parent, isMain) {
-  if (id === 'electron') return { app: { getVersion: () => '0.7.34' }, BrowserWindow: class {}, ipcMain: { handle() {}, on() {} }, session: { defaultSession: {} }, shell: { openExternal() {} } };
+  if (id === 'electron') return { app: { getVersion: () => '0.7.34', getPath: () => userData }, BrowserWindow: class {}, ipcMain: { handle() {}, on() {} }, session: { defaultSession: {} }, shell: { openExternal() {} } };
   return origLoad.apply(this, arguments);
 };
 const test = require('node:test');
@@ -10,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { scrub, scrubText, pickHeaders, guard, summarizeFetch, LiveCheckLog } = require('../src/main/live/liveCheckLog.ts');
+const { scrub, scrubText, pickHeaders, guard, testLogDir, LiveCheckLog } = require('../src/main/live/liveCheckLog.ts');
 const { parseTradeTarget } = require('../src/main/live/liveTarget.ts');
 const { mergeCookieHeader, setHeader } = require('../src/main/live/liveTransport.ts');
 
@@ -63,18 +64,12 @@ test('log lines never contain registered secrets', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('fetch summaries list fields and travel tokens without values', () => {
-  const body = { result: [
-    { id: 'x1', listing: { method: 'psapi', indexed: '2026-12-20T10:00:00Z', price: { amount: 4, currency: 'exalted' }, hideout_token: jwt({ a: 1 }), account: { name: 'seller' } }, item: { name: 'Storm Thread', typeLine: 'Expert Dualstring Bow', extended: { mods: {} } } },
-    { id: 'x2', listing: { price: { amount: 1, currency: 'divine' }, whisper: '@x hi' }, item: { typeLine: 'Gemini Bow' } }
-  ] };
-  const out = summarizeFetch(body, true);
-  assert.equal(out.count, 2);
-  assert.ok(out.listingKeys.includes('hideout_token'));
-  assert.deepEqual(out.rows.map(r => r.hasHideoutToken), [true, false]);
-  assert.equal(out.rows[0].name, 'Storm Thread Expert Dualstring Bow');
-  assert.equal(out.sample.listing.hideout_token.jwt.signature, 'removed');
-  assert.equal(summarizeFetch(body, false).sample, undefined);
+test('test logs stay off unless the folder already exists', () => {
+  assert.equal(testLogDir(), undefined);
+  assert.equal(fs.existsSync(path.join(userData, 'live-check')), false, 'never created by asking');
+  fs.mkdirSync(path.join(userData, 'live-check'));
+  assert.equal(testLogDir(), path.join(userData, 'live-check'));
+  fs.rmSync(userData, { recursive: true, force: true });
 });
 
 test('trade links and live sockets resolve to the same target', () => {

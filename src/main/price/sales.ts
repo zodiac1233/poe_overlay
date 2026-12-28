@@ -4,8 +4,8 @@ import { cleanItemText, resolveItemRarity } from '../../shared/historyItem.js';
 import { currencyId } from '../../shared/historyPrices.js';
 import { canonicalTs } from '../../shared/historyTimestamp.js';
 import type { HistorySale } from '../../shared/historySales.js';
-import type { PriceSale, PriceSelection } from '../../shared/price.js';
-import { attributeRoll, elementalResistance } from '../../shared/priceStats.js';
+import { unidentifiedOnly, type PriceSale, type PriceSelection } from '../../shared/price.js';
+import { attributeRoll, elementalAttackDamage, elementalResistance } from '../../shared/priceStats.js';
 import { parseRoll, priceCatalog, signature } from './catalog.js';
 import { compareListings } from './compare.js';
 import { categories, type PricePlan } from './item.js';
@@ -170,7 +170,9 @@ function precheckMods(
     // Display lines can carry their own origin flags. Confirm exact sources
     // in compareListings after this lightweight check of the raw groups.
     const needAttributes = totalFilters.some(f => f.key === 'total-attributes');
-    const needRes = totalFilters.some(f => f.key !== 'total-attributes');
+    const needAttack = totalFilters.some(f => f.key === 'total-ele-attack');
+    const needRes = totalFilters.some(f => f.key === 'total-res' || f.key === 'native-res');
+    let attack: number | undefined;
     let total: number | undefined, attributes: number | undefined;
     let baseRes = false;
     for (const k of SOURCE_MOD_KEYS) {
@@ -178,16 +180,18 @@ function precheckMods(
       if (!Array.isArray(lines)) continue;
       for (let i = 0; i < Math.min(30, lines.length); i++) {
         const label = fastModLabel(lines[i]);
+        const added = needAttack ? elementalAttackDamage(label) : undefined;
+        if (added !== undefined) attack = (attack ?? 0) + added;
         const attr = needAttributes ? attributeRoll(label) : undefined;
         if (attr) attributes = (attributes ?? 0) + attr.total;
         const res = needRes ? elementalResistance(label) : undefined;
         if (res === undefined) continue;
         total = (total ?? 0) + res;
-        if (k === 'explicitMods' || k === 'implicitMods') baseRes = true;
+        if (k !== 'runeMods' && k !== 'enchantMods') baseRes = true;
       }
     }
     if (!totalFilters.every(f => f.key === 'native-res' ? baseRes :
-      inRange(f.key === 'total-attributes' ? attributes : total, f.min, f.max))) return false;
+      inRange(f.key === 'total-attributes' ? attributes : f.key === 'total-ele-attack' ? attack : total, f.min, f.max))) return false;
   }
   if (statPrechecks.length) {
     const sigsByKey = new Map<string, string[]>();
@@ -238,6 +242,8 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
   const expectedBlight = card.itemClass === 'Maps' ? (card.blight ?? blightIn(card.base)) : undefined;
   const units = selection.currency ? [selection.currency] : selection.currencies;
   const unitSet = units?.length ? new Set<string>(units) : undefined;
+  const unidOnly = unidentifiedOnly(card, selection);
+  const filters = unidOnly ? selection.filters : selection.filters.filter(f => f.key !== 'p-unidentified_tier');
   const isUniqueCard = /^(Unique|Relic)$/.test(card.rarity);
   const isGearRarity = /^(Normal|Magic|Rare)$/.test(card.rarity);
   const requireExactRarity = (selection.exactRarity ?? selection.baseItem) === true;
@@ -252,7 +258,7 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
   const statPrechecks: Array<{ keys: readonly string[]; sigs: Set<string> }> = [];
   let needDamage = false;
 
-  for (const filter of selection.filters) {
+  for (const filter of filters) {
     if (filter.key === 'p-open-prefix' || filter.key === 'p-open-suffix') {
       if (filter.min === undefined && filter.max === undefined) return [];
       openFilters.push({ ...filter, side: filter.key === 'p-open-prefix' ? 'prefix' : 'suffix' });
@@ -286,7 +292,7 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
   for (const entry of entries) {
     const item = entry?.item ?? entry?.data?.item;
     if (!item || (item.league && item.league !== selection.league) ||
-        (!selection.includeCorrupted && item.corrupted) || (card.unidentified && item.identified !== false)) continue;
+        (!selection.includeCorrupted && item.corrupted) || (unidOnly && item.identified !== false)) continue;
     try {
       const rawBase = cleanItemText(item.baseType);
       const rawType = cleanItemText(item.typeLine);
@@ -310,7 +316,8 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
       const title = cleanShort(item.name) || cleanShort(item.typeLine) || cleanShort(item.baseType);
       if (!title) continue;
       if (isUniqueCard) {
-        if (!card.unidentified && card.name && title !== card.name) continue;
+        const name = selection.uniqueName || card.name;
+        if (name && title !== name) continue;
         if (card.unidentified && !/^(Unique|Relic|Foil)$/.test(rarity ?? '')) continue;
       } else if (isGearRarity) {
         if (!/^(Normal|Magic|Rare)$/.test(rarity ?? '') || (requireExactRarity && rarity !== card.rarity)) continue;
@@ -335,8 +342,8 @@ export function matchingSales(plan: PricePlan, selection: PriceSelection, entrie
       const row = listingRow({item, listing: {price: {amount, currency}}}, undefined, game, { runeArt: false });
       if (!row) continue;
       if (row.rarity && rarity) row.rarity = rarity;
-      const [compared] = compareListings(plan, selection.filters, [row]);
-      const matches = selection.filters.every(({key, min, max}) => {
+      const [compared] = compareListings(plan, filters, [row]);
+      const matches = filters.every(({key, min, max}) => {
         const stat = compared.comparisons?.find(s => s.key === key);
         const side = key === 'p-open-prefix' ? 'prefix' : key === 'p-open-suffix' ? 'suffix' : undefined;
         const value = side ? openSlots(item, row.rarity, category ?? '', side) : stat?.amount;

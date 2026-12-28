@@ -1,7 +1,7 @@
 // The in-game card stack, without any window: which cards exist, which three
 // show, when they leave, and each card's Travel state. Time comes from an
 // injected clock so the rules are tested without waiting.
-import type { LiveRow } from './liveMessages.js';
+import { listingKey, type LiveRow } from './liveMessages.js';
 import { realClock, type Clock } from './liveSession.js';
 
 export const VISIBLE_CARDS = 3;
@@ -53,12 +53,19 @@ export class CardDeck {
    * their existing slots so a new arrival never shifts a Travel button under
    * the player's cursor mid-click.
    */
-  add(searchId: string, searchName: string, rows: LiveRow[], seconds: number) {
+  add(searchId: string, searchName: string, rows: LiveRow[], seconds: number, travel: Record<string, CardTravel> = {}) {
     const now = this.clock.now();
-    const fresh = rows.filter(row => row.travel && !this.cards.some(card => card.id === row.id));
-    if (!fresh.length) return;
+    let updated = false;
+    const fresh = rows.filter(row => {
+      // A relisted item keeps its card and place, with the new price.
+      const card = this.card(row.id);
+      if (!card) return row.travel;
+      if (card.travel === 'idle' && listingKey(card.row) !== listingKey(row)) { card.row = row; card.at = now; card.expiresAt = card.life ? now + card.life : undefined; updated = true; }
+      return false;
+    });
+    if (!fresh.length) { if (updated) this.changed(); return; }
     const added = fresh.map(row => ({
-      id: row.id, searchId, searchName, row, at: now, travel: 'idle' as CardTravel, life: seconds > 0 ? seconds * 1000 : 0,
+      id: row.id, searchId, searchName, row, at: now, travel: travel[row.id] ?? 'idle' as CardTravel, life: seconds > 0 ? seconds * 1000 : 0,
       ...(seconds > 0 && { expiresAt: now + seconds * 1000 })
     }));
     if (this.held && this.cards.length) {
@@ -89,13 +96,19 @@ export class CardDeck {
     this.changed();
   }
 
-  /** While the pointer is over the stack nothing leaves on its own. */
+  /**
+   * While the pointer is over the stack nothing leaves on its own, not even a
+   * used card: the next one would slide under the cursor and take the click.
+   */
   hold(held: boolean) {
     if (held === this.held) return;
     this.held = held;
     if (!held) {
-      const soonest = this.clock.now() + RELEASE_GRACE_MS;
-      for (const card of this.cards) if (card.expiresAt !== undefined && card.expiresAt < soonest) card.expiresAt = soonest;
+      const now = this.clock.now();
+      for (const card of this.cards) {
+        const soonest = now + (card.travel === 'sent' ? SENT_LINGER_MS : RELEASE_GRACE_MS);
+        if (card.expiresAt !== undefined && card.expiresAt < soonest) card.expiresAt = soonest;
+      }
     }
     this.changed();
   }
@@ -123,11 +136,9 @@ export class CardDeck {
   private schedule() {
     if (this.timer !== undefined) this.clock.clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.held) return;
     const now = this.clock.now();
-    // A sent card leaves even while held: it has been used.
-    const due = this.cards
-      .filter(card => card.expiresAt !== undefined && (!this.held || card.travel === 'sent'))
-      .map(card => card.expiresAt!);
+    const due = this.cards.filter(card => card.expiresAt !== undefined).map(card => card.expiresAt!);
     if (!due.length) return;
     const next = Math.min(...due);
     this.timer = this.clock.setTimeout(() => this.expire(), Math.max(0, next - now));
@@ -137,8 +148,7 @@ export class CardDeck {
     this.timer = undefined;
     const now = this.clock.now();
     const before = this.cards.length;
-    this.cards = this.cards.filter(card => card.expiresAt === undefined || card.expiresAt > now ||
-      (this.held && card.travel !== 'sent'));
+    this.cards = this.cards.filter(card => card.expiresAt === undefined || card.expiresAt > now);
     if (this.cards.length !== before) this.changed();
     else this.schedule();
   }

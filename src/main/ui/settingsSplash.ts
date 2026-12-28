@@ -172,8 +172,9 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
         currentOverlayVersion = version;
         event.reply('settings-overlay-version-saved', { version, changed });
         if (changed) {
-          setTimeout(() => {
-            try { window.close(); } catch {}
+          // The restart question belongs to the front window. Ask only after this
+          // one is gone, or Windows leaves it behind the main overlay.
+          window.once('closed', () => {
             try {
               onRequestOverlayRestart?.({
                 message: 'Overlay version changed',
@@ -182,6 +183,9 @@ export async function showSettingsSplash(params: SettingsSplashParams): Promise<
             } catch (err) {
               console.error('[Settings] Failed to request restart prompt:', err);
             }
+          });
+          setTimeout(() => {
+            if (!window.isDestroyed()) window.close();
           }, 120);
         }
       } catch (error: any) {

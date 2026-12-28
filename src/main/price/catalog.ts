@@ -157,11 +157,26 @@ class PriceCatalog {
         const weight = elementalResistance(key.replace('#', '1'));
         if (!weight) continue;
         for (const { entry: [ids] } of entries) {
-          for (const id of [ids.explicit, ids.implicit]) if (id) this.resistanceWeights.set(id, weight);
+          // PoE 2's explicit ID covers every affix. PoE 1 lists these apart.
+          const apart = this.game === 'poe1' ? [ids.fractured, ids.crafted] : [];
+          for (const id of [ids.explicit, ids.implicit, ...apart]) if (id) this.resistanceWeights.set(id, weight);
         }
       }
     }
     return Array.from(this.resistanceWeights, ([id, weight]) => ({ id, value: { weight } }));
+  }
+
+  // PoE 2 indexes fractured and desecrated rolls as explicit too.
+  // Include each origin once even if the catalog has alternate wording.
+  get elementalAttackFilters() {
+    const stats = new Set<string>();
+    for (const element of ['fire', 'cold', 'lightning']) {
+      const key = 'adds # to # ' + element + ' damage to attacks';
+      for (const { entry: [ids] } of this.byText.get(key) ?? []) {
+        for (const id of [ids.explicit, ids.implicit, ids.rune]) if (id) stats.add(id);
+      }
+    }
+    return Array.from(stats, id => ({ id, value: { weight: 1 } }));
   }
 
   continuationSizes(label: string) {

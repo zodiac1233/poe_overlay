@@ -642,7 +642,8 @@ export function configurePick(item: PriceItem, saved: PickRules | undefined, com
     const amount = current ? String(current.value) + (label.endsWith(' %') ? '%' : '') : '—';
     const value = element('span', amount, 'rule-value');
     value.title = current ? 'Current filter value' : 'Applies when this property is available';
-    row.append(line, value);
+    line.append(value);
+    row.append(line);
     box.onchange = () => {
       if (box.checked) rules[id] = 0;
       else delete rules[id];

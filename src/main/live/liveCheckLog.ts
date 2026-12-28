@@ -1,6 +1,7 @@
-// Test-build log for the live search check. Everything passes through scrub()
+// Opt-in test log for Travel answers. Everything passes through scrub()
 // and guard() before it reaches disk: cookie values, session ids and token
 // signatures never do. Cookie headers are reduced to cookie names.
+import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -82,41 +83,13 @@ export function guard(line: string, secrets: Iterable<string> = []): string {
     .replace(JWT_ANYWHERE, (_match, head: string, body: string) => `${head}.${body}.[signature removed]`);
 }
 
-type TradeItem = Record<string, any>;
-
-/** One full sample of a fetch result plus the field names seen across all results. */
-export function summarizeFetch(body: unknown, fullSample: boolean): unknown {
-  const results: TradeItem[] = Array.isArray((body as any)?.result) ? (body as any).result.filter(Boolean) : [];
-  if (!results.length) return scrub(body);
-  const listingKeys = new Set<string>();
-  const itemKeys = new Set<string>();
-  for (const result of results) {
-    Object.keys(result.listing ?? {}).forEach(key => listingKeys.add(key));
-    Object.keys(result.item ?? {}).forEach(key => itemKeys.add(key));
-  }
-  const first = results[0];
-  const item = first.item ?? {};
-  return {
-    count: results.length,
-    topKeys: Object.keys(first),
-    listingKeys: [...listingKeys],
-    itemKeys: [...itemKeys],
-    rows: results.map(result => ({
-      id: result.id,
-      name: [result.item?.name, result.item?.typeLine].filter(Boolean).join(' '),
-      price: result.listing?.price,
-      method: result.listing?.method,
-      indexed: result.listing?.indexed,
-      hasHideoutToken: typeof result.listing?.hideout_token === 'string',
-      hasWhisperToken: typeof result.listing?.whisper_token === 'string',
-      hasWhisper: typeof result.listing?.whisper === 'string'
-    })),
-    sample: fullSample ? scrub({
-      id: first.id,
-      listing: first.listing,
-      item: { name: item.name, typeLine: item.typeLine, baseType: item.baseType, ilvl: item.ilvl, rarity: item.rarity, frameType: item.frameType }
-    }) : undefined
-  };
+/**
+ * Test logs are off unless this folder already exists in the app's data
+ * folder. XileHUD never creates it, so only someone asked to test has it.
+ */
+export function testLogDir(): string | undefined {
+  const dir = path.join(app.getPath('userData'), 'live-check');
+  try { return fs.statSync(dir).isDirectory() ? dir : undefined; } catch { return undefined; }
 }
 
 export class LiveCheckLog {

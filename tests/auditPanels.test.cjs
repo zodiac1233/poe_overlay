@@ -45,7 +45,7 @@ test('switching A to B to A starts only one refresh after the newest load resolv
   const run=extract('overlay/history/module.ts','async function loadLeagueHistory()', '// Initialize on load');
   const state=h.historyState;
   const invoke=vm.runInNewContext(run+';refreshSelectedLeague',{historyState:state,initHistoryFromLocal:h.initHistoryFromLocal,
-    performFullRefresh:async()=>fetched.push(state.league),ensureHistoryAutoRefresh(){},
+    performGuardedRefresh:async()=>fetched.push(state.league),ensureHistoryAutoRefresh(){},
     recomputeTotalsFromEntries(){},refreshResults(){},renderHistoryList(){},renderHistoryDetail(){}});
   const pending=['A','B','A'].map(league=>{state.league=league;state.store={entries:[],lastSync:0,totals:{}};return invoke(league)});
   for (let i=0;i<3;i++){loads[i]();await pending[i];}

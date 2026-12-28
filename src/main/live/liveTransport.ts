@@ -6,6 +6,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import * as path from 'path';
 import type { Connect, SocketHandlers } from './liveSession.js';
+import { liveStartWaitSeconds } from './liveMessages.js';
 import { TRADE_ORIGIN } from './liveTarget.js';
 
 const LIVE_URL = /^wss:\/\/(?:[a-z0-9-]+\.)*pathofexile2?\.com\/api\/trade2?\/live\//i;
@@ -91,7 +92,8 @@ export interface LiveTransportOptions {
 export interface LiveTransport {
   connect(wsUrl: string): Connect;
   requestHeaders(details: Electron.OnBeforeSendHeadersListenerDetails): Record<string, string> | undefined;
-  responseHeaders(details: Electron.OnHeadersReceivedListenerDetails): void;
+  /** Seconds to hold new Live starts, even for other saved searches. */
+  responseHeaders(details: Electron.OnHeadersReceivedListenerDetails): number;
   close(): void;
 }
 
@@ -217,10 +219,15 @@ export function createLiveTransport(options: LiveTransportOptions = {}): LiveTra
       return headers;
     },
 
-    responseHeaders(details: Electron.OnHeadersReceivedListenerDetails): void {
-      if (!host || host.isDestroyed() || details.webContentsId !== host.webContents.id) return;
-      if (!urlPattern.test(details.url)) return;
+    responseHeaders(details: Electron.OnHeadersReceivedListenerDetails): number {
+      if (!host || host.isDestroyed() || details.webContentsId !== host.webContents.id) return 0;
+      if (!urlPattern.test(details.url)) return 0;
       handshakeStatus.set(details.url, details.statusCode);
+      const headers = new Map<string, string>();
+      for (const [name, values] of Object.entries(details.responseHeaders ?? {})) {
+        if (/^(retry-after$|x-rate-limit-)/i.test(name)) headers.set(name.toLowerCase(), values.join(','));
+      }
+      return liveStartWaitSeconds(details.statusCode, name => headers.get(name) ?? null);
     },
 
     close(): void {

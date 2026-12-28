@@ -3,7 +3,7 @@ import type { ModifierData } from '../modifier-database.js';
 import type { ModSource, PickOption, PriceFilter, TierChoice, TierGroup } from '../../shared/price.js';
 import { gameText } from '../../shared/gameText.js';
 import { parseRoll, type StatMatch } from './catalog.js';
-import { propertyKeys, type PropertyGroup, type PropertyTier } from '../../shared/priceStats.js';
+import { propertyKeys, type PropertyGroup, type PropertyTier, isNativeRoll } from '../../shared/priceStats.js';
 import type { PriceItem } from '../../shared/price.js';
 
 type Resolve = (label: string, source: ModSource) => StatMatch | undefined;
@@ -165,7 +165,7 @@ type Part = Pick<PriceFilter, 'label' | 'side' | 'tier' | 'affix' | 'source'> & 
 
 function groupLabel(lines: string[]) {
   return lines.map(line => line
-    .replace(/^Adds [\d.]+ to [\d.]+ (\w+) Damage$/i, 'Added $1')
+    .replace(/^Adds [\d.]+ to [\d.]+ (\w+) Damage(?: to Attacks)?$/i, 'Added $1')
     .replace(/^[+-]?[\d.]+% increased /i, '% ')
     .replace(/^[+-]?[\d.]+% to /i, '')
     .replace(/^[+-]?[\d.]+ to (?:maximum )?/i, 'Flat ')
@@ -241,7 +241,7 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
     const keys = keysFor(current);
     if (!keys.length) { fixed.push(...current); continue; }
     const { side, tier, affix, source } = block[0];
-    if (source === 'explicit' && keys.includes('total-res') && available.has('native-res')) keys.push('native-res');
+    if (source !== 'implicit' && isNativeRoll(source) && keys.includes('total-res') && available.has('native-res')) keys.push('native-res');
     const effect = current.map(keyOf).sort().join('/');
     const domain = source === 'crafted' ? 'master' : source === 'desecrated' ? source : 'normal';
     const candidates = families.filter(f => f.effect === effect && (!side || f.side === side[0]));
@@ -270,7 +270,7 @@ export function attachPropertyRolls(card: PriceItem, header: string, mods: Part[
   for (const family of families) {
     if (family.domain !== 'normal' || used.has(family) || occupied.has(family.effect)) continue;
     const lines = family.choices[0].min;
-    const keys = keysFor(lines).filter(k => k !== 'total-res' && k !== 'total-attributes');
+    const keys = keysFor(lines).filter(k => !k.startsWith('total-'));
     if (!keys.length) continue;
     occupied.add(family.effect);
     add({ label: groupLabel(lines), side: family.side, keys, choices: family.choices, current: [] }, family);

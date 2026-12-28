@@ -1,14 +1,15 @@
 import { setupStayOpen } from './stayOpen';
 import { searchLimits } from './limits';
 import { configurePick } from './pickers';
-import { baseItemPick, groupedCurrencies, pairedWithDivine, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
+import { baseItemPick, unidentifiedOnly, uniqueLevelMinimum, groupedCurrencies, pairedWithDivine, selectedByRule, comparisonUnits, priceCurrencies, type GearEdit, type ListingStatus, type LocalRates, type PriceBridge,
   type PriceContext, type PriceCurrency, type PricePreferences, type PriceResponse, type PriceSelection, type PriceViewport } from '../../shared/price';
 import { equivalentPage, mergePage } from './currencySearch';
 import { units } from './comparison';
 import { HOUR_MS } from '../../shared/historyPrices';
 import { drawFilters, type FilterRow } from './filters';
-import { exchangePanel, unitQuote } from './exchange';
+import { exchangePanel, relatedPrices, unitQuote } from './exchange';
 import { applyDefaults, gearPanel, setupSettings, showMode } from './options';
+import { setupTravel } from './travel';
 import { clearSales, showSales, conditions, hideTooltip, preview, showMessage, showResponse } from './results';
 
 const api = (window as Window & typeof globalThis & { priceCheck: PriceBridge }).priceCheck;
@@ -21,6 +22,10 @@ let exactBase = false;
 const rarity = button('rarity');
 let exactRarity = false;
 const baseItem = button('baseItem');
+const uniquePicker = get('uniquePicker');
+const changeUnique = button('changeUnique');
+const unidOnly = input('unidOnly');
+let uniqueName: string | undefined;
 let beforeBase: { exactBase: boolean; exactRarity: boolean; rows: FilterRow[]; manual: boolean; tolerance: string } | undefined;
 const status = select('status');
 let currency = '';
@@ -49,6 +54,8 @@ const addLive = button('addLive');
 const ADD_LIVE_TITLE = 'Save this search to the Live tab. It starts stopped; start it there when you want new listings.';
 let addingLive = false;
 let addLiveReset: number | undefined;
+// A search asked for while Add to Live was saving. It runs afterwards.
+let afterAddLive: Intent | undefined;
 function resetAddLive() {
   window.clearTimeout(addLiveReset);
   addLiveReset = undefined;
@@ -84,7 +91,7 @@ function save() {
     signedInMode: signed.checked, tolerance: Number(beforeBase?.tolerance ?? range.value), searchOnOpen: context.searchOnOpen,
     editDelay: context.editDelay, defaults: context.defaults,
     stayOpen: context.stayOpen, salesExpanded: context.salesExpanded,
-    detailedMods: context.detailedMods, pickRules: context.pickRules,
+    detailedMods: context.detailedMods, pickRules: context.pickRules, uniqueUnidOnly: context.uniqueUnidOnly,
     currencies: context.currencies, tradeOrder: !compare.value,
     compare: comparisonUnits.find(unit => unit === compare.value), compareChosen: context.compareChosen,
     league: context.league, status: status.value as ListingStatus, side: context.side
@@ -103,6 +110,7 @@ function updateButtons() {
   const now = Date.now();
   const wait = Math.max(0, Math.ceil((retryAt - now) / 1000));
   open.disabled = !current || loading;
+  changeUnique.disabled = addingLive || loading;
   addLive.disabled = !current || loading || busy || addingLive || !!context?.item?.stackSize;
   search.disabled = !current || busy || addingLive || wait > 0 || loading;
   button('continueSearch').disabled = search.disabled;
@@ -148,7 +156,8 @@ function cancel() {
 // automatic retries on server errors, or clipboard activity from a timer.
 function schedule(delay: number, reason: Intent) {
   unschedule();
-  if (!current || loading || busy || addingLive) return;
+  if (addingLive) { afterAddLive = reason; return; }
+  if (!current || loading || busy) return;
   if (modalOpen()) {
     // A deferred response can arrive while the user is editing settings.
     paused = reason;
@@ -165,7 +174,7 @@ function schedule(delay: number, reason: Intent) {
     if (document.hidden) return;
     if (Date.now() < due) return schedule(due - Date.now(), reason);
     unschedule();
-    void run(false, reason);
+    void run(reason);
   }, Math.min(2147483647, Math.max(0, due - Date.now())));
   updateButtons();
 }
@@ -195,13 +204,28 @@ function exchange() {
   request.rates.then(rates => {
     if (snapshot !== request) return;
     if (selected) unitQuote(rate, selected, rates);
-    if (item.stackSize) exchangePanel(get('rows'), item, selectedLeague, rates);
+    if (!item.stackSize) return;
+    exchangePanel(get('rows'), item, selectedLeague, rates);
+    if (item.family) void related(request, item, selectedLeague);
   });
+}
+
+// The copied item's own quote is already on screen. Peers come from the same
+// league price list, so this is normally a cached read.
+async function related(request: typeof snapshot, item: NonNullable<PriceContext['item']>, selectedLeague: string) {
+  let known: LocalRates = {};
+  for (const part of ['family', 'extra'] as const) {
+    if (part === 'extra' && !item.family?.extra) return;
+    const next = await api.rates(item.revision, selectedLeague, part).catch(() => ({}));
+    if (snapshot !== request) return;
+    known = { ...known, ...next };
+    relatedPrices(get('rows'), item, known);
+  }
 }
 
 function refresh(trigger: Intent | 'manual' = 'edit') {
   const item = context.item;
-  if (!item || loading) return;
+  if (!item || loading || !uniquePicker.hidden) return;
   // Stacks have an exchange quote only. Leave current unset so Enter and
   // scheduled edits cannot start a Trade search behind the compact panel.
   if (item.stackSize) {
@@ -212,6 +236,10 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   const filters: PriceSelection['filters'] = [];
   let invalid = '';
   for (const row of rows) {
+    if (row.filter.key === 'p-unidentified_tier') {
+      row.el.hidden = !unidOnly.checked;
+      if (row.el.hidden) continue;
+    }
     const { selected, error } = row.read();
     if (selected) filters.push(selected);
     if (error && !invalid) invalid = error;
@@ -229,7 +257,7 @@ function refresh(trigger: Intent | 'manual' = 'edit') {
   help.classList.toggle('error', !!invalid);
   if (invalid) help.textContent = invalid;
   const next = invalid ? undefined : {
-    revision: item.revision, league: context.league, status: status.value as ListingStatus,
+    revision: item.revision, uniqueName, unidOnly: unidOnly.checked, league: context.league, status: status.value as ListingStatus,
     baseItem: !!beforeBase, exactBase, exactRarity, includeCorrupted: get('stateBox').hidden || includeCorrupted.checked,
     currencies, currency: priceCurrencies.find(c => c === currency), signedInMode: signed.checked, filters
   };
@@ -283,7 +311,7 @@ function suggest(reset: boolean) {
 
 function loadingItem(state: boolean) {
   loading = state;
-  get('workbench').inert = get('itemLine').inert = state;
+  uniquePicker.inert = get('workbench').inert = get('itemLine').inert = state;
   button('preferences').disabled = state;
   button('pin').disabled = state;
   if (state) {
@@ -304,6 +332,7 @@ function draw(newItem: boolean, previousRows = rows) {
   gearPanel(context.item, context.game, edit => void project(edit), newItem);
   rows = drawFilters(root, context.item!, () => { manualFilters = true; refresh(); });
   const item = context.item!;
+  if (uniqueName) updateUniqueLevel(uniqueName);
   button('pickSettings').disabled = !!beforeBase || !hasPickOptions(item);
   baseItem.setAttribute('aria-pressed', String(!!beforeBase));
   for (const row of rows) {
@@ -376,6 +405,84 @@ function setRarityScope(exact: boolean) {
     : 'Click to match only ' + label + ' items';
 }
 
+function uniqueScope(name?: string) {
+  const item = context.item!;
+  const override = name && context.uniqueUnidOnly?.[name];
+  return typeof override === 'boolean' ? override : unidentifiedOnly(item, { uniqueName: name });
+}
+
+function showUniqueScope() {
+  const item = context.item!;
+  get('identification').hidden = !item.unidentified || !/^(Unique|Relic)$/.test(item.rarity);
+  unidOnly.checked = uniqueScope(uniqueName);
+  const hint = get('unidHint');
+  hint.textContent = uniqueName ? 'Remembered for this unique' : 'Applies to this search';
+  hint.title = uniqueName ? 'Changes are saved for ' + uniqueName + ' in this game.' : '';
+}
+
+// A copied Prismatic Jewel has no name until the player picks it.
+function updateUniqueLevel(name?: string) {
+  const item = context.item!;
+  const level = rows.find(r => r.filter.key === 'p-ilvl');
+  if (level && context.game === 'poe1' && item.itemLevel) {
+    const min = uniqueLevelMinimum(name ?? '', item.itemLevel, item.unidentified);
+    if (level.filter.suggestion?.min === min) return;
+    level.filter.suggestion = min === undefined ? undefined : { min };
+    level.filter.picked = min !== undefined;
+    return level;
+  }
+}
+
+function chooseUnique(name?: string) {
+  const item = context.item!;
+  uniqueName = name;
+  showUniqueScope();
+  updateUniqueLevel(name)?.suggest(Number(range.value), true);
+  get('name').textContent = get('name').title = uniqueName || item.base;
+  uniquePicker.hidden = true;
+  get('workbench').hidden = changeUnique.hidden = false;
+  changeUnique.textContent = name ? 'Change unique' : 'Choose unique';
+  refresh('item');
+}
+
+function showUniquePicker() {
+  const choices = context.item?.uniqueChoices;
+  if (!choices?.length) return;
+  cancel();
+  hideTooltip();
+  clearSales();
+  current = result = undefined;
+  updateButtons();
+  get('workbench').hidden = changeUnique.hidden = true;
+  uniquePicker.hidden = false;
+  const grid = get('uniqueGrid');
+  grid.replaceChildren();
+  for (const { name, image } of choices) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.setAttribute('aria-pressed', String(name === uniqueName));
+    if (image) {
+      const icon = document.createElement('img');
+      icon.alt = '';
+      icon.onerror = () => icon.remove();
+      icon.src = 'local-image:///' + image;
+      option.append(icon);
+    }
+    const label = document.createElement('span');
+    label.className = 'unique-label';
+    label.textContent = name;
+    const only = uniqueScope(name);
+    label.dataset.only = String(only);
+    label.dataset.scope = only ? 'Unid only' : 'All listings';
+    option.setAttribute('aria-label', name + ', ' + label.dataset.scope);
+    option.append(label);
+    option.onclick = () => chooseUnique(name);
+    grid.append(option);
+  }
+  grid.scrollTop = 0;
+  grid.querySelector('button[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+}
+
 function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   if (beforeBase) range.value = beforeBase.tolerance;
   beforeBase = undefined;
@@ -387,9 +494,15 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   manualFilters = false;
   rows = [];
   get('panel').classList.toggle('currency-item', !!item?.stackSize);
+  uniquePicker.hidden = true;
+  get('uniqueGrid').replaceChildren();
+  const choices = item?.uniqueChoices;
+  uniqueName = choices?.length === 1 ? choices[0].name : undefined;
+  changeUnique.hidden = !choices?.length;
+  changeUnique.textContent = 'Change unique';
   get('workbench').hidden = !item;
   get('welcome').hidden = !!item;
-  get('name').textContent = item ? item.name || item.base || item.itemClass : 'Price check';
+  get('name').textContent = item ? uniqueName || item.name || item.base || item.itemClass : 'Price check';
   get('name').dataset.rarity = item?.rarity || '';
   get('itemLine').hidden = !item;
   if (item?.stackSize) {
@@ -420,6 +533,9 @@ function display({ item, message }: Pick<PriceContext, 'item' | 'message'>) {
   setBaseScope(!!item.unidentified || item.rarity !== 'Rare');
   get('stateBox').hidden = !/^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(item.rarity);
   includeCorrupted.checked = true;
+  showUniqueScope();
+  // Block search-on-open until the user chooses a name or the base.
+  if (choices && choices.length > 1) showUniquePicker();
   draw(true);
 }
 
@@ -455,7 +571,30 @@ function placePanel(target?: PriceViewport['target'], width = window.innerWidth)
   panel.dataset.side = edge;
 }
 
+// An item copied in the game replaces whatever the panel was showing. Electron
+// 28 crashes if the filter rows are rebuilt before a closed picker has been
+// painted away, so wait for two frames (or a moment, if nothing is painting).
+let settling: Promise<void> | undefined;
+let captures = 0;
+function closeDialog() {
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+  if (!dialog) return settling;
+  paused = undefined;
+  // Pickers close themselves on cancel, in the order Electron 28 needs.
+  if (dialog.dispatchEvent(new Event('cancel', { cancelable: true })) && dialog.open) dialog.close();
+  const settled = settling = new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    window.setTimeout(resolve, 250);
+  }).then(() => { if (settling === settled) settling = undefined; });
+  return settling;
+}
+
 async function paste(text?: string, fromHotkey = false) {
+  if (fromHotkey) {
+    const order = ++captures;
+    await closeDialog();
+    if (order !== captures) return;
+  }
   if (modalOpen()) return;
   loadingItem(true);
   const order = generation;
@@ -469,7 +608,9 @@ async function paste(text?: string, fromHotkey = false) {
 
 function results() {
   if (!result || !context.item || !current) return;
-  showResponse(result, context.item, context.game, context.compare, () => conditions(context.item!, current!, changeFilter));
+  showResponse(result, context.item, context.game, context.compare, () => conditions(context.item!, current!, changeFilter),
+    !context.loggedIn ? 'Sign in below to Travel from here.' :
+      signed.checked ? '' : 'To Travel from here, turn on XileHUD login in Settings.');
   if (result.rows.length && !result.rates && pricingPage !== result) {
     const page = result;
     pricingPage = page;
@@ -504,113 +645,115 @@ function lookupSales(selection: PriceSelection, order: number) {
   }).catch(() => { /* A missing history file never blocks Trade. */ });
 }
 
-async function run(inBrowser = false, reason?: Intent, resume?: PriceCurrency[]) {
-  if (!current || loading || modalOpen() || (!inBrowser && Date.now() < retryAt)) return;
-  if (!inBrowser && (busy || addingLive)) return;
+// Opening the browser leaves a running or waiting search alone.
+async function openInBrowser() {
+  if (!current || loading || modalOpen()) return;
+  const selection = current;
+  const message = await api.openTrade(selection).catch(() => 'Try again in a moment.');
+  if (message && current === selection) showMessage('Could not open Trade', message);
+}
+
+async function run(reason?: Intent, resume?: PriceCurrency[]) {
+  if (!current || loading || modalOpen() || Date.now() < retryAt || busy || addingLive) return;
   cancel();
   const order = generation;
   busy = true;
   updateButtons();
-  if (!inBrowser && !resume) {
+  if (!resume) {
     showMessage('Checking Trade…', 'Looking for priced listings in ' + current.league + '.');
     // On a stacked panel, make the results visible on an explicit search.
     // A delayed automatic search should never scroll filters out from under the user.
     if (!reason) get('results').scrollIntoView({ block: 'nearest' });
   }
   try {
-    if (inBrowser) {
-      const message = await api.openTrade(current);
-      if (order === generation && message) showMessage('Could not open Trade', message);
-    } else {
-      const selection = current;
-      if (!resume) lookupSales(selection, order);
-      const groups = groupedCurrencies(context.game, resume ?? selection.currencies);
-      // Never infer coverage of another currency from a restricted Ex/Div
-      // or Chaos/Div search. Start multi-searches with equivalent prices.
-      const equivalent = !resume && groups.length > 1;
-      const queue: PriceCurrency[][] = equivalent ? [[]] : groups;
-      const automatic = reason === 'item' || reason === 'edit';
-      let combined: PriceResponse | undefined = resume ? result : undefined;
-      let skipped: PriceCurrency[] = [];
-      let rates: LocalRates = {};
-      if (!resume) batchRates = undefined;
-      if (equivalent) {
-        // Use the same quote as the listings. Never wait for a slow provider.
-        batchRates = snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
-        batchRates.then(value => { rates = value; });
-      }
-      for (const [i, currencies] of queue.entries()) {
-        const request = { ...selection, currencies, currency: currencies.length === 1 ? currencies[0] : undefined };
-        let response: PriceResponse;
-        // Market checks the cache first. Only a deferred response means that
-        // no HTTP request ran. Never retry a server failure or a 429 here.
-        do {
-          if (order !== generation) return;
-          if (modalOpen() || document.hidden) {
-            await waitForBudget(Date.now() + 250);
-            continue;
-          }
-          // Pace independent automatic searches only. Once a batch starts,
-          // each remaining currency can use any confirmed capacity.
-          response = await api.search(request, automatic && i === 0);
-          if (order !== generation) return;
-          const deadline = response.retryAt ?? 0;
-          retryAt = response.manualAt ?? deadline;
-          limits.update();
-          nextAuto = response.readyAt ?? deadline;
-          if (!response.deferred || !deadline) break;
-          if (!i && reason) {
-            busy = false;
-            preview(context.item!, selection, conditions(context.item!, selection, changeFilter), true);
-            schedule(0, reason);
-            return;
-          }
-          if (!i) break;
-          // The next currency is blocked by a hard limit or missing headers.
-          deferredUntil = deadline;
-          updateButtons();
-          await waitForBudget(deadline);
-          if (order !== generation) return;
-          deferredUntil = 0;
-          updateButtons();
-        } while (true);
-        if (response.loginRequired) showLoginState(false);
-        if (response.message) {
-          result = combined?.rows.length ? { ...combined, inexact: true, progress: 'Partial results · ' + response.message } : response;
-          results();
-          break;
+    const selection = current;
+    if (!resume) lookupSales(selection, order);
+    const groups = groupedCurrencies(context.game, resume ?? selection.currencies);
+    // Never infer coverage of another currency from a restricted Ex/Div
+    // or Chaos/Div search. Start multi-searches with equivalent prices.
+    const equivalent = !resume && groups.length > 1;
+    const queue: PriceCurrency[][] = equivalent ? [[]] : groups;
+    const automatic = reason === 'item' || reason === 'edit';
+    let combined: PriceResponse | undefined = resume ? result : undefined;
+    let skipped: PriceCurrency[] = [];
+    let rates: LocalRates = {};
+    if (!resume) batchRates = undefined;
+    if (equivalent) {
+      // Use the same quote as the listings. Never wait for a slow provider.
+      batchRates = snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
+      batchRates.then(value => { rates = value; });
+    }
+    for (const [i, currencies] of queue.entries()) {
+      const request = { ...selection, currencies, currency: currencies.length === 1 ? currencies[0] : undefined };
+      let response: PriceResponse;
+      // Market checks the cache first. Only a deferred response means that
+      // no HTTP request ran. Never retry a server failure or a 429 here.
+      do {
+        if (order !== generation) return;
+        if (modalOpen() || document.hidden) {
+          await waitForBudget(Date.now() + 250);
+          continue;
         }
-        if (!i && equivalent) {
-          const first = equivalentPage(response, selection.currencies!, rates, Date.now());
-          skipped = first.skipped;
-          if (first.remaining.length) queue.push(...groupedCurrencies(context.game, first.remaining));
-          combined = first.page;
-          // A short/incomplete fetch will be replaced by all restricted pages.
-          if (!first.full && first.remaining.length) combined.inexact = false;
-        } else if (combined) {
-          combined = mergePage(combined, response, currencies);
-        } else combined = response;
-        combined.progress = i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined;
-        result = combined;
-        if (combined.progress) {
-          // Dispatch the next search before pricing and painting this page.
-          // Still show it if the next request has to wait or fails.
-          const page = combined;
-          queueMicrotask(() => {
-            if (order !== generation || result !== page) return;
-            batchRates ??= snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
-            results();
-          });
-        } else results();
+        // Pace independent automatic searches only. Once a batch starts,
+        // each remaining currency can use any confirmed capacity.
+        response = await api.search(request, automatic && i === 0);
+        if (order !== generation) return;
+        const deadline = response.retryAt ?? 0;
+        retryAt = response.manualAt ?? deadline;
+        limits.update();
+        nextAuto = response.readyAt ?? deadline;
+        if (!response.deferred || !deadline) break;
+        if (!i && reason) {
+          busy = false;
+          preview(context.item!, selection, conditions(context.item!, selection, changeFilter), true);
+          schedule(0, reason);
+          return;
+        }
+        if (!i) break;
+        // The next currency is blocked by a hard limit or missing headers.
+        deferredUntil = deadline;
+        updateButtons();
+        await waitForBudget(deadline);
+        if (order !== generation) return;
+        deferredUntil = 0;
+        updateButtons();
+      } while (true);
+      if (response.loginRequired) showLoginState(false);
+      if (response.message) {
+        result = combined?.rows.length ? { ...combined, inexact: true, progress: 'Partial results · ' + response.message } : response;
+        results();
+        break;
       }
-      if (skipped.length && result?.rows.length && !result.progress) {
-        const thresholds = skipped.map(unit => '0.1 ' + units[unit]).join(' and ');
-        get('skippedReason').textContent = 'First 10 under ' + thresholds;
-        get('skippedSearch').hidden = false;
-        button('continueSearch').onclick = () => {
-          if (order === generation && current === selection) void run(false, undefined, skipped);
-        };
-      }
+      if (!i && equivalent) {
+        const first = equivalentPage(response, selection.currencies!, rates, Date.now());
+        skipped = first.skipped;
+        if (first.remaining.length) queue.push(...groupedCurrencies(context.game, first.remaining));
+        combined = first.page;
+        // A short/incomplete fetch will be replaced by all restricted pages.
+        if (!first.full && first.remaining.length) combined.inexact = false;
+      } else if (combined) {
+        combined = mergePage(combined, response, currencies);
+      } else combined = response;
+      combined.progress = i + 1 < queue.length ? (i + 1) + ' of ' + queue.length + ' searches complete' : undefined;
+      result = combined;
+      if (combined.progress) {
+        // Dispatch the next search before pricing and painting this page.
+        // Still show it if the next request has to wait or fails.
+        const page = combined;
+        queueMicrotask(() => {
+          if (order !== generation || result !== page) return;
+          batchRates ??= snapshot?.rates ?? api.rates(selection.revision, selection.league).catch(() => ({}));
+          results();
+        });
+      } else results();
+    }
+    if (skipped.length && result?.rows.length && !result.progress) {
+      const thresholds = skipped.map(unit => '0.1 ' + units[unit]).join(' and ');
+      get('skippedReason').textContent = 'First 10 under ' + thresholds;
+      get('skippedSearch').hidden = false;
+      button('continueSearch').onclick = () => {
+        if (order === generation && current === selection) void run(undefined, skipped);
+      };
     }
   } catch {
     if (order === generation) showMessage('Search unavailable', 'Try again or open the same search on Trade.');
@@ -626,16 +769,17 @@ async function run(inBrowser = false, reason?: Intent, resume?: PriceCurrency[])
 // Nothing runs until the player starts it there.
 async function saveToLive() {
   if (!current || addingLive || busy) return;
+  afterAddLive = due ? intent : undefined;
   unschedule();
   const selection = current;
-  const order = generation;
+  const item = context.item;
   addingLive = true;
   resetAddLive();
   get('addLiveText').textContent = 'Adding…';
   updateButtons();
   try {
     const answer = await api.addLive(selection);
-    if (order !== generation) return;
+    if (context.item !== item) return;
     if (answer.ok) {
       addLive.classList.add('done');
       get('addLiveText').textContent = answer.duplicate ? 'Already in Live' : 'Added to Live';
@@ -648,13 +792,15 @@ async function saveToLive() {
       showMessage('Could not add to Live', answer.message);
     }
   } catch {
-    if (order === generation) {
+    if (context.item === item) {
       get('addLiveText').textContent = 'Add to Live';
       showMessage('Could not add to Live', 'Try again in a moment.');
     }
   } finally {
     addingLive = false;
     updateButtons();
+    if (afterAddLive) schedule(afterAddLive === 'edit' ? context.editDelay ?? 0 : 0, afterAddLive);
+    afterAddLive = undefined;
   }
 }
 
@@ -662,6 +808,7 @@ async function start() {
   context = await api.start();
   limits.render(context.tradeLimits);
   api.onTradeLimits(limits.render);
+  setupTravel(api);
   for (const name of context.leagues) league.add(new Option(name, name));
   get('game').textContent = context.game === 'poe2' ? 'PoE 2' : 'PoE 1';
   const pair = get('currencyPair');
@@ -795,7 +942,13 @@ async function start() {
       results();
     }
   };
-  button('login').onclick = () => api.login();
+  button('login').onclick = () => { signed.checked = true; save(); api.login(); };
+  api.onSession(loggedIn => {
+    if (loggedIn === context.loggedIn) return;
+    showLoginState(loggedIn);
+    refresh('manual');
+    updateButtons();
+  });
   button('switch').onclick = () => {
     hideTooltip();
     const panel = get('panel');
@@ -810,7 +963,18 @@ async function start() {
   button('paste').onclick = button('pasteAction').onclick = () => void paste();
   button('close').onclick = () => api.close();
   search.onclick = () => void run();
-  open.onclick = () => void run(true);
+  unidOnly.onchange = () => {
+    if (uniqueName) {
+      const overrides = context.uniqueUnidOnly ??= {};
+      if (unidOnly.checked === unidentifiedOnly(context.item!, { uniqueName })) delete overrides[uniqueName];
+      else overrides[uniqueName] = unidOnly.checked;
+      save();
+    }
+    refresh();
+  };
+  changeUnique.onclick = showUniquePicker;
+  button('anyUnique').onclick = () => chooseUnique();
+  open.onclick = () => void openInBrowser();
   addLive.onclick = () => void saveToLive();
   document.addEventListener('keydown', e => {
     if (modalOpen()) return;
@@ -820,9 +984,18 @@ async function start() {
       if (!e.repeat) void run();
     }
   });
+  // Chromium drops a comma it does not expect, turning "1,5" into 15.
+  const point = !(1.5).toLocaleString().includes(',');
+  document.addEventListener('beforeinput', e => {
+    if (!point || !(e.target instanceof HTMLInputElement) || e.target.type !== 'number' || !e.data) return;
+    const text = e.data.trim();
+    if (text !== ',' && !/^-?\d*,\d{1,2}$/.test(text)) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, text.replace(',', '.'));
+  });
   document.addEventListener('paste', e => {
     const text = e.clipboardData?.getData('text/plain');
-    if (!text || (e.target instanceof HTMLInputElement && e.target.type === 'number' && !text.includes('Item Class:'))) return;
+    if (!text || modalOpen() || (e.target instanceof HTMLInputElement && !text.includes('Item Class:'))) return;
     e.preventDefault();
     void paste(text);
   });

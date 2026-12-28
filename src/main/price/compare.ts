@@ -2,7 +2,7 @@ import type { ComparedStat, PriceListing, PriceSelection } from '../../shared/pr
 import { listingStatId, parseRoll, priceCatalog } from './catalog.js';
 import type { PricePlan, Target } from './item.js';
 import { copyDetailHashes, detailHashes } from './market.js';
-import { attributeRoll, elementalResistance } from '../../shared/priceStats.js';
+import { attributeRoll, elementalAttackDamage, elementalResistance, isNativeRoll } from '../../shared/priceStats.js';
 
 type StatTarget = Extract<Target, { id: string }>;
 
@@ -53,7 +53,8 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
   if (!selected.length) return rows;
   const needAttributes = keys.has('total-attributes');
   const needRes = keys.has('total-res') || keys.has('native-res');
-  const needTotal = needAttributes || needRes;
+  const needAttack = keys.has('total-ele-attack');
+  const needTotal = needAttributes || needRes || needAttack;
   const needStats = selected.some(f => f.source !== 'property' && f.source !== 'total');
   const neededBuckets = needStats
     ? new Set(selected.filter(f => f.source !== 'property' && f.source !== 'total').map(f => sourceBucket(f.source)))
@@ -79,7 +80,9 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
       const match = wantStat ? catalog!.resolve(roll, line.source, scope) : undefined;
       const res = needRes ? elementalResistance(roll.label) : undefined;
       const attributes = needAttributes ? attributeRoll(roll.label)?.total : undefined;
-      return match || res !== undefined || attributes !== undefined ? [{ line, hashes, match, res, attributes }] : [];
+      const attack = needAttack ? elementalAttackDamage(roll.label) : undefined;
+      return match || res !== undefined || attributes !== undefined || attack !== undefined
+        ? [{ line, hashes, match, res, attributes, attack }] : [];
     }) : [];
     const comparisons: ComparedStat[] = [];
     for (const filter of selected) {
@@ -96,10 +99,10 @@ export function compareListings(plan: PricePlan, filters: PriceSelection['filter
         if (key === 'p-lvl') label = 'Required level';
         if (key === 'p-reload_time') unit = 's';
       } else if (filter.source === 'total') {
-        for (const { res, attributes, line } of mods) {
-          const contribution = key === 'total-attributes' ? attributes : res;
+        for (const { res, attributes, attack, line } of mods) {
+          const contribution = key === 'total-attributes' ? attributes : key === 'total-ele-attack' ? attack : res;
           if (contribution === undefined) continue;
-          if (key === 'native-res' && line.source !== 'explicit' && line.source !== 'implicit') continue;
+          if (key === 'native-res' && !isNativeRoll(line.source)) continue;
           line.matched = true;
           listed = (listed ?? 0) + contribution;
         }

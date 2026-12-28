@@ -61,7 +61,8 @@ function fallbackKey(row: HistorySale): string {
     currencyId(price.currency), price.amount]);
 }
 
-export function mergeSales(entries: HistorySale[], rows: HistorySale[]) {
+export function mergeSales(entries: HistorySale[], rows: HistorySale[], deleted: readonly string[] = []) {
+  const removed = new Set(deleted);
   const positions = new Map<string, number>();
   const occurrences = new Map<string, number>();
   let newCount = 0;
@@ -95,6 +96,8 @@ export function mergeSales(entries: HistorySale[], rows: HistorySale[]) {
     const complete = hasSaleItem(entry);
     if (!complete) incompleteCount++;
     const key = saleKey(entry);
+    // The player deleted this sale; Trade keeps returning it for a while.
+    if (key && removed.has(key)) continue;
     if (key) {
       const index = positions.get(key);
       if (index !== undefined) {

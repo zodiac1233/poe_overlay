@@ -60,7 +60,7 @@ import {
   sendHistoryToPopout
 } from './historyPopout';
 import { autoRefreshManager } from './autoRefresh';
-import { updateSessionUI, attachLoginButtonLogic } from './sessionManager';
+import { updateSessionUI, attachLoginButtonLogic, signedInElsewhere } from './sessionManager';
 import { attachRefreshButtonLogic } from './refreshButton';
 import { initializeHistoryLeagueControls, initializeHistoryLeagueState, formatLeagueLabel, setLeaguePreference } from './historyLeague';
 import { escapeHtml } from '../utils';
@@ -146,10 +146,14 @@ async function performFullRefresh(): Promise<boolean | void> {
     console.log('[History] performFullRefresh skipped in PoE1 mode');
     return;
   }
-  return await refreshHistory(
+  const answered = historyState.remoteLastFetchAt;
+  const result = await refreshHistory(
     (renderDetailCallback) => renderListWithDetail(renderDetailCallback),
     (idx) => renderDetailForIndex(idx)
   );
+  // A 401 stops the timer. Once a refresh works again, so should the timer.
+  if (historyState.remoteLastFetchAt !== answered && !autoRefreshManager.isRunning()) startAutoRefreshLoop();
+  return result;
 }
 
 async function performGuardedRefresh(origin: string): Promise<void> {
@@ -258,7 +262,8 @@ async function loadLeagueHistory() {
 async function refreshSelectedLeague(league: string): Promise<void> {
   const loaded = await loadLeagueHistory();
   if (!loaded || historyState.store !== loaded || historyState.league !== league) return;
-  await performFullRefresh();
+  // Opening a league again within minutes shows what is saved, without a request.
+  await performGuardedRefresh('league change');
   if (historyState.store === loaded && historyState.league === league) await ensureHistoryAutoRefresh();
 }
 
@@ -267,6 +272,7 @@ async function refreshSelectedLeague(league: string): Promise<void> {
   console.log('[History] Module init starting - current overlayMode:', (window as any).__overlayVersionMode);
 
   const api = (window as any).electronAPI;
+  api?.onPoeSignedIn?.(() => { if (signedInElsewhere()) startAutoRefreshLoop(); });
   api?.onHistoryWindowVisible?.((visible: boolean) => {
     setHistoryWindowVisible(visible);
     if (!visible) stopRefreshCountdown();

@@ -99,6 +99,14 @@ export async function updateSessionUI(): Promise<boolean> {
   }
 }
 
+/** Signed in from Price Check or Live. True when History had been signed out. */
+export function signedInElsewhere(): boolean {
+  if (loginOpen) return false;
+  ++loginGeneration;
+  setHistoryAccess(true);
+  return !autoRefreshManager.isRunning();
+}
+
 export function attachLoginButtonLogic(onLoginSuccess: () => void): void {
   const btn = document.getElementById('poeLoginBtn') as HTMLButtonElement | null;
   if (!btn || (btn as any)._loginWired) return;

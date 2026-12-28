@@ -1,4 +1,4 @@
-import type { PriceItem } from './price.js';
+import type { ModSource, PriceItem } from './price.js';
 
 type Damage = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos' | 'Elemental';
 type Defence = 'ar' | 'es' | 'ev' | 'ward';
@@ -29,11 +29,24 @@ export function attributeRoll(label: string) {
   return { names, total: Number(match[1]) * names.length };
 }
 
+// Trade uses the midpoint of a flat damage range. Keep local weapon
+// damage, spells, conditional bonuses and non-elemental rolls separate.
+export function elementalAttackDamage(label: string) {
+  const match = /^Adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (?:Fire|Cold|Lightning) damage to Attacks$/i.exec(label);
+  if (match) return (Number(match[1]) + Number(match[2])) / 2;
+}
+
 export function elementalResistance(label: string) {
   const res = label.match(/^([+-]?\d+)% to (all Elemental|Fire|Cold|Lightning|Fire and Cold|Cold and Lightning|Fire and Lightning|(?:Fire|Cold|Lightning) and Chaos) Resistances?$/i);
   if (!res) return undefined;
   const weight = /all/i.test(res[2]) ? 3 : / and /i.test(res[2]) && !/chaos/i.test(res[2]) ? 2 : 1;
   return Number(res[1]) * weight;
+}
+
+// The item's own rolls. Crafted, fractured and desecrated only say how an
+// affix got there. Runes and enchants can be added to any item.
+export function isNativeRoll(source?: ModSource | string) {
+  return ['explicit', 'implicit', 'crafted', 'fractured', 'desecrated'].includes(source ?? '');
 }
 
 export function localProperties(label: string): string[] {
@@ -182,6 +195,7 @@ export type PropertyRolls = {
 
 export function propertyKeys(line: string) {
   if (elementalResistance(line) !== undefined) return ['total-res'];
+  if (elementalAttackDamage(line) !== undefined) return ['total-ele-attack'];
   if (attributeRoll(line)) return ['total-attributes'];
   const keys = localProperties(line);
   if (keys.includes('aps')) keys.push('pdps', 'edps', 'reload_time');
@@ -237,6 +251,7 @@ export function propertyRange(card: PriceItem, key: string, selection: Map<Prope
       if (choice !== null) next.push(...(choice ? choice[edge] : group.current));
     }
     if (key === 'total-res') return next.reduce((n, line) => n + (elementalResistance(line) ?? 0), 0);
+    if (key === 'total-ele-attack') return next.reduce((n, line) => n + (elementalAttackDamage(line) ?? 0), 0);
     if (key === 'total-attributes') return next.reduce((n, line) => n + (attributeRoll(line)?.total ?? 0), 0);
     return projectStats(card, header, [], before, next, undefined, aps?.[edge])[key.slice(2)] ?? 0;
   };

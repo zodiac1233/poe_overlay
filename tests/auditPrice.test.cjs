@@ -52,7 +52,7 @@ test('price key repeat during first paint keeps the pending window, then toggles
   assert.equal(closed,1);
 });
 const renderer=read('renderer/price/price.ts');
-const run=compiled(fragment(renderer,'async function run(inBrowser','async function start()'));
+const run=compiled(fragment(renderer,'async function run(reason','async function start()'));
 async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers=true} = {}) {
   const start=100000;
   let now=start;
@@ -84,7 +84,7 @@ async function replay(reason, used, {game='poe2', fetchUsed, status=200, headers
     },!!automatic)}
   };
   const go=vm.runInNewContext(run+';run',ctx);
-  await go(false,reason);
+  await go(reason);
   assert.deepEqual(errors,[]);
   if (calls.length>1 && used<15 && headers && (fetchUsed===undefined || fetchUsed<15)) {
     assert.equal(painted[0],3,'start the next search before rendering partial results');

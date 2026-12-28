@@ -1,6 +1,7 @@
+import { transfiguredGem } from './transfiguredGems.js';
 import { gzipSync } from 'node:zlib';
 import type { OverlayVersion } from '../../types/overlayVersion.js';
-import { groupedCurrencies, priceCurrencies, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
+import { groupedCurrencies, priceCurrencies, unidentifiedOnly, type PriceSelection, type Range, type ListingStatus } from '../../shared/price.js';
 import { POE1_TRADE_LEAGUES } from '../../shared/poe1Leagues.js';
 import { POE2_TRADE_LEAGUES } from '../../shared/poe2Leagues.js';
 import { priceCatalog } from './catalog.js';
@@ -25,7 +26,7 @@ export interface SearchRequest {
 
 export class SelectionError extends Error {}
 
-function readRange(min?: number, max?: number): Range {
+export function readRange(min?: number, max?: number): Range {
   for (const v of [min, max]) {
     if (v !== undefined && (!Number.isFinite(v) || Math.abs(v) > 1e7)) throw new SelectionError('Enter a valid numeric range.');
   }
@@ -46,18 +47,23 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
     const section = query.filters[group] ??= { filters: {} };
     section.filters[key] = value;
   }
-  if (card.name && /^(Unique|Relic)$/.test(card.rarity) && !card.unidentified) {
+  if (selection.uniqueName !== undefined && !card.uniqueChoices?.some(c => c.name === selection.uniqueName)) {
+    throw new SelectionError('Choose a unique for this base.');
+  }
+  const uniqueName = selection.uniqueName || card.name;
+  if (uniqueName && /^(Unique|Relic)$/.test(card.rarity)) {
     // Trade lists Foulborn uniques under their normal name with a flag.
-    const name = game === 'poe1' ? card.name.replace(/^Foulborn /i, '') : card.name;
+    const name = game === 'poe1' ? uniqueName.replace(/^Foulborn /i, '') : uniqueName;
     query.name = name;
-    if (game === 'poe1') field('misc_filters', 'foulborn_item', { option: String(name !== card.name) });
+    if (game === 'poe1') field('misc_filters', 'foulborn_item', { option: String(name !== uniqueName) });
   }
   if (card.base && (selection.exactBase || !card.canRelaxBase)) query.type = card.base;
   else if (category) field('type_filters', 'category', { option: category });
   else throw new SelectionError('No searchable item base.');
+  if (game === 'poe1' && card.rarity === 'Gem') query.type = transfiguredGem(card.base) ?? query.type;
   if (game === 'poe1' && card.itemClass === 'Maps' && query.type === 'Map') {
     query.type = { discriminator: 'map', option: 'Map' };
-    if (query.name) query.name = { discriminator: 'map', option: card.name };
+    if (query.name) query.name = { discriminator: 'map', option: uniqueName };
     if (card.blight) field('map_filters', card.blight === 'ravaged' ? 'map_uberblighted' : 'map_blighted', { option: 'true' });
     else {
       field('map_filters', 'map_blighted', { option: 'false' });
@@ -67,11 +73,12 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
   if (/^(Rare|Magic|Normal)$/.test(card.rarity)) field('type_filters', 'rarity', {
     option: (selection.exactRarity ?? selection.baseItem) === true ? card.rarity.toLowerCase() : 'nonunique'
   });
-  if (card.unidentified && card.rarity === 'Unique') field('type_filters', 'rarity', { option: 'unique' });
+  if (card.unidentified && /^(Unique|Relic)$/.test(card.rarity)) field('type_filters', 'rarity', { option: 'unique' });
   if (selection.includeCorrupted === false && /^(Normal|Rare|Magic|Unique|Gem|Relic)$/.test(card.rarity)) {
     field('misc_filters', 'corrupted', { option: 'false' });
   }
-  if (card.unidentified) field('misc_filters', 'identified', { option: 'false' });
+  const unidOnly = unidentifiedOnly(card, selection);
+  if (unidOnly) field('misc_filters', 'identified', { option: 'false' });
   field('trade_filters', 'collapse', { option: 'true' });
   if (selection.currency !== undefined) {
     if (!priceCurrencies.includes(selection.currency)) throw new SelectionError('Choose a supported price currency.');
@@ -88,6 +95,8 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
     used.add(row.key);
     const { min, max } = readRange(row.min, row.max);
     if ('property' in target) {
+      // A tier implicitly excludes identified listings too.
+      if (target.property === 'unidentified_tier' && !unidOnly) continue;
       if (target.property === 'lvl' &&
           (min !== undefined || max === undefined || !Number.isInteger(max) || max < 1 || max > 100)) {
         throw new SelectionError('Choose a maximum required level from 1 to 100.');
@@ -115,6 +124,9 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
         if (min === undefined && max === undefined) throw new SelectionError('Set an attribute minimum or maximum.');
         query.stats.push({ type: 'weight', value, filters: ['strength', 'dexterity', 'intelligence']
           .map(name => ({ id: 'pseudo.pseudo_total_' + name, value: { weight: 1 } })) });
+      } else if (row.key === 'total-ele-attack' && game === 'poe2') {
+        if (min === undefined && max === undefined) throw new SelectionError('Set an attack damage minimum or maximum.');
+        query.stats.push({ type: 'weight', value, filters: priceCatalog(game).elementalAttackFilters });
       } else if (row.key === 'native-res') {
         if (min === undefined && max === undefined) throw new SelectionError('Set a resistance minimum or maximum.');
         query.stats.push({ type: 'weight', value, filters: priceCatalog(game).resistanceFilters });
@@ -129,6 +141,8 @@ export function buildRequest(plan: PricePlan, selection: PriceSelection): Search
   return { game, league, signedInMode: selection.signedInMode === true, body: { query, sort: { price: 'asc' } } };
 }
 
+export const poe2QueryId = (query: TradeQuery) => gzipSync(JSON.stringify(query)).toString('base64url');
+
 export const tradeOrigin = 'https://www.pathofexile.com';
 export function tradeUrls(request: SearchRequest) {
   const { game, league, body } = request;
@@ -141,9 +155,12 @@ export function tradeUrls(request: SearchRequest) {
   return {
     search: tradeOrigin + '/api' + root + '/search/' + encoded,
     fetch: tradeOrigin + '/api' + root + '/fetch/',
+    // Travel goes back to the site and login that returned the listing.
+    whisper: tradeOrigin + '/api' + root + '/whisper',
+    page: tradeOrigin + root + '/search/' + (game === 'poe2' ? 'poe2/' : '') + encoded + '/',
     get open() {
       return game === 'poe2'
-        ? browser + '/' + gzipSync(JSON.stringify(body.query)).toString('base64url')
+        ? browser + '/' + poe2QueryId(body.query)
         : browser + '?q=' + encodeURIComponent(JSON.stringify(body));
     },
     results: browser + '/'

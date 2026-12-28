@@ -26,8 +26,10 @@ export function httpGetRaw(url: string, headers?: Record<string,string>, timeout
           clearTimeout(timer);
           resolve({ statusCode, headers: resHeaders, body: Buffer.concat(chunks).toString('utf8') });
         });
+        // A connection lost mid-reply; without this it is an uncaught error.
+        response.on('error', (err: Error) => { clearTimeout(timer); reject(err); });
       });
-      request.on('error', (err) => reject(err));
+      request.on('error', (err) => { clearTimeout(timer); reject(err); });
       request.end();
     } catch (e) {
       reject(e);

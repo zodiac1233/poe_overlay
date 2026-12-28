@@ -211,7 +211,7 @@ test('maps, waystones, uncut gems and unidentified bases do not submit display s
   const w = buildRequest(stone,selection(stone)).body.query;
   assert.equal(w.type,'Waystone');
   assert.deepEqual(w.filters.map_filters.filters.map_tier, {min: 12, max: 12});
-  const gem = await planPriceCheck(copy('Uncut Skill Gems','Currency','Uncut Skill Gem (Level 16)','Right Click to engrave a Skill Gem.'), 'poe2',5);
+  const gem = await planPriceCheck(copy('Uncut Skill Gems','Currency','Uncut Skill Gem (Level 16)','Corrupted','Right Click to engrave a Skill Gem.'), 'poe2',5);
   const q = buildRequest(gem,selection(gem)).body.query;
   assert.equal(q.type,'Uncut Skill Gem');
   assert.equal(q.filters.misc_filters.filters.gem_level.min,16);

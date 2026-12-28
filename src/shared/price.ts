@@ -49,6 +49,8 @@ export type TierChoice = { requiredLevel?: number; tier?: number; name?: string;
 export type TierGroup = { id: string; label: string; choices: TierChoice[] };
 export type PickOption = { id: string; label: string; side: string; count: number; domain: string };
 export interface PriceSettings {
+  // Only store exceptions to the per-game unique defaults.
+  uniqueUnidOnly?: Record<string, boolean>;
   pickRules?: Record<string, PickRules>;
   currencies?: PriceCurrency[];
   tradeOrder?: boolean;
@@ -103,19 +105,39 @@ export type PriceFilter = {
   unavailable?: string;
 };
 
+export interface ExchangePeer {
+  name: string;
+  /** Shorter name where the list's heading already says the rest. */
+  label?: string;
+  image?: string;
+  /** Number of these needed to produce one of the named item. */
+  converts?: { count: number; into: string };
+}
+export interface ExchangeFamily {
+  title: string;
+  unit: 'exalted' | 'chaos';
+  groups: { label: string; items: ExchangePeer[] }[];
+  /** These items have no tier order. Show the most valuable first. */
+  byPrice?: boolean;
+  /** An associated item from a different market feed. */
+  extra?: ExchangePeer;
+}
+
 export interface PriceItem {
   revision: number;
   itemClass: string;
   name: string;
   base: string;
   rarity: string;
-  /** Copy count for currency-exchange items (currency stacks and PoE 2 Lineage Support Gems). */
+  /** Quantity for the exchange panel, including single items without a stack line. */
   stackSize?: number;
+  family?: ExchangeFamily;
   itemLevel?: number;
   corrupted: boolean;
   mirrored: boolean;
   sanctified: boolean;
   unidentified: boolean;
+  uniqueChoices?: Array<{ name: string; image?: string; unidOnly: boolean }>;
   blight?: 'blighted' | 'ravaged';
   canRelaxBase: boolean;
   filters: PriceFilter[];
@@ -177,6 +199,8 @@ export interface PriceContext extends PriceSettings {
   defaultChoices?: Partial<Record<GearKind, string[]>>;
 }
 export interface PriceSelection {
+  uniqueName?: string;
+  unidOnly?: boolean;
   revision: number;
   league: string;
   status: ListingStatus;
@@ -188,6 +212,22 @@ export interface PriceSelection {
   currencies?: PriceCurrency[];
   includeCorrupted: boolean;
   filters: Array<Range & { key: string }>;
+}
+
+// An unknown base keeps the conservative default. For a named unique,
+// the player's explicit choice takes precedence over the catalog.
+export function unidentifiedOnly(item: PriceItem, selection: Pick<PriceSelection, 'uniqueName' | 'unidOnly'>) {
+  if (!item.unidentified) return false;
+  if (!/^(Unique|Relic)$/.test(item.rarity)) return true;
+  if (typeof selection.unidOnly === 'boolean') return selection.unidOnly;
+  return item.uniqueChoices?.find(c => c.name === selection.uniqueName)?.unidOnly ?? true;
+}
+
+export function uniqueLevelMinimum(name: string, level: number, unidentified: boolean) {
+  if (unidentified && name === "Watcher's Eye") return level;
+  if (/^Agnerod(?: East| West| North| South)?$/.test(name) && level >= 75) {
+    return level >= 82 ? 82 : level >= 80 ? 80 : level >= 78 ? 78 : 75;
+  }
 }
 
 // A sale is evidence of a completed trade. It must never enter a summary of
@@ -212,7 +252,11 @@ export type PriceListing = Comparable & {
   listedAt?: number;
   seller?: string;
   stock?: number;
+  /** Trade offered Travel to Hideout. The token itself stays in the main process. */
+  travel?: boolean;
 };
+export type TravelState = 'idle' | 'sending' | 'sent' | { error: string } | { confirm: string };
+export type TravelAnswer = { kind: 'sent' } | { kind: 'confirm' | 'error'; message: string };
 export type PriceSale = Comparable & { kind: 'sale'; soldAt: number };
 export type PriceRow = PriceListing | PriceSale;
 
@@ -248,13 +292,18 @@ export interface PriceBridge {
   panelLayout(layout: PricePanel): void;
   onCapture(callback: (text: string) => void): void;
   search(selection: PriceSelection, automatic?: boolean): Promise<PriceResponse>;
-  rates(revision: number, league: string, currency?: PriceCurrency): Promise<LocalRates>;
+  rates(revision: number, league: string, currency?: PriceCurrency | 'family' | 'extra'): Promise<LocalRates>;
   openTrade(selection: PriceSelection): Promise<string | undefined>;
   /** Saves this exact search to the Live tab (stopped). */
   addLive(selection: PriceSelection): Promise<AddLiveResult>;
+  /** One click, one request. `confirm` is the second click on "Travel anyway?". */
+  travel(listingId: string, confirm: boolean): Promise<TravelAnswer>;
+  onTravel(callback: (listingId: string, state: TravelState) => void): void;
   cancel(): void;
   close(): void;
   login(): void;
+  /** The sign-in window closed; tells whether there is a session now. */
+  onSession(callback: (loggedIn: boolean) => void): void;
   preferences(preferences: PricePreferences): void;
 }
 

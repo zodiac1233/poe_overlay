@@ -794,3 +794,119 @@ test('one elemental roll suggests total res, with a separate optional explicit a
   const [compared] = compareListings(plan,filters,[row]);
   assert.deepEqual(compared.comparisons.map(c=>c.amount),[50,38]);
 });
+
+test('PoE 1 Vaal and transfigured gems search for the gem that was copied', async () => {
+  const gem = (name, ...extra) => ['Item Class: Skill Gems\nRarity: Gem\n' + name, 'Spell, AoE\nLevel: 20 (Max)\nQuality: +20% (augmented)', 'Requirements:\nLevel: 70', ...extra].join('\n--------\n');
+  const type = async (text, game = 'poe1') => buildRequest(await planPriceCheck(text, game, 1), { revision: 1, league: 'Standard', status: 'securable', filters: [] }).body.query.type;
+  assert.equal(await type(gem('Grace', 'Vaal Grace', 'Corrupted')), 'Vaal Grace');
+  assert.equal(await type(gem('Grace')), 'Grace');
+  assert.deepEqual(await type(gem('Arc of Surging')), { option: 'Arc', discriminator: 'alt_x' });
+  assert.equal(await type(gem('Purity of Fire')), 'Purity of Fire', 'an ordinary "of" gem is not a variant');
+});
+
+test('using up the search allowance leaves Live lookups free, a 429 does not', async () => {
+  const request = { game: 'poe2', league: 'Standard', signedInMode: false, body: { query: { type: 'a' } } };
+  const answer = (status, headers) => new PriceMarket(async () => Response.json({ result: [], total: 0 }, { status, headers }), () => 100_000);
+  const full = answer(200, { 'X-Rate-Limit-IP': '60:300:60', 'X-Rate-Limit-IP-State': '60:300:0' });
+  await full.search(request);
+  assert.equal(full.fetchBlockedUntil(), 0);
+  assert.equal(full.nextSearchAt(), 400_000);
+  const limited = answer(429, { 'Retry-After': '30' });
+  await limited.search(request);
+  assert.equal(limited.fetchBlockedUntil(), 130_000);
+});
+
+test('catalyst quality on a listing counts as its quality', () => {
+  const row = name => listingRow({ id: 'x', listing: { price: { amount: 1, currency: 'divine' } },
+    item: { typeLine: 'Gold Ring', properties: [{ name, values: [['+40%', 1]] }] } }, new Set(), 'poe2');
+  assert.equal(row('Quality (Resistance Modifiers)').values['p-quality'], 40);
+  assert.equal(row('Quality').values['p-quality'], 40);
+});
+
+test('one flat elemental roll offers its average across elements, preserving individual rolls and tier ranges', async () => {
+  const { propertyRange } = require('../src/shared/priceStats.ts');
+  const { suggestedRange } = require('../src/shared/price.ts');
+  const copy = `Item Class: Gloves
+Rarity: Rare
+Eagle Hand
+Bound Cuffs
+--------
+Armour: 89
+Energy Shield: 25
+--------
+Requires: Level 65, 44 Str, 44 Int
+--------
+Sockets: S
+--------
+Item Level: 82
+--------
++75 to maximum Life (rune)
+--------
+{ Prefix Modifier "Annealed" (Tier: 4) — Damage, Physical, Attack }
+Adds 8(6-10) to 13(12-17) Physical Damage to Attacks
+{ Prefix Modifier "Scorching" (Tier: 4) — Damage, Elemental, Fire, Attack }
+Adds 14(11-16) to 26(21-26) Fire damage to Attacks
+{ Desecrated Prefix Modifier "Athlete's" (Tier: 1) — Life }
++159(140-159) to maximum Life
+{ Suffix Modifier "of the Lightning" (Tier: 2) — Elemental, Lightning, Resistance }
++39(36-40)% to Lightning Resistance
+{ Suffix Modifier "of Dueling" (Tier: 1) — Attack }
++2 to Level of all Melee Skills
+{ Suffix Modifier "of the Volcano" (Tier: 3) — Elemental, Fire, Resistance }
++31(31-35)% to Fire Resistance
+--------
+Note: ~b/o 60 divine`;
+  const key = 'total-ele-attack';
+  const plan = await planPriceCheck(copy, 'poe2', 1);
+  const total = plan.card.filters.find(f => f.key === key);
+  assert.equal(total.value, 20);
+  assert.deepEqual(suggestedRange(total, 10), { min: 18 });
+  assert.deepEqual(total.propertyTiers.map(t => t.affix), ['Scorching']);
+  assert.ok(plan.card.filters.some(f => f.label === 'Adds 14 to 26 Fire damage to Attacks'));
+  const group = plan.card.propertyRolls.groups.find(g => g.keys.includes(key));
+  assert.deepEqual(propertyRange(plan.card, key, new Map([[group, group.choices[0]]])), { min: 16, max: 21 });
+  const filters = [{ key, min: 18, max: 25.5 }];
+  const selection = { revision: 1, league: 'Standard', status: 'securable', filters };
+  const query = buildRequest(plan, selection).body.query;
+  assert.deepEqual(query.stats[0].filters, []);
+  const weighted = query.stats[1];
+  assert.equal(weighted.type, 'weight');
+  assert.deepEqual(weighted.value, { min: 18, max: 25.5 });
+  assert.deepEqual(weighted.filters.map(f => f.id).sort(), ['explicit.stat_1573130764', 'explicit.stat_1754445556',
+    'explicit.stat_4067062424', 'implicit.stat_1573130764', 'implicit.stat_1754445556', 'rune.stat_1573130764']);
+  assert.ok(weighted.filters.every(f => f.value.weight === 1));
+  assert.throws(() => buildRequest(plan, { ...selection, filters: [{ key }] }), /minimum or maximum/);
+  const mods = ['Adds 5 to 14 Cold Damage to Attacks', 'Adds 1 to 21 Lightning damage to Attacks',
+    'Adds 2 to 15 Chaos damage to Attacks', 'Adds 6 to 9 Physical Damage to Attacks', 'Adds 7 to 17 Cold damage to Spells',
+    'Adds 6 to 17 Fire damage', 'Adds 4 to 7 Cold damage to Attacks while moving'];
+  const item = { name: 'Other Gloves', baseType: 'Bound Cuffs', frameType: 2, explicitMods: mods };
+  const [row] = compareListings(plan, filters, [listingRow({ ...hit(), item }, new Set(), 'poe2')]);
+  assert.deepEqual(row.comparisons.map(c => [c.yours, c.listed, c.difference]), [['20', '20.5', 0.5]]);
+  assert.equal(row.details.filter(d => d.matched).length, 2);
+  const { matchingSales } = require('../src/main/price/sales.ts');
+  const sales = [item, { ...item, explicitMods: mods.slice(1) }].map(item => ({ item, price: { amount: 9, currency: 'div' }, time: 1700000000 }));
+  assert.deepEqual(matchingSales(plan, selection, sales).map(s => s.comparisons[0].amount), [20.5]);
+  const other = await planPriceCheck(copy.split('{ Prefix Modifier')[0] + mods.join('\n'), 'poe1', 1);
+  assert.equal(other.card.filters.find(f => f.key === key).value, 20.5);
+  assert.equal(buildRequest(other, selection).body.query.stats[0].filters[0].id, 'pseudo.pseudo_adds_elemental_damage_to_attacks');
+});
+
+test('signed-in listings can Travel, and the token never leaves the main process', async () => {
+  for (const [game, whisper, page] of [
+    ['poe2', 'https://www.pathofexile.com/api/trade2/whisper', 'https://www.pathofexile.com/trade2/search/poe2/Standard/'],
+    ['poe1', 'https://www.pathofexile.com/api/trade/whisper', 'https://www.pathofexile.com/trade/search/Standard/']
+  ]) {
+    for (const signedInMode of [true, false]) {
+      const market = new PriceMarket(async (_, init) => Response.json(init.method === 'POST'
+        ? { id: 'abc+1=', result: ['item0', 'item1'], total: 2 }
+        : { result: [0, 1].map(i => ({ id: 'item' + i, ...hit(i), listing: { ...hit(i).listing, ...(!i && { hideout_token: 'SECRET' }) } })) }));
+      const result = await market.search(request({ game, signedInMode }));
+      assert.deepEqual(result.rows.map(row => !!row.travel), [signedInMode, false]);
+      assert.doesNotMatch(JSON.stringify(result), /SECRET/);
+      assert.deepEqual(market.travelOffer('item0'), signedInMode ? { game, token: 'SECRET', url: whisper, referer: page + 'abc%2B1%3D' } : undefined);
+      assert.equal(market.travelOffer('item1'), undefined);
+      market.clearSession();
+      assert.equal(market.travelOffer('item0'), undefined, 'signing in or out drops the tokens');
+    }
+  }
+});

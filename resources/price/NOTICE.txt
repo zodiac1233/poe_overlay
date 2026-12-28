@@ -8,6 +8,8 @@ Exiled Exchange 2 v1.0.101 by Kvan7 and contributors
 https://github.com/Kvan7/Exiled-Exchange-2/blob/v1.0.101/renderer/public/data/en/stats.ndjson
 https://github.com/Kvan7/Exiled-Exchange-2/blob/v1.0.101/renderer/public/data/en/items.ndjson
 
+src/main/price/transfiguredGems.ts is adapted from the same items.ndjson.
+
 The catalogs are compacted by build/priceCatalog.cjs and include names
 from XileHUD's bundled base item files. The following license applies to
 both upstream projects.

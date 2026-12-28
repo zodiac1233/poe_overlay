@@ -1,5 +1,5 @@
 // What the trade site's live connection sends, and the rows we show for a fetch.
-// Current format (seen in Xiletrade, to be confirmed by the live check log):
+// PoE 2 auth confirmed by a browser capture. Result format from Xiletrade:
 //   {"auth":true}                         after connecting
 //   {"result":"<short-lived token>","count":n}  for each new listing
 // Older format: {"new":["<item id>", ...]}.
@@ -45,6 +45,9 @@ export interface LiveRow {
   /** True when the listing offers Travel to Hideout. */
   travel: boolean;
 }
+
+/** What makes a listing new again: the seller changed the price or relisted it. */
+export const listingKey = (row: LiveRow) => `${row.price?.amount ?? ''}|${row.price?.currency ?? ''}|${row.indexed ?? ''}`;
 
 const clean = (value: unknown) => typeof value === 'string' ? gameText(value.slice(0, 350)).trim() : '';
 
@@ -96,10 +99,27 @@ export function liveRows(body: unknown): { rows: LiveRow[]; tokens: Map<string, 
 export function parseRetryAfterSeconds(value: string | null | undefined, now = Date.now()): number | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  // Zero gives no pause to keep; a 429 then falls back to its default wait.
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) || undefined;
   const parsed = Date.parse(trimmed);
   if (Number.isFinite(parsed) && parsed > now) return Math.ceil((parsed - now) / 1000);
   return undefined;
+}
+
+/** WebSocket starts and listing lookups have different limits. A server
+ * restriction can outlast the entire retry delay. Never shorten it. */
+export function liveStartWaitSeconds(status: number, header: (name: string) => string | null, now = Date.now()): number {
+  const retry = parseRetryAfterSeconds(header('retry-after'), now);
+  let wait = Number.isFinite(retry) ? retry! : 0;
+  for (const rule of (header('x-rate-limit-rules') ?? '').toLowerCase().split(',')) {
+    const name = rule.trim();
+    if (!/^[a-z0-9-]+$/.test(name)) continue;
+    for (const window of (header(`x-rate-limit-${name}-state`) ?? '').split(',')) {
+      const restricted = Number(window.split(':')[2]);
+      if (Number.isFinite(restricted)) wait = Math.max(wait, restricted);
+    }
+  }
+  return wait || (status === 429 ? 60 : 0);
 }
 
 /**

@@ -22,6 +22,7 @@
             <button type="button" id="base"></button>
             <button type="button" id="rarity"></button>
             <span id="subtitle"></span>
+            <button id="changeUnique" type="button" aria-controls="uniquePicker" hidden>Change unique</button>
             <div id="levelFilter"></div>
           </div>
         </div>
@@ -52,6 +53,12 @@
       <button id="pasteAction" class="primary">Paste item <kbd>Ctrl+V</kbd></button>
       <p id="pasteMode" class="quiet">You choose when to send the search to Trade.</p>
     </div>
+    <section id="uniquePicker" aria-labelledby="uniquePrompt" hidden>
+      <h2 id="uniquePrompt">Which unique did you find?</h2>
+      <p>Match the artwork. You can change the filter after picking.</p>
+      <div class="scroll" id="uniqueGrid"></div>
+      <button id="anyUnique" type="button">Any unique on this base</button>
+    </section>
     <div id="workbench" hidden>
       <div id="columns">
         <section class="filters" aria-label="Item filters">
@@ -74,6 +81,10 @@
               <option value="20">20%</option>
               <option value="25">25%</option>
             </select>
+          </div>
+          <div id="identification" hidden>
+            <label><input type="checkbox" id="unidOnly">Unidentified only</label>
+            <span id="unidHint"></span>
           </div>
           <div id="equipment">
             <div class="gear-line">

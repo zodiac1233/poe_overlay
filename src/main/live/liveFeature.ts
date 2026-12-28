@@ -3,13 +3,16 @@
 // overlay or an in-game card; nothing here sends it on its own.
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, ipcMain, session, shell } from 'electron';
-import { addSaved, cardSettings, cleanName, MAX_RUNNING, savedLiveSearches, type LiveCardSettings, type LiveGame, type SavedLiveSearch } from '../../shared/liveSearch.js';
+import { liveFilters } from './liveEdit.js';
+import type { TravelOffer } from '../price/market.js';
+import { poe2QueryId, type SearchRequest } from '../price/query.js';
+import { liveSearchKey, isLiveSearchId, type LiveEdit, addSaved, cardSettings, cleanName, MAX_RUNNING, savedLiveSearches, type LiveCardSettings, type LiveGame, type SavedLiveSearch } from '../../shared/liveSearch.js';
 import { POE1_LEAGUE_ENDED, POE2_LEAGUE_ENDED } from '../../shared/leagueStatus.js';
 import { isEndedPoe1League } from '../../shared/poe1Leagues.js';
 import { isEndedPoe2League } from '../../shared/poe2Leagues.js';
 import { CardDeck, type CardTravel } from './liveCards.js';
 import { LiveCardsWindow } from './liveCardsWindow.js';
-import { liveRows, lookupWaitSeconds, parseRetryAfterSeconds, travelProtocol } from './liveMessages.js';
+import { listingKey, liveRows, lookupWaitSeconds, parseRetryAfterSeconds, travelProtocol } from './liveMessages.js';
 import { LiveService, type LiveEvent } from './liveService.js';
 import { realClock, type Clock, type Connect } from './liveSession.js';
 import { liveUserAgent, readSessionCookie, socketConnect } from './liveTransport.js';
@@ -34,6 +37,9 @@ export interface LiveCardsHost {
 
 export interface LiveFeatureOptions {
   store: LiveSettingsStore;
+  searchId?: (game: LiveGame, league: string, body: SearchRequest['body']) => Promise<{ id: string } | { message: string }>;
+  /** Persist only the server's cooldown deadline, not a guessed daily quota. */
+  startCooldown?: { get(): number; set(until: number): void };
   /** In-game card settings. */
   cardStore: { get(): unknown; set(value: LiveCardSettings): void };
   /** Show the overlay on the Live tab. */
@@ -44,6 +50,8 @@ export interface LiveFeatureOptions {
   sharedGate?: SharedRateGate;
   game: () => LiveGame;
   overlay: () => BrowserWindow | null | undefined;
+  /** Price Check shows the same listing's Travel state. */
+  onTravelState?: (listingId: string, state: CardTravel) => void;
   /** Optional scrubbed diagnostic hook for test builds (no cookies or token signatures). */
   onTravelResponse?: (info: { game: LiveGame; url: string; status: number; headers: Record<string, string>; body: string }) => void;
   /** Optional seams for unit tests (never needed in production). */
@@ -63,6 +71,10 @@ export type TravelResult =
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_TRAVEL_STATES = 500;
+/** A warning's second click must be a decision, not the end of a double-click. */
+const CONFIRM_GUARD_MS = 700;
+/** Price Check may Travel to a listing again, but not by double-clicking. */
+const AGAIN_GUARD_MS = 3_000;
 const encLeague = (league: string) => encodeURIComponent(league);
 
 export function searchPage(search: Pick<SavedLiveSearch, 'game' | 'league' | 'searchId'>): string {
@@ -86,37 +98,37 @@ function isLeagueEnded(game: LiveGame, league: string): boolean {
   return POE2_LEAGUE_ENDED || isEndedPoe2League(league);
 }
 
-/** Same request shape as the site's own script, sent from the search page, with timeout and no redirects. */
+/**
+ * Same request shape as the site's own script, sent from the search page, no
+ * redirects. Sent once: a Travel must never repeat by itself. The time limit
+ * covers the body too, so a reply that stalls cannot hold up later lookups.
+ */
 async function defaultTradeFetch(url: string, init: RequestInit & { headers: Record<string, string> }, referer: string) {
-  const origin = new URL(url).origin;
-  const send = async (withReferer: boolean) => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    try {
-      return await session.defaultSession.fetch(url, {
-        ...init,
-        signal: controller.signal,
-        redirect: 'error',
-        credentials: 'include',
-        referrer: referer,
-        headers: {
-          ...init.headers,
-          'User-Agent': liveUserAgent(),
-          'X-Requested-With': 'XMLHttpRequest',
-          ...(init.method === 'POST' && { Origin: origin }),
-          ...(withReferer && { Referer: referer })
-        }
-      } as any);
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    return await send(true);
+    const res = await session.defaultSession.fetch(url, {
+      ...init,
+      signal: controller.signal,
+      redirect: 'error',
+      credentials: 'include',
+      referrer: referer,
+      headers: {
+        ...init.headers,
+        'User-Agent': liveUserAgent(),
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(init.method === 'POST' && { Origin: new URL(url).origin }),
+        Referer: referer
+      }
+    } as any);
+    const body = await res.text();
+    return new Response([204, 205, 304].includes(res.status) ? null : body, { status: res.status, headers: res.headers });
   } catch (error) {
-    // Only a rejected header is safe to retry: nothing was sent.
-    if (!/header|referer/i.test(String(error))) throw error;
-    return send(false);
+    // The body read reports an abort in its own words.
+    if (controller.signal.aborted) throw Object.assign(new Error('Timed out.'), { name: 'AbortError' });
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -130,7 +142,10 @@ export class LiveFeature {
   /** Travel state per listing id, kept in main so double-click guards work even without cards. */
   private travelStates = new Map<string, CardTravel>();
   /** Listings showing "Travel anyway?": the site's warning and the revert timer. */
-  private confirming = new Map<string, { warning: unknown; timer: unknown }>();
+  private confirming = new Map<string, { warning: unknown; timer: unknown; at: number }>();
+  private lastSent?: { id: string; at: number };
+  /** Price and list time last seen per listing, to notice a relisted item. */
+  private listings = new Map<string, string>();
   private readonly deck: CardDeck;
   private readonly cards: LiveCardsHost;
 
@@ -156,6 +171,7 @@ export class LiveFeature {
       ...(options.fetchInterval !== undefined && { fetchInterval: options.fetchInterval }),
       onChange: event => this.forward(event)
     });
+    this.service.blockStartsUntil(options.startCooldown?.get() ?? 0);
   }
 
   private all(): SavedLiveSearch[] { return savedLiveSearches(this.options.store.get()); }
@@ -170,14 +186,40 @@ export class LiveFeature {
   }
 
   private forward(event: LiveEvent) {
-    this.send('live:event', event);
     if (event.type === 'rows') {
+      for (const row of event.rows) this.noteListing(row.id, listingKey(row));
+      // Another search may have found it first: show what already happened.
+      const travel = this.travelOf(event.rows);
+      this.send('live:event', { ...event, travel });
       const settings = this.cardSettings();
       const search = this.find(event.searchId);
-      if (settings.enabled && search?.cards) this.deck.add(search.id, search.name, event.rows, settings.seconds);
-    } else if (event.type === 'state' || event.type === 'signin') {
+      if (settings.enabled && search?.cards) {
+        this.deck.add(search.id, search.name, event.rows.filter(row => travel[row.id] !== 'sent'), settings.seconds, travel);
+      }
+      return;
+    }
+    this.send('live:event', event);
+    if (event.type === 'state' || event.type === 'signin') {
       this.cards.refresh();
     }
+  }
+
+  /** A relisted item can be traveled to again. */
+  private noteListing(id: string, key: string) {
+    const before = this.listings.get(id);
+    this.listings.delete(id);
+    this.listings.set(id, key);
+    if (this.listings.size > 5_000) this.listings.delete(this.listings.keys().next().value!);
+    const state = this.travelStates.get(id);
+    if (before !== undefined && before !== key && (state === 'sent' || (typeof state === 'object' && 'error' in state))) {
+      this.setTravelState(id, 'idle');
+    }
+  }
+
+  private travelOf(rows: ReadonlyArray<{ id: string }>) {
+    const states: Record<string, CardTravel> = {};
+    for (const { id } of rows) { const state = this.travelStates.get(id); if (state && state !== 'idle') states[id] = state; }
+    return states;
   }
 
   private blockLookupsFor(seconds: number, shareWithPriceCheck = false) {
@@ -187,9 +229,19 @@ export class LiveFeature {
     if (shareWithPriceCheck) this.options.sharedGate?.blockUntil(until);
   }
 
+  blockStartsFor(seconds: number) {
+    const until = this.clock.now() + seconds * 1_000;
+    if (!(seconds > 0) || !Number.isFinite(until) || until <= this.service.startBlockedUntil) return;
+    this.service.blockStartsUntil(until);
+    this.options.startCooldown?.set(until);
+    this.cards.refresh();
+    this.push();
+  }
+
   /** Called after the user signs in or out via XileHUD's login window. */
   onSessionChanged(loggedIn: boolean) {
-    if (!loggedIn) this.service.stopAll();
+    if (loggedIn) this.service.clearSignin();
+    else this.service.stopAll();
     this.cards.refresh();
     this.push();
   }
@@ -244,7 +296,10 @@ export class LiveFeature {
 
   private cardStatus() {
     const running = this.service.snapshot().filter(r => r.state === 'connecting' || r.state === 'live' || r.state === 'paused');
-    return { running: running.length, paused: running.length > 0 && running.every(r => r.state === 'paused') };
+    return {
+      running: running.length, paused: running.length > 0 && running.every(r => r.state === 'paused'),
+      waiting: running.filter(r => r.retryAt !== undefined).length, startBlockedUntil: this.service.startBlockedUntil
+    };
   }
 
   pauseAll(paused: boolean) {
@@ -254,22 +309,33 @@ export class LiveFeature {
   }
 
   /**
-   * One Travel click, from the Live tab or a card. Both views show the same
-   * state for the listing. Never repeated or confirmed on its own.
+   * One Travel click, from the Live tab, a card or Price Check, which passes
+   * its own listing. Every view shows the same state for the listing. Never
+   * repeated or confirmed on its own.
    */
-  async travelClick(listingId: unknown, confirm?: unknown): Promise<TravelResult> {
+  async travelClick(listingId: unknown, confirm?: unknown, offer?: TravelOffer): Promise<TravelResult> {
     if (typeof listingId !== 'string') return { kind: 'error', message: 'Unknown listing.' };
     const currentState = this.travelStates.get(listingId) ?? this.deck.card(listingId)?.travel;
-    if (currentState === 'sent') return { kind: 'sent' };
-    if (currentState === 'sending') return { kind: 'error', message: 'Already sending.' };
+    // The clicked view may be out of step, so every early answer also redraws it.
+    const again = offer && !(this.lastSent?.id === listingId && this.clock.now() - this.lastSent.at < AGAIN_GUARD_MS);
+    if (currentState === 'sent' && !again) { this.setTravelState(listingId, 'sent'); return { kind: 'sent' }; }
+    if (currentState === 'sending') { this.setTravelState(listingId, 'sending'); return { kind: 'error', message: 'Already sending.' }; }
     // Any other Travel click reverts another listing's pending warning.
     this.clearAllConfirming(listingId, true);
     // A confirm is only the second click on a warning still showing.
     const pending = this.confirming.get(listingId);
-    if (confirm === true && !pending) return { kind: 'error', message: 'The warning expired. Click Travel again.' };
+    if (confirm === true && !pending) {
+      this.setTravelState(listingId, 'idle');
+      return { kind: 'error', message: 'The warning expired. Click Travel again.' };
+    }
+    if (pending && this.clock.now() - pending.at < CONFIRM_GUARD_MS && typeof currentState === 'object' && 'confirm' in currentState) {
+      this.setTravelState(listingId, currentState);
+      return { kind: 'confirm', message: currentState.confirm };
+    }
     if (pending) this.clearConfirming(listingId);
     this.setTravelState(listingId, 'sending');
-    const { result, warning } = await this.request(listingId, confirm === true ? pending!.warning : undefined);
+    const { result, warning } = await this.request(offer ?? this.liveOffer(listingId), confirm === true ? pending!.warning : undefined);
+    if (result.kind === 'sent') this.lastSent = { id: listingId, at: this.clock.now() };
     if (result.kind === 'confirm') {
       // Back to plain Travel after 10 seconds, as on the site. Never confirmed for the player.
       const timer = this.clock.setTimeout(() => {
@@ -277,7 +343,7 @@ export class LiveFeature {
         this.confirming.delete(listingId);
         this.setTravelState(listingId, 'idle');
       }, 10_000);
-      this.confirming.set(listingId, { warning, timer });
+      this.confirming.set(listingId, { warning, timer, at: this.clock.now() });
       this.setTravelState(listingId, { confirm: result.message });
     } else {
       this.setTravelState(listingId, result.kind === 'sent' ? 'sent' : { error: result.message });
@@ -292,15 +358,19 @@ export class LiveFeature {
     this.travelStates.set(listingId, state);
     this.deck.setTravel(listingId, state);
     this.send('live:event', { type: 'travel', listingId, state });
+    this.options.onTravelState?.(listingId, state);
   }
   private push() { void this.state().then(state => this.send('live:state', state)); }
 
   async state() {
+    const running = this.service.snapshot();
     return {
       game: this.options.game(),
       saved: this.mine(),
-      running: this.service.snapshot(),
+      running,
+      travel: this.travelOf(running.flatMap(run => run.history)),
       maxRunning: MAX_RUNNING,
+      startBlockedUntil: this.service.startBlockedUntil,
       cards: this.cardSettings(),
       signedIn: await this.checkSession()
     };
@@ -353,12 +423,66 @@ export class LiveFeature {
 
   add(entry: Omit<SavedLiveSearch, 'id' | 'createdAt'>) {
     try {
-      const result = addSaved(this.all(), entry, randomUUID);
-      if (!result.duplicate) this.save(result.list);
+      const before = this.all();
+      const result = addSaved(before, entry, randomUUID);
+      if (!result.duplicate || !before.includes(result.search)) this.save(result.list);
       return { ok: true as const, search: result.search, duplicate: result.duplicate };
     } catch (error) {
       return { ok: false as const, message: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  editor(id: unknown) {
+    const search = this.find(id);
+    if (!search || search.game !== this.options.game()) return;
+    const base = { original: liveSearchKey(search), link: searchPage(search) };
+    try { return { ...base, filters: liveFilters(search)?.original }; }
+    catch { return base; } // Older searches can always be replaced by link.
+  }
+
+  async edit(id: unknown, edit: LiveEdit) {
+    const search = this.find(id);
+    const stale = { ok: false, message: 'This search changed. Close the editor and try again.' };
+    if (!search || search.game !== this.options.game() || liveSearchKey(search) !== edit?.original) return stale;
+    const stopped = () => !this.service.snapshot().some(r => r.id === id && r.state !== 'stopped');
+    const busy = { ok: false, message: 'Stop this search before editing it.' };
+    if (!stopped()) return busy;
+    let target = search;
+    if (edit.link) {
+      const parsed = typeof edit.link === 'string' && parseTradeTarget(edit.link);
+      if (!parsed || parsed.game !== search.game) return { ok: false, message: 'Paste a Trade search link for the same game.' };
+      if (liveSearchKey(parsed) !== edit.original) {
+        target = { ...search, league: parsed.league, searchId: parsed.searchId, query: undefined, source: 'link' };
+      }
+    } else if (edit.filters) {
+      try {
+        const change = liveFilters(search, edit.filters);
+        if (!change) return { ok: false, message: 'Use a new Trade link for this search.' };
+        if (change.changed) {
+          const result = search.game === 'poe2' ? { id: poe2QueryId(change.body.query) }
+            : await this.options.searchId?.(search.game, search.league, change.body);
+          if (!result) return { ok: false, message: 'Trade search is unavailable.' };
+          if ('message' in result) return { ok: false, message: result.message };
+          if (!isLiveSearchId(result.id)) return { ok: false, message: 'Trade did not return a usable search.' };
+          target = { ...search, searchId: result.id, // PoE 1 can answer with a short ID, which no longer contains the filters.
+            query: search.source === 'price-check' || search.game === 'poe1' ? change.body : undefined };
+        }
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : 'Could not update this search.' };
+      }
+    }
+    const latest = this.find(id);
+    if (!latest || latest.game !== this.options.game() || liveSearchKey(latest) !== edit.original) return stale;
+    if (!stopped()) return busy;
+    if (this.all().some(s => s.id !== id && liveSearchKey(s) === liveSearchKey(target)))
+      return { ok: false, message: 'That search is already saved.' };
+    if (target !== search) {
+      this.forgetResults(latest);
+      this.send('live:event', { type: 'edited', searchId: id });
+    }
+    this.replace({ ...latest, name: cleanName(edit.name, latest.name), league: target.league,
+      searchId: target.searchId, query: target.query, source: target.source });
+    return { ok: true };
   }
 
   async start(id: unknown) {
@@ -373,8 +497,9 @@ export class LiveFeature {
     }
     // Re-read after await so concurrent renames or deletions are respected.
     const latest = this.find(id);
-    if (!latest || latest.game !== this.options.game()) return { ok: false, message: 'Search not found.' };
+    if (!latest || latest.game !== this.options.game() || liveSearchKey(latest) !== liveSearchKey(search)) return { ok: false, message: 'Search changed. Try again.' };
     const result = this.service.start(latest);
+    if (!result.ok && result.reason === 'cooldown') return { ok: false, message: 'Trade has temporarily limited new Live searches.' };
     if (!result.ok) return { ok: false, message: `At most ${MAX_RUNNING} searches can run at once.` };
     this.replace({ ...latest, lastRunAt: new Date(this.clock.now()).toISOString() });
     return { ok: true };
@@ -392,6 +517,11 @@ export class LiveFeature {
   remove(id: unknown) {
     const search = this.find(id);
     if (!search) return;
+    this.forgetResults(search);
+    this.save(this.all().filter(s => s.id !== id));
+  }
+
+  private forgetResults(search: SavedLiveSearch) {
     // Cancel pending confirm timers for listings that no other search holds.
     const snap = this.service.snapshot().find(r => r.id === search.id);
     this.service.remove(search.id);
@@ -401,7 +531,6 @@ export class LiveFeature {
       }
     }
     this.deck.removeSearch(search.id);
-    this.save(this.all().filter(s => s.id !== search.id));
   }
 
   openSite(id: unknown) {
@@ -409,13 +538,18 @@ export class LiveFeature {
     if (search) void shell.openExternal(searchPage(search));
   }
 
+  private liveOffer(listingId: string): TravelOffer | undefined {
+    const entry = this.service.travelToken(listingId);
+    return entry && { game: entry.search.game, token: entry.token,
+      url: `${tradeOriginFor(entry.search.game)}/api/trade/whisper`, referer: searchPage(entry.search) };
+  }
+
   /**
    * One request. With a warning, it is the confirm the site itself sends.
    * The raw warning stays in main (it may hold tokens); only text leaves.
    */
-  private async request(listingId: unknown, warning?: unknown): Promise<{ result: TravelResult; warning?: unknown }> {
+  private async request(entry: TravelOffer | undefined, warning?: unknown): Promise<{ result: TravelResult; warning?: unknown }> {
     const wrap = (result: TravelResult, raw?: unknown) => ({ result, ...(raw !== undefined && { warning: raw }) });
-    const entry = typeof listingId === 'string' ? this.service.travelToken(listingId) : undefined;
     if (!entry) return wrap({ kind: 'error', message: 'This listing can no longer be traveled to from here.' });
     let body = JSON.stringify({ token: entry.token });
     if (warning !== undefined) {
@@ -424,12 +558,10 @@ export class LiveFeature {
       body = confirmBody;
     }
     try {
-      const origin = tradeOriginFor(entry.search.game);
-      const whisperUrl = `${origin}/api/trade/whisper`;
-      const res = await this.tradeFetch(whisperUrl, {
+      const res = await this.tradeFetch(entry.url, {
         method: 'POST', cache: 'no-store', body,
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' }
-      }, searchPage(entry.search));
+      }, entry.referer);
       const retrySeconds = parseRetryAfterSeconds(res.headers.get('retry-after'), this.clock.now());
       if (res.status === 429 || retrySeconds !== undefined) {
         this.blockLookupsFor(retrySeconds ?? 60, true);
@@ -438,7 +570,7 @@ export class LiveFeature {
       if (this.options.onTravelResponse) {
         const headers: Record<string, string> = {};
         res.headers.forEach((value, key) => { headers[key] = value; });
-        this.options.onTravelResponse({ game: entry.search.game, url: whisperUrl, status: res.status, headers, body: text });
+        this.options.onTravelResponse({ game: entry.game, url: entry.url, status: res.status, headers, body: text });
       }
       let json: any;
       try { json = JSON.parse(text); } catch { /* not JSON */ }
@@ -469,6 +601,7 @@ export class LiveFeature {
   shutdown() {
     this.clearAllConfirming();
     this.travelStates.clear();
+    this.listings.clear();
     this.service.stopAll();
     this.deck.clear();
     this.cards.destroy();
@@ -487,6 +620,8 @@ export class LiveFeature {
     handle('live:stop', id => this.stop(id));
     handle('live:stop-all', () => this.stopAll());
     handle('live:resume', id => this.resume(id));
+    handle('live:editor', id => this.editor(id));
+    handle('live:edit', (id, edit) => this.edit(id, edit));
     handle('live:rename', (id, name) => this.rename(id, name));
     handle('live:remove', id => this.remove(id));
     handle('live:open-site', id => this.openSite(id));

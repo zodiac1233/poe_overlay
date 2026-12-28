@@ -7,9 +7,11 @@ import type { ModifierData } from '../modifier-database.js';
 import { parseRoll, priceCatalog, type StatMatch } from './catalog.js';
 import { attachPropertyRolls, copiedRange, mergeTiers, tierIndex } from './tiers.js';
 import { clusterBase, suggestItemLevel } from './itemLevel.js';
+import { exchangeFamily } from './exchangeFamily.js';
+import { uniqueChoices } from './uniqueChoices.js';
 import { autoPick } from './pick.js';
 import { weaponDamage } from './weapon.js';
-import { attributeRoll, damageRolls, elementalResistance, localProperties } from '../../shared/priceStats.js';
+import { attributeRoll, damageRolls, elementalAttackDamage, elementalResistance, localProperties, propertyKeys, isNativeRoll } from '../../shared/priceStats.js';
 import { catalystMark, catalystPreview, catalystScale, catalystTags, scaleRoll } from './catalysts.js';
 import { poe2ModifierCategory } from '../../shared/poe2Categories.js';
 import { normalSockets, previewEquipment, runeArtForLine } from './equipment.js';
@@ -172,6 +174,35 @@ function stripBasePrefix(base: string) {
   return base.replace(/^(?:(?:Superior|Synthesised|Vestigial|Foulborn|Blighted|Blight-ravaged)\s+)+/i, '').trim();
 }
 
+// A stack of one may omit "Stack Size". Match the clipboard class first,
+// including items with Normal rarity that trade by name alone.
+// Rolled versions of fragments, maps, trials and equipment belong on Trade.
+function usesExchange(card: PriceItem, game: OverlayVersion, displayed: string, tags: string, raw: string) {
+  const { itemClass, rarity } = card;
+  if (rarity === 'Currency' && /^(?:Stackable )?Currency$/i.test(itemClass)) return true;
+  if (card.corrupted || card.unidentified) return false;
+  if (rarity === 'Gem') {
+    return game === 'poe2' && (/^Lineage Supports?(?: Gems?)?$/i.test(itemClass) ||
+      (itemClass === 'Support Gems' && tags.split(',').some(tag => tag.trim().toLowerCase() === 'lineage')));
+  }
+  if (game === 'poe1' && rarity === 'Divination Card') return true;
+  if (rarity !== 'Currency' && rarity !== 'Normal') return false;
+  if (/^(?:Omens?|Breachstones?|(?:Vault|Reliquary) Keys?)$/i.test(itemClass)) return true;
+  if (/Trial Coin|Ultimatum|Logbook|Waystone|Tablet|^Maps$/i.test(itemClass) ||
+      /^(?:Inscribed Ultimatum|Expedition Logbook|Djinn Barya)$/i.test(displayed)) return false;
+  if (/^(?:Map )?Fragments?$/i.test(itemClass)) return true;
+  if (game === 'poe1') {
+    if (/^(?:Divination Cards?|Threads?|Delve Stackable Socketable Currency|Resonators?)$/i.test(itemClass)) return true;
+  } else {
+    if (/^(?:Socketables?|Augments?|Runes?|Soul Cores?|Pinnacle Keys?|Wombgifts?)$/i.test(itemClass)) return true;
+    if (/^Uncut (?:Skill|Spirit|Support) Gem \(Level \d+\)$/i.test(displayed)) return true;
+    if (/^(?:Vaal Siphoner|Thaumaturgic Flux \(Level \d+\))$/i.test(displayed)) return true;
+  }
+  // Dedicated currency classes also appear on newer patches. A genuine
+  // currency stack is sufficient, even when that class is new to us.
+  return rarity === 'Currency' && (/^Stack Size:/mi.test(raw) || /^Omen of /i.test(displayed));
+}
+
 type ReadTiers = (category: string) => Promise<ModifierData[]>;
 
 // Rune and quality edits reuse the original item's sections. Compiling the
@@ -180,7 +211,7 @@ type ReadTiers = (category: string) => Promise<ModifierData[]>;
 const tierIndexes = new WeakMap<ModifierData[], { scope: string; index: ReturnType<typeof tierIndex> }>();
 
 export async function planPriceCheck(text: string, game: OverlayVersion, revision: number, readTiers?: ReadTiers,
-    prefs?: PriceSettings, edit?: GearEdit): Promise<PricePlan> {
+    prefs?: PriceSettings, edit?: GearEdit, dataDir?: string): Promise<PricePlan> {
   if (typeof text !== 'string' || text.length > 32768 || text.includes('\0')) throw Error('Paste one copied item.');
   const raw = stripItemWarning(text).replace(/\r/g, '');
   const parts = raw.split(/^[-]{8,}\s*$/m).map(p => p.trim().split('\n').map(l => gameText(l.trim())).filter(Boolean)).filter(p => p.length);
@@ -207,6 +238,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const typed = tieredMap ? displayed.replace(/\s+\(Tier \d+\)/, '') : displayed;
   let base = uncut ? uncut[1] : rarity === 'Magic' && !header[3] && !unidentified
     ? catalog.baseFor(itemClass, typed) : gear || gem ? stripBasePrefix(typed) : typed;
+  // A PoE 1 Vaal gem is headed by its normal name, with the Vaal name on its
+  // own further down.
+  if (gem && game === 'poe1' && parts.some(p => p.length === 1 && p[0] === 'Vaal ' + base)) base = 'Vaal ' + base;
   // Older copies sometimes disagree about handedness. Only override a
   // failed class lookup when both the weapon header and catalog agree.
   if (!base && /^(One|Two) Hand (Axes|Maces|Swords)$/.test(itemClass)) {
@@ -233,14 +267,13 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       : /^Blighted /i.test(displayed) ? 'blighted' : undefined,
     filters: []
   };
+  if (unique && unidentified && !name && base) card.uniqueChoices = await uniqueChoices(game, base, dataDir);
   const targets = new Map<string, Target>();
   const plan = { game, card, category, targets };
-  const lineageGem = game === 'poe2' && gem && itemClass === 'Support Gems' && !card.corrupted &&
-    parts[0]?.[0]?.split(',').some(tag => tag.trim().toLowerCase() === 'lineage');
-  // Uncut gems, ultimata and other items can also have Currency rarity.
-  // Keep their item-specific filters and only quote exchange-traded currency
-  // stacks and PoE 2 Lineage Support Gems.
-  if ((rarity === 'Currency' && /^(?:Stackable )?Currency$/i.test(itemClass)) || lineageGem) {
+  if (usesExchange(card, game, displayed, parts[0]?.[0] ?? '', raw)) {
+    // The exchange quotes each gem level separately. Keep the full name.
+    card.base = displayed;
+    card.family = exchangeFamily(game, displayed);
     const count = /^Stack Size:\s*([\d,]+)\s*(?:\/|$)/mi.exec(raw)?.[1];
     const size = Number(count?.replace(/,/g, ''));
     card.stackSize = Number.isSafeInteger(size) && size > 0 ? size : 1;
@@ -360,6 +393,8 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
   const matches = new Map<string, PriceFilter>();
   const properties = new Map(card.filters.map(row => [row.key, row]));
   const resistance: PriceFilter = { key: 'total-res', label: 'Total elemental resistance %', source: 'total' };
+  const attack: PriceFilter = { key: 'total-ele-attack', label: 'Added elemental damage to attacks', source: 'total', step: 0.5 };
+  let attackTotal = 0, copiedAttack = 0;
   const attributes: PriceFilter = { key: 'total-attributes', label: 'Total attributes', source: 'total' };
   const attributeNames = new Set<string>();
   let totalAttributes = 0, originalAttributes = 0;
@@ -413,6 +448,11 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       }
     }
     originalRes += elementalResistance(copiedLabel) ?? 0;
+    const addedAttack = elementalAttackDamage(roll.label);
+    if (addedAttack !== undefined) {
+      attackTotal += addedAttack;
+      copiedAttack += elementalAttackDamage(copiedLabel) ?? 0;
+    }
     const attr = attributeRoll(roll.label);
     if (attr) {
       for (const name of attr.names) attributeNames.add(name);
@@ -420,7 +460,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       originalAttributes += copiedLabel === roll.label ? attr.total : attributeRoll(copiedLabel)?.total ?? 0;
     }
     const res = elementalResistance(roll.label);
-    const nativeSource = mod.source === 'explicit' || mod.source === 'implicit';
+    const nativeSource = isNativeRoll(mod.source);
     if (res !== undefined) {
       totalRes += res;
       if (nativeSource) {
@@ -439,6 +479,7 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     if (mod.source !== 'rune') {
       const keys = localProperties(roll.label);
       const totals = keys.map(k => properties.get('p-' + k));
+      if (addedAttack !== undefined) totals.push(attack);
       if (attr) totals.push(attributes);
       if (res !== undefined) {
         totals.push(resistance);
@@ -521,6 +562,16 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       row.minimumSuggested = Math.floor(row.value / 100) * 100;
     }
   }
+  if (attackTotal > 0) {
+    attack.value = attackTotal;
+    if (mark && copiedAttack !== attackTotal) {
+      attack.original = copiedAttack;
+      attack.qualityPreview = mark;
+    }
+    card.filters.splice(card.filters.findIndex(r => r.source !== 'property'), 0, attack);
+    targets.set(attack.key, { id: poe2 ? attack.key : 'pseudo.pseudo_adds_elemental_damage_to_attacks',
+      inverted: false, template: attack.label });
+  }
   if (attributeNames.size >= 2 && totalAttributes > 0) {
     attributes.value = totalAttributes;
     if (mark && originalAttributes !== totalAttributes) {
@@ -572,12 +623,12 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
     // Pool tier bounds are unqualified even if the copied jewellery already
     // has quality. Scale only fresh choices, never the projected current roll.
     for (const group of card.propertyRolls?.groups ?? []) {
-      if (!group.keys.some(k => k === 'total-res' || k === 'total-attributes') || !group.choices.some(c => c.requiredLevel !== undefined)) continue;
+      if (!group.keys.some(k => k.startsWith('total-')) || !group.choices.some(c => c.requiredLevel !== undefined)) continue;
       const apply = (label: string) => {
-        if (elementalResistance(label) == null && !attributeRoll(label)) return label;
+        if (!propertyKeys(label).some(key => key.startsWith('total-'))) return label;
         const scale = catalystScale({ ...catalyst, quality: 0 }, { label, source: 'explicit',
           side: group.side === 'S' ? 'Suffix' : 'Prefix' }, pool);
-        return scale ? label.replace(/^([+-]?)(\d+)/, (_, sign, n) => sign + scale(Number(n), true)) : label;
+        return scale ? label.replace(/\d+(?:\.\d+)?/g, n => String(scale(Number(n), true))) : label;
       };
       group.choices = group.choices.map(c => ({ ...c, min: c.min.map(apply), max: c.max.map(apply) }));
     }
@@ -594,6 +645,9 @@ export async function planPriceCheck(text: string, game: OverlayVersion, revisio
       }
     }
     for (const row of card.filters) if (canPickProperty(row)) choices.set(row.key, row.label);
+    if (index?.options.some(option => /(?:Fire|Cold|Lightning) damage to Attacks$/i.test(option.label))) {
+      choices.set(attack.key, attack.label);
+    }
     if (index?.options.some(option => /to (?:Strength|Dexterity|Intelligence|all Attributes)\b/i.test(option.label))) {
       choices.set(attributes.key, attributes.label);
     }

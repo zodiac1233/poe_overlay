@@ -229,6 +229,8 @@ export interface UserSettings {
   priceCheck?: Partial<Record<OverlayVersion, PricePreferences>>;
   /** Saved trade live searches, both games; see shared/liveSearch.ts. */
   liveSearches?: SavedLiveSearch[];
+  /** UTC epoch milliseconds, from the Live connection's rate-limit headers. */
+  liveStartBlockedUntil?: number;
   /** In-game live cards: switch, corner and time. */
   liveCards?: LiveCardSettings;
   fontSize?: number; // Font size percentage (80-150), default 100

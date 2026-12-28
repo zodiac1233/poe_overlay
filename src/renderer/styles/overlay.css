@@ -1972,7 +1972,8 @@ body.crafting-mode #controlPanel { display: none !important; }
 body:not(.view-live) #liveContainer { display: none !important; }
 .live-view h2 { margin: 0; font-size: 14.5px; font-weight: 600; letter-spacing: .1px; display: flex; align-items: center; gap: 6px; }
 .live-body { display: grid; grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1.4fr); flex: 1 1 auto; min-height: 0; }
-.live-left { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--lv-edge); }
+.live-view [hidden] { display: none; }
+.live-left { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; border-right: 1px solid var(--lv-edge); }
 .live-results { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #121419b8; }
 .live-bar, .live-offer-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 46px; padding: 8px 13px; border-bottom: 1px solid #353941; flex: none; }
 .live-offer-head > div { min-width: 0; }
@@ -2005,8 +2006,10 @@ body:not(.view-live) #liveContainer { display: none !important; }
 .live-notice { padding: 6px 13px; font-size: 12px; flex: none; }
 .live-notice.bad { color: #ff9797; background: #2c2026; }
 .live-notice.ok { color: var(--lv-dim); }
-.live-running { display: flex; flex-direction: column; flex: none; }
-.live-run { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; padding: 6px 10px 6px 11px; border-left: 2px solid #d7aa66; background: #322c22a8; border-bottom: 1px solid #30333b; }
+.live-running { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 118px; overflow-y: auto; overscroll-behavior: contain; }
+.live-running > .live-label { position: sticky; top: 0; z-index: 1; }
+.live-running:not(:has(.live-run ~ .live-run)) { min-height: 0; flex-shrink: 0; }
+.live-run { scroll-margin-top: 30px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; flex: none; min-height: 44px; padding: 6px 10px 6px 11px; border-left: 2px solid #d7aa66; background: #322c22a8; border-bottom: 1px solid #30333b; }
 .live-run.live-connecting, .live-run.live-paused { border-left-color: #f0ad4e; }
 .live-run.live-signin, .live-run.live-disconnected { border-left-color: #ff5054; background: #2c2026; }
 .live-run-text { min-width: 0; }
@@ -2022,7 +2025,7 @@ body:not(.view-live) #liveContainer { display: none !important; }
 .live-run-status.warn { color: #f0c887; }
 .live-run-status.bad { color: #ff9797; }
 .live-actions { display: flex; gap: 4px; }
-.live-saved { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.live-saved { display: flex; flex-direction: column; flex: 1 1 180px; min-height: 150px; }
 .live-saved-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
 .live-saved-row { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 10px 4px 11px; border-left: 2px solid transparent; border-bottom: 1px solid #30333b; }
 .live-saved-row:hover { background: #22262e; }
@@ -2030,9 +2033,7 @@ body:not(.view-live) #liveContainer { display: none !important; }
 .live-rename { flex: 1 1 auto; height: 26px; }
 .live-when { flex: none; min-width: 34px; text-align: right; color: var(--lv-dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .live-muted { color: var(--lv-dim); font-size: 11.5px; }
-.live-menu-wrap { position: relative; }
-.live-menu { position: absolute; right: 0; top: calc(100% + 3px); z-index: 20; background: #1f2229; border: 1px solid #71604b; border-radius: 5px; padding: 4px; display: flex; flex-direction: column; min-width: 160px; box-shadow: 0 15px 45px #0009, 0 2px 12px #0008; }
-.live-menu.up { top: auto; bottom: calc(100% + 3px); }
+.live-menu { position: fixed; z-index: 20; background: #1f2229; border: 1px solid #71604b; border-radius: 5px; padding: 4px; display: flex; flex-direction: column; min-width: 160px; box-shadow: 0 15px 45px #0009, 0 2px 12px #0008; }
 .live-menu-item { background: none; border: 0; color: var(--lv-text); text-align: left; padding: 6px 9px; font: inherit; font-size: 12.5px; border-radius: 3px; cursor: pointer; }
 .live-menu-item:hover { background: #343339; color: #fff3d3; }
 .live-menu-item.danger { color: #ff9797; }
@@ -2079,3 +2080,28 @@ body:not(.view-live) #liveContainer { display: none !important; }
     .live-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
     .live-left { border-right: 0; border-bottom: 1px solid var(--lv-edge); }
 }
+
+.live-editor {
+    width: min(460px, 92vw); max-height: 88vh; padding: 0; background: var(--lv-panel); color: var(--lv-text);
+    border: 1px solid #71604b; border-radius: 7px; box-shadow: 0 16px 50px #0009; font: inherit;
+}
+.live-editor[open] { display: flex; flex-direction: column; }
+.live-editor::backdrop { background: #07080bc2; }
+.live-editor .live-bar { background: #22252b; }
+.live-edit-content { overflow-y: auto; min-height: 0; padding: 14px; }
+.live-edit-content > label { display: grid; gap: 5px; }
+.live-edit-content > .live-actions { margin-top: 12px; }
+.live-edit-local, .live-edit-link { display: grid; gap: 9px; margin-top: 14px; }
+.live-edit-link { color: var(--lv-dim); line-height: 1.5; }
+.live-edit-link button { justify-self: start; }
+.live-edit-status, .live-edit-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.live-edit-range { display: grid; grid-template-columns: minmax(0, 1fr) 19% 19%; gap: 8px; align-items: center; }
+.live-edit-range.live-info { margin-top: 5px; }
+.live-edit-range.live-info > span:not(:first-child) { padding-left: 9px; }
+.live-edit-note { color: var(--lv-dim); font-size: 11.5px; }
+.live-edit-range label { display: flex; align-items: center; gap: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.live-edit-range input[type=checkbox] { margin: 0; accent-color: var(--lv-gold); }
+.live-edit-range input:disabled { opacity: .5; }
+.live-edit-range .live-select { min-width: 0; height: 30px; }
+.live-edit-error:not(:empty) { padding: 8px 14px; background: #2c2026; color: #ff9797; }
+.live-edit-footer { padding: 11px 14px; justify-content: flex-end; border-top: 1px solid var(--lv-edge); }

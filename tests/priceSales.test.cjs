@@ -212,4 +212,7 @@ test('runes count for total resistance but cannot satisfy the explicit and impli
   const results=matchingSales(plan,{...search,filters},entries);
   assert.deepEqual(results.map(r=>r.price.amount),[11]);
   assert.deepEqual(results[0].comparisons.map(c=>c.amount),[52,40]);
+  // A crafted roll counts even when it is the only resistance besides the rune.
+  const crafted=matchingSales(plan,{...search,filters},[sale({...ring,runeMods:common.runeMods,explicitMods:[],craftedMods:['+45% to Cold Resistance']},12)]);
+  assert.deepEqual(crafted.map(r=>r.comparisons.map(c=>c.amount)),[[57,45]]);
 });

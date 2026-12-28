@@ -19,7 +19,8 @@ export class MerchantHistoryStore {
       return {
         entries: saved.entries, totals: saved.totals || {}, league,
         lastSync: Number(saved.lastSync) || 0, lastFetchAt: Number(saved.lastFetchAt) || 0,
-        endedLeague: saved.endedLeague
+        endedLeague: saved.endedLeague,
+        ...(Array.isArray(saved.deleted) && { deleted: saved.deleted.filter((key: unknown) => typeof key === 'string') })
       };
     } catch {
       this.unreadable.add(file);
@@ -34,7 +35,8 @@ export class MerchantHistoryStore {
       writeJsonAtomic(file, {
         entries: store.entries, totals: store.totals || {}, league,
         lastSync: store.lastSync || 0, lastFetchAt: store.lastFetchAt || 0,
-        endedLeague: store.endedLeague === league ? league : undefined
+        endedLeague: store.endedLeague === league ? league : undefined,
+        deleted: Array.isArray(store.deleted) && store.deleted.length ? store.deleted : undefined
       });
       return { ok: true, league };
     } catch {

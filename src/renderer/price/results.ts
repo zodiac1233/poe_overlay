@@ -1,8 +1,9 @@
 import type { OverlayVersion } from '../../types/overlayVersion';
-import type { ComparisonUnit, PriceItem, PriceResponse, PriceRow, PriceSale, PriceSelection } from '../../shared/price';
+import { unidentifiedOnly, type ComparisonUnit, type PriceItem, type PriceResponse, type PriceRow, type PriceSale, type PriceSelection } from '../../shared/price';
 import { formatCurrencyLabel } from '../overlay/history/historyFormat';
 import { groupAffixes, listingSide } from './affixes';
 import { element, sourceBadge } from './filters';
+import { listingsMoved, showTravel, travelControl } from './travel';
 import { runeIcons } from './runeArt';
 import { comparable, money, orderedPage, rateHint, units, values, type Estimate } from './comparison';
 import { currencyId } from '../../shared/historyPrices';
@@ -52,7 +53,10 @@ export function conditions(item: PriceItem, search: PriceSelection, change: (key
 
 export function preview(item: PriceItem, search: PriceSelection, list: HTMLElement, automatic = false) {
   const scope = search.exactBase ? item.base : item.itemClass;
-  const block = showMessage('Ready to search', [scope, search.exactRarity && item.rarity, search.league, search.currency].filter(Boolean).join(' · '));
+  const state = item.unidentified && (unidentifiedOnly(item, search) ? 'Unidentified only' : 'Identified + unidentified');
+  const details = [search.uniqueName, scope, state,
+    search.exactRarity && item.rarity, search.league, search.currency];
+  const block = showMessage('Ready to search', details.filter(Boolean).join(' · '));
   block.classList.add('search-preview');
   const count = search.filters.length;
   if (count) block.append(list);
@@ -300,12 +304,17 @@ function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
   ].filter(Boolean).join(' · ');
   summary.append(priceLine);
   summary.append(listingTitle(card, row, item.itemClass, game));
-  if (subtitle) summary.append(element('small', subtitle));
+  const seller = element('div', '', 'offer-seller');
+  if (subtitle) seller.append(element('small', subtitle));
+  const travel = row.kind === 'listing' && row.travel && row.listingId ? travelControl(row.listingId) : undefined;
+  if (travel) seller.append(travel.button);
+  if (seller.childElementCount) summary.append(seller);
   const first = row.comparisons?.find(stat => stat.key.startsWith('m-') && stat.listed && stat.difference !== undefined);
   const metricsLine = element('div', '', 'metrics');
   if (first) metricsLine.append(element('span', first.listed + ' ' + first.label, 'checked-stat'));
   if (row.summary?.length) metricsLine.append((first ? ' · ' : '') + row.summary.join(' · '));
   if (metricsLine.textContent) summary.append(metricsLine);
+  if (travel) summary.append(travel.message);
   const details = element('div', '', 'details');
   details.append(stats(row, item));
   addDetails(details, row, item, game);
@@ -322,7 +331,7 @@ function comparisonCard(row: PriceRow, item: PriceItem, game: OverlayVersion) {
     priceLine.after(equivalents(prices));
     if (anchor === summary) showTooltip(summary, row, item, prices, game);
   }
-  return { card, updateRates };
+  return { card, updateRates, travel };
 }
 
 const sales = document.getElementById('sales') as HTMLDetailsElement;
@@ -363,7 +372,7 @@ export function showSales(rows: PriceSale[], item: PriceItem, game: OverlayVersi
   sales.hidden = false;
 }
 
-export function showResponse(result: PriceResponse, item: PriceItem, game: OverlayVersion, unit: ComparisonUnit | undefined, filters: () => HTMLElement) {
+export function showResponse(result: PriceResponse, item: PriceItem, game: OverlayVersion, unit: ComparisonUnit | undefined, filters: () => HTMLElement, travelHint = '') {
   if (result.message) {
     showMessage('Search unavailable', result.message);
     return;
@@ -383,7 +392,7 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
       !unit ? 'Asking prices · Hover to compare, click for details.' :
       !available || !comparable(page) ? 'No recent rates for this league. Showing asking prices.' :
       'Sorted by ' + formatCurrencyLabel(unit) + ' value · ' + (available < page.length ?
-        available + ' of ' + page.length + ' priced locally' : 'Local rates'));
+        available + ' of ' + page.length + ' priced locally' : 'Local rates')) + (travelHint && '\n' + travelHint);
     const offers = page.map(({ row }) => {
       const offer = cards.get(row) ?? comparisonCard(row, item, game);
       cards.set(row, offer);
@@ -400,7 +409,9 @@ export function showResponse(result: PriceResponse, item: PriceItem, game: Overl
       const previous = scroll.scrollTop;
       root.replaceChildren(element('p', note, 'trade-note'), ...offers.map(({ card }) => card));
       scroll.scrollTop = previous;
+      listingsMoved();
     }
+    showTravel(offers.flatMap(({ travel }) => travel ?? []));
     for (const offer of offers) offer.updateRates(result.rates);
   }
   const count = result.inexact && result.rows.length === result.total

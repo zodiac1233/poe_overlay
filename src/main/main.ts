@@ -21,8 +21,7 @@ import { buildModPopoutHtml } from './popouts/modPopoutTemplate';
 import { buildSplashHtml } from './ui/splashTemplate.js';
 import { showUpdateNotice } from './ui/updateNotice.js';
 import { createTray } from './ui/trayService.js';
-import { liveCheckRequestHeaders, liveCheckResponseHeaders, openLiveCheck } from './live/liveCheck.js';
-import { LiveCheckLog, pickHeaders, scrubText } from './live/liveCheckLog.js';
+import { LiveCheckLog, pickHeaders, scrubText, testLogDir } from './live/liveCheckLog.js';
 import { LiveFeature, type SharedRateGate } from './live/liveFeature.js';
 import { POE2_TRADE_ORIGIN } from './live/liveTarget.js';
 import { closeLiveTransport, liveRequestHeaders, liveResponseHeaders, readSessionCookie } from './live/liveTransport.js';
@@ -160,6 +159,8 @@ class OverlayApp {
     private activeCapture?: ItemCapture;
     private priceWindow?: PriceWindow;
     private priceGate?: SharedRateGate;
+    /** A Live cooldown from before Price Check's market was loaded. */
+    private tradeBlockedUntil = 0;
     private tierReader?: (category: string) => Promise<import('./modifier-database.js').ModifierData[]>;
     private historyPrices?: HistoryPrices;
     private priceReady = false;
@@ -301,9 +302,9 @@ class OverlayApp {
             } catch {}
 
             // Register default-session header hooks once up front so live
-            // searches, live check, and PoE CDN headers work even in leveling-only mode.
+            // searches and PoE CDN headers work even in leveling-only mode.
             session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
-                const liveHeaders = liveCheckRequestHeaders(details) ?? liveRequestHeaders(details);
+                const liveHeaders = liveRequestHeaders(details);
                 if (liveHeaders) { cb({ cancel: false, requestHeaders: liveHeaders }); return; }
                 if (/web\.poecdn\.com|cdn\.poecdn\.net/i.test(details.url)) {
                     const headers = { ...details.requestHeaders };
@@ -318,8 +319,8 @@ class OverlayApp {
                 'wss://www.pathofexile.com/*', 'wss://pathofexile.com/*',
                 'wss://pathofexile2.com/*', 'wss://www.pathofexile2.com/*', 'wss://*.pathofexile2.com/*'
             ] }, (details, cb) => {
-                liveCheckResponseHeaders(details);
-                liveResponseHeaders(details);
+                const wait = liveResponseHeaders(details);
+                if (wait > 0) this.live?.blockStartsFor(wait);
                 cb({});
             });
             
@@ -561,7 +562,7 @@ class OverlayApp {
             this.createAppTray();
             this.updateSplash('Registering shortcuts');
             this.registerShortcuts();
-            initHotkeyDebug({
+            if (testLogDir()) initHotkeyDebug({
                 version: app.getVersion(),
                 platform: process.platform,
                 winApi: windowApiStatus(),
@@ -2020,6 +2021,8 @@ class OverlayApp {
     private async openPoeLoginWindow(): Promise<{ loggedIn: boolean; accountName?: string | null }> {
         const result = await this.poeSession.openLoginWindow();
         if (this.overlayVersion === 'poe1') this.live?.onSessionChanged(result.loggedIn);
+        // Merchant History uses the same sign-in, whichever window opened it.
+        if (result.loggedIn) this.safeSendToOverlay('poe-signed-in');
         return result;
     }
     private openLiveLoginWindow(): Promise<{ loggedIn: boolean }> {
@@ -2530,6 +2533,7 @@ class OverlayApp {
             const { PriceWindow, priceMarketGate } = await import('./price/priceWindow.js');
             const importMs = msSince(impStart);
             this.priceGate = priceMarketGate;
+            priceMarketGate.blockUntil(this.tradeBlockedUntil);
             if (item && (item.capture.signal.aborted || !this.isSameGame(foregroundGame(), item.game))) return false;
             this.startupWindowChosen = true;
             this.priceWindow ??= new PriceWindow();
@@ -2544,6 +2548,7 @@ class OverlayApp {
                 prices: this.historyPrices, historyFile: league => this.historyFile(league),
                 onFocusChange: this.priceShortcut.sync,
                 readTiers: this.tierReader,
+                dataDir: this.getDataDir(),
                 hasSession: () => this.hasPoeSession(),
                 login: () => this.openPoeLoginWindow(),
                 addLive: entry => {
@@ -2551,6 +2556,7 @@ class OverlayApp {
                     const result = this.live.add({ ...entry, game: entry.game === 'poe1' ? 'poe1' : 'poe2', cards: true, sound: false, source: 'price-check' });
                     return result.ok ? { ok: true, name: result.search.name, duplicate: result.duplicate } : result;
                 },
+                travel: this.live && ((id, confirm, offer) => this.live!.travelClick(id, confirm, offer)),
                 onDebug: dbg ? (event, data) => logHotkeyEvent(event, { seq: dbg.seq, tFromHotkeyMs: msSince(dbg.t0), ...data }) : undefined
             });
             return this.priceWindow.open;
@@ -2593,8 +2599,6 @@ class OverlayApp {
             onToggleOverlay: () => this.toggleOverlayWithAllCategory(),
             onOpenModifiers: () => this.openTrayTab('modifiers'),
             onOpenPrice: () => { if (!this.activeCapture) void this.openPrice(); },
-            // Test build: records how the trade site runs live searches.
-            onOpenLiveCheck: () => openLiveCheck(this.overlayVersion === 'poe1' ? 'poe1' : 'poe2'),
             priceHotkeyLabel: this.priceReady ? this.getPriceHotkey() : 'Set shortcut in Controls',
             onOpenHistory: () => this.openTrayTab('history'),
             onExportHistory: () => this.exportMerchantHistoryToCsv(),
@@ -2885,6 +2889,17 @@ class OverlayApp {
         // Live tab: saved trade live searches for the current game.
         let travelLog: LiveCheckLog | undefined;
         this.live = new LiveFeature({
+            searchId: async (game, league, body) => {
+                const { editedSearchId, priceMarketGate } = await import('./price/priceWindow.js');
+                this.priceGate = priceMarketGate;
+                priceMarketGate.blockUntil(this.tradeBlockedUntil);
+                const signedInMode = this.settingsService?.get('priceCheck')?.[game]?.signedInMode === true;
+                return editedSearchId({ game, league, signedInMode, body });
+            },
+            startCooldown: {
+                get: () => this.settingsService?.get('liveStartBlockedUntil') ?? 0,
+                set: until => this.settingsService?.set('liveStartBlockedUntil', until)
+            },
             store: {
                 get: () => this.settingsService?.get('liveSearches'),
                 set: value => this.settingsService?.set('liveSearches', value)
@@ -2897,14 +2912,20 @@ class OverlayApp {
             login: () => this.openLiveLoginWindow(),
             sharedGate: {
                 blockedUntil: () => this.priceGate?.blockedUntil() ?? 0,
-                blockUntil: ms => this.priceGate?.blockUntil(ms)
+                blockUntil: ms => {
+                    this.tradeBlockedUntil = Math.max(this.tradeBlockedUntil, ms);
+                    this.priceGate?.blockUntil(ms);
+                }
             },
+            onTravelState: (id, state) => this.priceWindow?.travelState(id, state),
             onTravelResponse: info => {
-                // Test-build-only scrubbed Travel response log so in-demand "Travel anyway?"
-                // responses are captured automatically from normal Live tab / card clicks.
+                // Scrubbed Travel answers for testers only, to learn what the site
+                // sends when an item is in demand.
                 try {
                     if (!travelLog) {
-                        const created = travelLog = new LiveCheckLog(path.join(app.getPath('userData'), 'live-check'));
+                        const dir = testLogDir();
+                        if (!dir) return;
+                        const created = travelLog = new LiveCheckLog(dir);
                         void readSessionCookie(POE2_TRADE_ORIGIN).then(v => created.addSecret(v));
                         void readSessionCookie().then(v => created.addSecret(v));
                     }
@@ -2996,10 +3017,10 @@ class OverlayApp {
             const targetLeague = (typeof league === 'string' && league.trim()) ? league.trim() : this.merchantHistoryLeague;
             // Selecting a league on first launch is allowed before logging in.
             // Don't spend a request or record an expired login on a fresh profile.
-            if (this.overlayVersion === 'poe2' && !(await this.hasPoeSession())) {
+            if (!(await this.hasPoeSession())) {
                 return { ok: false, loginRequired: true, league: targetLeague };
             }
-            const { ok, status, data, headers, error, rateLimited, retryAfter, leagueEnded } = await this.fetchPoeHistory(targetLeague);
+            const { ok, status, data, headers, error, rateLimited, retryAfter, local, leagueEnded } = await this.fetchPoeHistory(targetLeague);
             
             if (status === 401) this.poeAccountName = null;
 
@@ -3013,6 +3034,7 @@ class OverlayApp {
                 error,
                 rateLimited,
                 retryAfter,
+                local,
                 leagueEnded,
                 accountName: this.poeAccountName, 
                 lastFetchAt: ok ? Date.now() : 0,

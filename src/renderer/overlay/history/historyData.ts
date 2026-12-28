@@ -3,7 +3,7 @@
  * Core state, types, and data utilities
  */
 
-import type { HistorySale as HistoryEntryRaw } from '../../../shared/historySales';
+import { saleKey, type HistorySale as HistoryEntryRaw } from '../../../shared/historySales';
 export type { HistoryEntryRaw };
 import { normalizeCurrency } from '../utils';
 import type { GroupedHistoryEntry } from './historyGrouping';
@@ -16,6 +16,8 @@ export interface HistoryStore {
   totals: Record<string, number>;
   lastSync: number;
   lastFetchAt?: number;
+  /** Keys of sales the player deleted, so a sync does not bring them back. */
+  deleted?: string[];
   endedLeague?: string; // Name of the league that ended (from 410 response)
 }
 
@@ -107,6 +109,8 @@ export function deleteHistoryEntry(idx: number): Promise<boolean> {
 
   const next = { ...store, entries: store.entries.slice(), totals: { ...store.totals }, lastSync: Date.now() };
   next.entries.splice(index, 1);
+  const key = saleKey(entry);
+  if (key) next.deleted = [...(store.deleted ?? []), key].slice(-2_000);
   const price = entry.price ?? entry;
   if (price.currency && price.amount) {
     const id = normalizeCurrency(price.currency);
@@ -145,7 +149,8 @@ export async function initHistoryFromLocal(
   const lastSync = Number(saved.lastSync) || 0;
   const lastFetchAt = Number(saved.lastFetchAt || lastSync) || 0;
   const endedLeague = typeof saved.endedLeague === 'string' ? saved.endedLeague : undefined;
-  const loaded = { entries: saved.entries, totals: {}, lastSync, lastFetchAt, endedLeague };
+  const deleted = Array.isArray(saved.deleted) ? saved.deleted : undefined;
+  const loaded = { entries: saved.entries, totals: {}, lastSync, lastFetchAt, endedLeague, deleted };
   historyState.store = loaded;
   historyState.lastRefreshAt = lastFetchAt;
   historyState.remoteLastFetchAt = lastFetchAt;

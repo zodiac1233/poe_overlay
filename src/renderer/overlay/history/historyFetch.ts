@@ -63,7 +63,9 @@ async function handleRateLimitedResponse(
   // A failed attempt must not change the displayed last successful sync.
   if (res.headers) setRateLimitInfo(res.headers);
   const retry = Number(res.retryAfter);
-  const headers = { ...res.headers };
+  // XileHUD's own check answers with saved headers. Their windows started long
+  // ago, so only the remaining wait counts.
+  const headers = res.local ? {} : { ...res.headers };
   if (retry > 0 && !headers['retry-after']) headers['retry-after'] = String(Math.ceil(retry));
   historyState.rateLimitUntil = Math.max(historyState.rateLimitUntil || 0,
     parseRateLimitHeaders(headers, 429), retry > 0 ? Date.now() + retry * 1000 : 0);
@@ -316,7 +318,7 @@ export async function refreshHistory(
     }
     
     // ========== Normalize and Merge Data ==========
-    const { newCount, replacedCount, incompleteCount, backfilledCount } = mergeSales(store.entries, rows);
+    const { newCount, replacedCount, incompleteCount, backfilledCount } = mergeSales(store.entries, rows, store.deleted);
     let needsPersist = newCount + replacedCount + backfilledCount > 0;
 
     // Log summary

@@ -14,6 +14,8 @@ export interface PoeHistoryResponse {
   error?: string;
   rateLimited?: boolean;
   retryAfter?: number;
+  /** Blocked by our own check; no request was sent and headers are old. */
+  local?: boolean;
   leagueEnded?: boolean; // New flag to indicate league has ended
 }
 
@@ -68,6 +70,7 @@ export class PoeSessionHelper {
         status: 429,
         error: budget.reason || 'Rate limited (pre-flight check)',
         rateLimited: true,
+        local: true,
         retryAfter: budget.retryAfter,
         headers: savedHeaders || {}
       };

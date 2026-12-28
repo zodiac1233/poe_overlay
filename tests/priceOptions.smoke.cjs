@@ -204,7 +204,7 @@ async function main() {
       await new Promise(resolve => { resumeQuote = resolve; });
       return { prices:{chaos:{[h]:1/120},exalted:{[h]:1/24}} };
     }
-    return { prices:{chaos:{[h]:1/80},exalted:{[h]:1/32},'uruks-smelting':{[h]:0.25}} };
+    return { prices:{chaos:{[h]:1/80},exalted:{[h]:1/32},'uruks-smelting':{[h]:0.25},'omen-of-whittling':{[h]:2}} };
   }};
   const pw = new PriceWindow();
   const win = () => BrowserWindow.getAllWindows()[0];
@@ -335,6 +335,33 @@ Adds 16 to 23 Fire Damage (fractured)
     total.value = '299';
     total.dispatchEvent(new Event('input'));
   })()`);
+  // Every pixel beside the text must toggle its own row, at each panel layout.
+  const normalSize = win().getSize();
+  for (const [width, height] of [normalSize, [1920,1080], [1536,860], [1280,720], [1024,768]]) {
+    win().setSize(width, height);
+    await wait(120);
+    const audit = await js(`(() => {
+      const dead = [], heights = [];
+      const scroller = document.querySelector('#rows');
+      for (const row of document.querySelectorAll('#rows .row:not(.unmatched)')) {
+        if (!row.getClientRects().length) continue;
+        row.scrollIntoView({ block: 'center' });
+        const r = row.getBoundingClientRect(), bound = row.querySelector('input[type=number]').getBoundingClientRect();
+        heights.push(Math.round(r.height * 10) / 10);
+        for (let y = r.top + 1; y < r.bottom - 1; y += 1) for (const x of [r.left + 1, r.left + 12, (r.left + bound.left) / 2, bound.left - 8]) {
+          if (y < 0 || y > innerHeight) continue;
+          const hit = document.elementFromPoint(x, y);
+          if (hit?.closest('label')?.control !== row.querySelector('input[type=checkbox]')) dead.push([row.dataset.key, Math.round(x - r.left), Math.round(y - r.top)]);
+        }
+      }
+      scroller.scrollTop = 0;
+      return { dead, heights };
+    })()`);
+    if (process.env.ROW_AUDIT) console.log('ROWS', width, height, JSON.stringify(audit.heights), audit.dead.length);
+    else assert.deepEqual(audit.dead, [], 'dead space at ' + width + 'x' + height);
+  }
+  win().setSize(...normalSize);
+  await wait(120);
   const beforePreset = await js("Array.from(document.querySelectorAll('.conditions li'),e=>e.textContent)");
   const scopeText = () => js("document.querySelector('.search-preview > p').textContent");
   const baseColor = () => js("getComputedStyle(document.querySelector('#base')).color");
@@ -672,6 +699,16 @@ Adds 16 to 23 Fire Damage (fractured)
   await see("document.querySelectorAll('.exchange td').length===6");
   assert.equal(await js("document.querySelector('#mode').textContent"),'Manual');
   assert.equal(calls.length,beforeStack);
+  await close();
+
+  // Omens have their own class even though they are exchange currencies.
+  await show('poe2', 'Item Class: Omen\nRarity: Currency\nOmen of Whittling\n--------\nStack Size: 3/10\n--------\nRight click this item in your inventory to set it to be active.');
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('.exchange td'),e=>e.textContent)"),
+    ['64','192','160','480','2','6']);
+  assert.ok(await js("['.offers','#search','#open','#addLive'].every(sel=>!document.querySelector(sel).getClientRects().length)"));
+  await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
+  await wait(450);
+  assert.equal(calls.length, beforeStack);
   await close();
 
   // PoE 2 Lineage Support Gems are exchange-traded and use the same compact exchange panel.

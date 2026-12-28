@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, screen, session, shell } from 'electron';
 import { join } from 'node:path';
-import { comparisonUnits, defaultComparison, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection, type AddLiveResult } from '../../shared/price.js';
+import { comparisonUnits, defaultComparison, editDelays, priceCurrencies, type GearEdit, type PricePanel, type PriceContext, type PricePreferences, type PriceSelection, type AddLiveResult, type TravelAnswer, type TravelState } from '../../shared/price.js';
 import { isLiveSearchId, liveSearchName } from '../../shared/liveSearch.js';
 import type { HistoryPrices } from '../services/historyPrices.js';
 import { defaultRuneChoices, validDefaults } from './equipment.js';
@@ -9,7 +9,7 @@ import type { OverlayVersion } from '../../types/overlayVersion.js';
 import type { SettingsService } from '../services/settingsService.js';
 import type { ModifierData } from '../modifier-database.js';
 import { disableWindowTransitions, foregroundGame, gameClientRect, trackGameReturn, type GameWindow } from '../ui/windowsOverlay.js';
-import { PriceMarket } from './market.js';
+import { PriceMarket, type TravelOffer } from './market.js';
 import { matchingSales, saleReader } from './sales.js';
 import { compareListings } from './compare.js';
 import { planPriceCheck, type PricePlan } from './item.js';
@@ -30,11 +30,14 @@ interface OpenOptions {
   login: () => Promise<unknown>;
   onFocusChange?: () => void;
   historyFile?: (league: string) => string;
+  dataDir?: string;
   readTiers: (category: string) => Promise<ModifierData[]>;
   prices?: Pick<HistoryPrices, 'read'>;
   /** Saves a search to the Live tab. Absent when the Live tab is unavailable. */
   addLive?: (entry: { game: OverlayVersion; league: string; searchId: string; name: string; query: unknown }) =>
     { ok: true; name: string; duplicate: boolean } | { ok: false; message: string };
+  /** Sends one Travel click. Absent when the Live tab, which owns Travel, is unavailable. */
+  travel?: (listingId: string, confirm: boolean, offer: TravelOffer) => Promise<TravelAnswer>;
   onDebug?: (event: string, data: Record<string, unknown>) => void;
 }
 
@@ -65,6 +68,8 @@ function preferences(game: OverlayVersion, league: string, prefs?: Partial<Price
     detailedMods: prefs?.detailedMods === true,
     defaults: game === 'poe2' ? validDefaults(prefs?.defaults) : undefined,
     pickRules: savedRules(prefs?.pickRules),
+    uniqueUnidOnly: prefs?.uniqueUnidOnly && Object.fromEntries(Object.entries(prefs.uniqueUnidOnly)
+      .filter(([name, value]) => name.length <= 150 && typeof value === 'boolean').slice(0, 2048)),
     currencies: Array.isArray(prefs?.currencies) ? priceCurrencies.filter(id => prefs.currencies!.includes(id)) : [],
     tradeOrder: prefs?.tradeOrder === true,
     // Saves before 0.7.34 always stored Chaos, so only keep a sort the player chose.
@@ -83,6 +88,8 @@ const market = new PriceMarket((url, init, signedIn) => {
     ...init.headers, 'User-Agent': 'XileHUD/' + app.getVersion() + ' (+https://github.com/zodiac1233/poe_overlay)'
   } });
 });
+
+export const editedSearchId = (request: import('./query.js').SearchRequest) => market.searchId(request, true);
 
 export const priceMarketGate = {
   blockedUntil: () => market.fetchBlockedUntil(),
@@ -121,6 +128,11 @@ export class PriceWindow {
   get focused() { return this.open && !!this.win?.isFocused(); }
   close(restore = false) { this.dispose?.(restore); }
   returnToGame() { return this.restoreGame?.() ?? Promise.resolve(undefined); }
+
+  /** A listing's Travel changed, here or in the Live tab. */
+  travelState(listingId: string, state: TravelState) {
+    if (this.open) this.win!.webContents.send('price-travel-state', listingId, state);
+  }
 
   private prepared?: ReturnType<PriceWindow['createPage']>;
   private dismissMarker?: () => void;
@@ -420,7 +432,7 @@ export class PriceWindow {
       }
       try {
         const next = await planPriceCheck(text, game, current,
-          category => revision === current ? (tiers ??= options.readTiers(category)) : Promise.resolve([]), prefs, edit);
+          category => revision === current ? (tiers ??= options.readTiers(category)) : Promise.resolve([]), prefs, edit, options.dataDir);
         if (disposed || revision !== current) return {};
         plan = next;
         copy = text;
@@ -497,6 +509,13 @@ export class PriceWindow {
       const item = plan?.card;
       if (!options.prices || !item || disposed || item.revision !== sourceRevision || !leagueChoices(game).includes(selectedLeague)) return {};
       const currencies = rateSource?.league === selectedLeague ? [...rateSource.currencies] : [];
+      // Related items load after the copied item, so a thinly traded peer
+      // never delays its price. One read covers one extra market category.
+      if (currency === 'family' || currency === 'extra') {
+        const { groups = [], extra } = item.family ?? {};
+        const peers = currency === 'family' ? groups.flatMap(g => g.items) : extra ? [extra] : [];
+        return peers.length ? readLocalRates(options.prices, game, selectedLeague, peers.map(p => p.name), Date.now(), true) : {};
+      }
       if (item.stackSize) currencies.push(item.base);
       currencies.push(...(prefs.currencies ?? []));
       const selected = priceCurrencies.find(id => id === currency);
@@ -517,22 +536,31 @@ export class PriceWindow {
     ipc.handle('price-search', async (_, selection: PriceSelection, automatic?: boolean) => {
       try {
         if (!plan || disposed) throw new SelectionError('Please copy an item first.');
+        if (plan.card.stackSize) throw new SelectionError('This item uses currency exchange prices.');
         if (automatic === true && !prefs.searchOnOpen && !prefs.editDelay) throw new SelectionError('Auto-search is off.');
         const item = plan;
         const request = buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode });
         const result = await market.search(request, automatic === true);
         if (!disposed && plan === item && !result.message) {
           rateSource = { league: request.league, currencies: result.rows.map(r => r.price.currency) };
-          return { ...result, rows: compareListings(item, selection.filters, result.rows) };
+          const rows = compareListings(item, selection.filters, result.rows);
+          if (!options.travel) for (const row of rows) delete row.travel;
+          return { ...result, rows };
         }
         return result;
       } catch (error) {
         return { rows: [], checkedAt: Date.now(), inexact: false, total: 0, message: selectionMessage(error) };
       }
     });
+    ipc.handle('price-travel', async (_, listingId: unknown, confirm: unknown): Promise<TravelAnswer> => {
+      const offer = typeof listingId === 'string' ? market.travelOffer(listingId) : undefined;
+      if (!offer || !options.travel || disposed) return { kind: 'error', message: 'This listing is out of date. Search again.' };
+      return options.travel(listingId as string, confirm === true, offer);
+    });
     ipc.handle('price-open', async (_, selection: PriceSelection) => {
       if (!plan || disposed) return 'Please copy an item first.';
       try {
+        if (plan.card.stackSize) throw new SelectionError('This item uses currency exchange prices.');
         const url = market.browserUrl(buildRequest(plan, { ...selection, signedInMode: prefs.signedInMode }));
         await shell.openExternal(url);
         if (!this.pinned) close(false);
@@ -561,6 +589,7 @@ export class PriceWindow {
         const chosen = selection.filters.flatMap(f => labels.has(f.key) ? [{ label: labels.get(f.key)!, min: f.min, max: f.max }] : []);
         const namedItem = {
           ...item.card,
+          name: selection.uniqueName || item.card.name,
           base: (selection.exactBase || !item.card.canRelaxBase) ? item.card.base : (item.card.itemClass || item.card.base)
         };
         return options.addLive({
@@ -575,7 +604,12 @@ export class PriceWindow {
       save({ ...prefs, signedInMode: true });
       market.clearSession();
       if (!this.pinned) close(false);
-      void options.login().catch(() => console.warn('[Price] Sign-in window unavailable'));
+      void options.login().then(async () => {
+        const loggedIn = await options.hasSession();
+        if (disposed || win.isDestroyed()) return;
+        market.clearSession();
+        win.webContents.send('price-session', loggedIn);
+      }).catch(() => console.warn('[Price] Sign-in window unavailable'));
     });
     ipc.on('price-cancel', () => market.cancel());
     ipc.once('price-close', () => close(true));

@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         stop: (id: string) => ipcRenderer.invoke('live:stop', id),
         stopAll: () => ipcRenderer.invoke('live:stop-all'),
         resume: (id: string) => ipcRenderer.invoke('live:resume', id),
+        editor: (id: string) => ipcRenderer.invoke('live:editor', id),
+        edit: (id: string, changes: unknown) => ipcRenderer.invoke('live:edit', id, changes),
         rename: (id: string, name: string) => ipcRenderer.invoke('live:rename', id, name),
         remove: (id: string) => ipcRenderer.invoke('live:remove', id),
         openSite: (id: string) => ipcRenderer.invoke('live:open-site', id),
@@ -152,6 +154,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Local merchant history store (per-league)
     onHistoryWindowVisible: (callback: (visible: boolean) => void) =>
         ipcRenderer.on('history-window-visible', (_, visible: boolean) => callback(visible)),
+    onPoeSignedIn: (callback: () => void) => ipcRenderer.on('poe-signed-in', () => callback()),
     onHistoryPricesVisible: (callback: () => void) => ipcRenderer.on('history-prices-visible', () => callback()),
     historyHourlyPrices: (league: string, query: PriceQuery, online: boolean): Promise<PriceResult> =>
         ipcRenderer.invoke('history-hourly-prices', league, query, online),

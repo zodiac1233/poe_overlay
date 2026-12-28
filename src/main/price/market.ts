@@ -7,6 +7,8 @@ import { listingRuneArt } from './equipment.js';
 type Transport = (url: string, init: RequestInit, signedIn: boolean) => Promise<Response>;
 type Endpoint = 'search' | 'fetch';
 type RecordValue = Record<string, any>;
+/** What one Travel click sends. The token must never reach a renderer. */
+export type TravelOffer = { game: SearchRequest['game']; token: string; url: string; referer: string };
 type Cached = { result: PriceResponse; id?: string };
 const clean = (text: unknown) => typeof text === 'string' ? gameText(text.slice(0, 350)).trim() : '';
 const groupHashes = new WeakMap<object, readonly string[]>();
@@ -58,9 +60,10 @@ function metrics(item: RecordValue, properties: Map<string, string>, needDamage 
     ['ev', 'Evasion Rating', 'Evasion'], ['ward', 'Runic Ward', 'Ward']]) {
     push(id, value(id, number(name, label)), label);
   }
-  push('block', number('Chance to Block', 'Block Chance'));
+  push('block', number('Chance to Block', 'Block Chance', 'Block chance'));
   push('spirit', number('Spirit'), 'Spirit');
-  push('quality', number('Quality'));
+  push('quality', number('Quality', ...[...properties.keys()].filter(key => /^Quality \(.+\)$/.test(key))));
+  if (item.identified === false && Number.isInteger(item.unidentifiedTier)) push('unidentified_tier', item.unidentifiedTier);
   push('gem_level', number('Level'));
   push('area_level', number('Area Level'));
   const tierFromName = Number((clean(item.baseType).match(/\(Tier (\d+)\)/i) ?? clean(item.typeLine).match(/\(Tier (\d+)\)/i))?.[1]);
@@ -343,6 +346,8 @@ export class PriceMarket {
   private cache = new Map<string, Cached>();
   /** Search ids created only for Live, so a repeated Add to Live sends nothing. */
   private liveIds = new Map<string, { id: string; at: number }>();
+  /** Travel by listing id. Only signed-in searches receive tokens. */
+  private offers = new Map<string, TravelOffer>();
   private readyAt = { search: 0, fetch: 0 };
   // Keep the short guard for in-flight requests and missing headers separate
   // from actual restrictions. A successful response can release only the guard.
@@ -388,6 +393,7 @@ export class PriceMarket {
     this.cancel();
     this.cache.clear();
     this.liveIds.clear();
+    this.offers.clear();
     this.observations.clear();
     this.onLimitsChanged?.();
   }
@@ -398,9 +404,12 @@ export class PriceMarket {
       automatic ? this.paceAt.search : 0, automatic ? this.paceAt.fetch : 0);
   }
 
-  /** Shared with Live searches so a 429 in either tool backs off both. */
+  /**
+   * Shared with Live searches so a 429 in either tool backs off both. A 429
+   * sets both waits; using up only the search allowance leaves lookups free.
+   */
   fetchBlockedUntil() {
-    return Math.max(this.readyAt.fetch, this.readyAt.search);
+    return this.readyAt.fetch;
   }
 
   blockFetchUntil(untilMs: number) {
@@ -408,6 +417,18 @@ export class PriceMarket {
       this.readyAt.fetch = untilMs;
       this.onLimitsChanged?.();
     }
+  }
+
+  travelOffer(listingId: string) { return this.offers.get(listingId); }
+
+  private noteTravel(row: PriceListing, token: unknown, request: SearchRequest, searchId: string) {
+    if (!row.listingId) return;
+    this.offers.delete(row.listingId);
+    if (!request.signedInMode || typeof token !== 'string' || !token) return;
+    const { whisper, page } = tradeUrls(request);
+    this.offers.set(row.listingId, { game: request.game, token, url: whisper, referer: page + encodeURIComponent(searchId) });
+    if (this.offers.size > 200) this.offers.delete(this.offers.keys().next().value!);
+    row.travel = true;
   }
 
   private cached(request: SearchRequest) {
@@ -508,12 +529,13 @@ export class PriceMarket {
    * A trade search id for this request, for saving it as a live search: the
    * id of a search already run, or one search request (no listing fetch).
    */
-  async searchId(request: SearchRequest): Promise<{ id: string } | { message: string; retryAt?: number; loginRequired?: boolean }> {
+  async searchId(request: SearchRequest, requireIdle = false): Promise<{ id: string } | { message: string; retryAt?: number; loginRequired?: boolean }> {
     const key = JSON.stringify(request);
     const liveEntry = this.liveIds.get(key);
     if (liveEntry && this.now() - liveEntry.at >= maxAge) this.liveIds.delete(key);
     const cached = this.cached(request)?.id ?? this.liveIds.get(key)?.id;
     if (cached) return { id: cached };
+    if (requireIdle && this.active) return { message: 'Price Check is busy. Save again in a moment.' };
     const available = this.nextSearchAt(false);
     if (available > this.now()) return { message: 'Trade is cooling down.', retryAt: available };
     this.cancel();
@@ -567,7 +589,9 @@ export class PriceMarket {
         const selected = new Set(request.body.query.stats.flatMap(g => g.filters.map(f => f.id)));
         for (const entry of page.result.slice(0, 10)) {
           const row = listingRow(entry, selected, request.game);
-          if (row) rows.push(row);
+          if (!row) continue;
+          this.noteTravel(row, entry.listing.hideout_token, request, id);
+          rows.push(row);
         }
       }
       controller.signal.throwIfAborted();

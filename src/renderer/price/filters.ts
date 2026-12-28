@@ -84,7 +84,12 @@ export class FilterRow {
     this.checkbox.type = 'checkbox';
     this.checkbox.disabled = !!unavailable;
     this.el.classList.toggle('unmatched', !!unavailable);
-    this.checkbox.onchange = onChange;
+    this.checkbox.onchange = () => {
+      // An empty level range cannot be searched, so start from the item's own.
+      const { min, max } = this.values;
+      if (key === 'p-ilvl' && this.checkbox.checked && min && !min.value && !max?.value) min.value = String(value ?? '');
+      onChange();
+    };
     const wrapper = element('label');
     const text = element('div', '', 'text');
     const itemLevel = key === 'p-ilvl';
@@ -106,7 +111,8 @@ export class FilterRow {
       main.title = mark.title + (filter.copiedLabel ? '\nCopied: ' + filter.copiedLabel : '');
       if (filter.copiedLabel) main.classList.add('catalysed');
     }
-    if (key === 'native-res') main.title = 'Adds a separate requirement for explicit and implicit resistances only. Excludes runes and other sources.';
+    if (key === 'native-res') main.title = 'Adds a separate requirement for the item\'s own resistances, including crafted, fractured and desecrated ones. Runes and enchants are left out.';
+    if (key === 'total-ele-attack') main.title = 'Sum of average fire, cold and lightning damage added to attacks. Any mix can meet this total.';
     if (key === 'total-attributes') main.title = 'Adds flat Strength, Dexterity and Intelligence. Any combination can meet this total.';
     text.append(main);
     annotate(filter, text);
@@ -273,7 +279,7 @@ export class FilterRow {
     if (this.filter.key === 'p-lvl' && (!max || error)) error = 'Choose a maximum required level from 1 to 100.';
     if (min !== undefined && max !== undefined && min > max) error = 'Minimum cannot exceed maximum.';
     if (!error && min === undefined && max === undefined && (this.filter.source === 'property' ||
-        this.filter.key === 'native-res' || this.filter.key === 'total-attributes')) {
+        this.filter.key === 'native-res' || this.filter.key === 'total-attributes' || this.filter.key === 'total-ele-attack')) {
       error = 'Enter a minimum or maximum for ' + this.filter.label + '.';
     }
     this.el.classList.toggle('invalid', !!error);

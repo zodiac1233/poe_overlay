@@ -21,6 +21,7 @@ interface Quote {
   lastTradeAt: number;
   value: number;
   volume: number;
+  lowConfidence?: boolean;
   history7D?: { date: string; volume: number; meanPrice: number }[];
 }
 
@@ -32,7 +33,7 @@ interface Item {
 }
 
 function prices(quote: Quote | undefined, currentHour: number) {
-  const hourly: HourlyRates = {}, daily: HourlyRates = {};
+  const hourly: HourlyRates = {}, daily: HourlyRates = {}, volume: HourlyRates = {};
   if (quote) {
     const hour = quote.timestamp / 3600;
     if (Number.isSafeInteger(hour) && hour > 0 && hour < currentHour && quote.timestamp === quote.lastTradeAt
@@ -44,10 +45,11 @@ function prices(quote: Quote | undefined, currentHour: number) {
       if (Number.isSafeInteger(day) && day > 0 && day < Math.floor(currentHour / 24)
           && row.volume > 0 && Number.isFinite(row.meanPrice) && row.meanPrice > 0) {
         daily[day] = row.meanPrice;
+        volume[day] = row.volume;
       }
     }
   }
-  return { hourly, daily };
+  return { hourly, daily, volume };
 }
 
 // Prefer the direct pair. A cross rate only makes sense if both sides traded
@@ -74,6 +76,12 @@ export function watchSnapshot(items: Item[], currentHour: number) {
     if (!key || key === 'divine' || key === 'chaos' || !Number.isSafeInteger(item.id) || item.id <= 0) continue;
     const direct = prices(item.divine, currentHour);
     const chaos = prices(item.chaos, currentHour);
+    // Cheap items can trade once for a whole Divine while hundreds sell for
+    // Chaos. Use the pair that actually trades, not the stray sale.
+    if (item.divine?.lowConfidence && item.chaos?.lowConfidence === false) direct.hourly = {};
+    for (const day in direct.daily) {
+      if (chaos.volume[day] > direct.volume[day] && perDivine.daily[day] > 0) delete direct.daily[day];
+    }
     const alias = tradeIds.get(key);
     result.push({
       id: item.id, keys: alias ? [key, alias] : [key],

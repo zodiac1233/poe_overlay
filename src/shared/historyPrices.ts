@@ -34,7 +34,10 @@ const aliases = new Map<string, string>([
 export function currencyId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const slug = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
-    .replace(/['’]/g, '').replace(/[ _]+/g, '-').replace(/-orbs$/, '-orb');
+    // Match the exchange IDs without discarding a level or key variant.
+    .replace(/^(uncut (?:skill|support|spirit) gem|thaumaturgic flux) \(level (\d+)\)$/, '$1-$2')
+    .replace(/^zarokh['’]s reliquary key: /, 'zarokhs-reliquary-key-')
+    .replace(/['’]/g, '').replace(/, /g, ' ').replace(/[ _]+/g, '-').replace(/-orbs$/, '-orb');
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug) || Object.hasOwn(Object.prototype, slug)) return '';
   return aliases.get(slug) ?? slug;
 }

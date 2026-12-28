@@ -1,7 +1,9 @@
-// The in-game card window: transparent, always on top, never takes focus from
-// the game, and lets clicks through everywhere except on the cards. It sits in
-// the chosen corner of the game (or of the screen when the game is unknown)
-// and hides while another program is in front.
+// The in-game card window: transparent, always on top and never takes focus
+// from the game. It sits in the chosen corner of the game (or of the screen
+// when the game is unknown) and hides while another program is in front.
+// It is only as big as the stack, so it always takes the mouse. Do not make it
+// click-through until hovered: that needs Windows to forward mouse moves, and
+// when it does not, every button on the cards is dead.
 import { BrowserWindow, screen, type Rectangle } from 'electron';
 import * as path from 'path';
 import type { CardCorner } from '../../shared/liveSearch.js';
@@ -15,7 +17,7 @@ const MARGIN = 14;
 const TOP_OFFSET = 64;
 const TOP_LEVEL = process.platform === 'win32' ? 'screen-saver' : 'pop-up-menu';
 
-export interface CardsStatus { running: number; paused: boolean; }
+export interface CardsStatus { running: number; paused: boolean; waiting?: number; startBlockedUntil?: number; }
 
 export interface LiveCardsWindowOptions {
   travel(id: string, confirm: boolean): void;
@@ -68,7 +70,6 @@ export class LiveCardsWindow {
   hide() {
     if (this.win && !this.win.isDestroyed()) {
       if (this.win.isVisible()) this.win.hide();
-      this.win.setIgnoreMouseEvents(true, { forward: true });
       if (this.ready) this.win.webContents.send('live-cards:reset-pointer');
     }
     this.options.pointer(false);
@@ -120,6 +121,16 @@ export class LiveCardsWindow {
     this.win.setBounds(cardBounds(this.area(), this.options.corner(), this.height));
   }
 
+  /** The stack can shrink away from a still pointer, which reports no leave. */
+  private releaseIfPointerLeft() {
+    if (!this.win || this.win.isDestroyed() || !this.view?.held) return;
+    const { x, y } = screen.getCursorScreenPoint();
+    const area = this.win.getBounds();
+    if (x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height) return;
+    this.win.webContents.send('live-cards:reset-pointer');
+    this.options.pointer(false);
+  }
+
   private ensure() {
     if (this.win && !this.win.isDestroyed()) return;
     this.ready = false;
@@ -136,8 +147,6 @@ export class LiveCardsWindow {
     });
     disableWindowTransitions(win);
     win.setAlwaysOnTop(true, TOP_LEVEL);
-    // Clicks pass through to the game until the pointer is over a card.
-    win.setIgnoreMouseEvents(true, { forward: true });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());
     win.on('closed', () => { if (this.win === win) { this.win = undefined; this.ready = false; } });
@@ -170,9 +179,7 @@ export class LiveCardsWindow {
       this.showIfAllowed();
     });
     ipc.on('live-cards:pointer', (_event, over) => {
-      if (this.win !== win || win.isDestroyed()) return;
-      win.setIgnoreMouseEvents(!over, { forward: true });
-      this.options.pointer(over === true);
+      if (this.win === win) this.options.pointer(over === true);
     });
     ipc.on('live-cards:size', (_event, height) => {
       if (this.win !== win || win.isDestroyed() || !Number.isFinite(height)) return;
@@ -180,6 +187,7 @@ export class LiveCardsWindow {
       if (next === this.height) return;
       this.height = next;
       this.place();
+      this.releaseIfPointerLeft();
     });
     ipc.on('live-cards:travel', (_event, id, confirm) => { if (this.win === win && typeof id === 'string') this.options.travel(id, confirm === true); });
     ipc.on('live-cards:dismiss', (_event, id) => { if (this.win === win && typeof id === 'string') this.options.dismiss(id); });
