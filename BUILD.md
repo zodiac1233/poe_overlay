@@ -1,6 +1,8 @@
 # XileHUD for Path of Exile 2 1.0 and Path of Exile 3.30
 
-This is the source for the unofficial XileHUD 0.7.33 Windows x64 release, modified 2026-12-18. It builds on [0.7.32](https://github.com/zodiac1233/poe_overlay/releases/tag/v0.7.32) and is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). The Windows packaging helpers and dependency locks are included.
+This is the source for the unofficial XileHUD 0.7.35 Windows x64 release, modified 2026-12-28. It builds on [0.7.33](https://github.com/zodiac1233/poe_overlay/releases/tag/v0.7.33) and is based on [XileHUD 0.6.12](https://github.com/XileHUD/poe_overlay/tree/179c514ccda908ae96faa2d611768907d0f744f5). The Windows packaging helpers and dependency locks are included.
+
+Version 0.7.35 adds live Trade searches with in-game cards, Travel to Hideout from Live and Price Check, market prices for Omens and other exchange items, and unique identification by artwork. There was no public 0.7.34. See the [release notes](release-notes/0.7.35.md) for these and the search fixes.
 
 Version 0.7.33 enables fast incremental patching for automatic GitHub updates (with automatic fallback to full Setup when needed) and prices PoE 2 Lineage Support Gems through the currency exchange. See the [release notes](release-notes/0.7.33.md) for details.
 
@@ -63,7 +65,7 @@ For an optional local patch, replace the last command above with the following t
 
 ```sh
 export ELECTRON_BUILDER_NSIS_DIR="$HOME/.cache/electron-builder/nsis/nsis-3.0.4.1"
-node tools/windows/build.cjs /path/to/0.7.32/win-unpacked
+node tools/windows/build.cjs /path/to/0.7.33/win-unpacked
 ```
 
 The local helper writes both installers to `dist_electron`. Keep them together for automatic fallback when the previous files fail verification. See `build/patch/README.md` for transaction details and tests. GitHub Actions runs `build/releaseWindows.cjs` to download and verify the previous published Setup, build the fast patch worker and standalone patch when the diff is app-only, embed the worker inside Setup for automatic and manual updates, or fall back to full Setup alone when runtime or layout changes require it.
@@ -126,9 +128,10 @@ Use the Quest Passives checklist to record rewards as you claim them. Zone chang
 
 The route uses [PoE2DB's quest and bonus tables](https://poe2db.tw/us/Quest), [Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6), [1.0 patch notes](https://poe2db.tw/us/Version_1.0.0) and [Exile-UI v1.67.1](https://github.com/Lailloken/Exile-UI/releases/tag/v1.67.1) for area IDs and route cross-checks. See `LICENSE`, `data/poe2/LICENSE-PoB.txt` and `tools/windows/NOTICE.txt` for licensing and credits.
 
-## 0.7.33 test notes
+## 0.7.35 test notes
 
-- To test fast GitHub updates, keep 0.7.32 installed with **Auto Update** enabled. After 0.7.33 is published as the latest stable release, use **Settings > Updates > Check Now**, wait for **Install Update Now**, and confirm the update completes via the fast patch path without a full reinstall. Also test silent update on quit and verify **Uruk's Smelting** (and other PoE 2 Lineage Support Gems) opens the currency exchange table instead of Trade listings.
+- To test fast GitHub updates, keep 0.7.33 installed with **Auto Update** enabled. After 0.7.35 is published as the latest stable release, use **Settings > Updates > Check Now**, wait for **Install Update Now**, and confirm the update completes via the fast patch path without a full reinstall. Also test silent update on quit.
+- Start a Live search for a common item in each game. Click **Travel** and **×** on an in-game card while the game is in front. Travel answers are logged with cookies and token signatures removed only if a `live-check` folder already exists in `%APPDATA%\XileHUD`. XileHUD never creates that folder.
 
 - Running Setup interactively authorizes closing this user's XileHUD. If XileHUD stays open after a normal close request, Setup can force it to exit. Automatic installs still ask before closing a running app. Silent installs cancel if the app remains open. A failed close can still show Retry or Cancel.
 - Try quick item-link captures and switching from Craft to Price Check while waiting for a copy. A late copy from before the second copy key goes down should be ignored.
